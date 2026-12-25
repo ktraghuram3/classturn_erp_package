@@ -1,0 +1,41 @@
+================================================================================
+ERP REFERENCE MANUAL #05: ELLUCIAN BANNER (HIGHER-ED UNIVERSITY ERP)
+Official Documentation Portal: Ellucian Hub (Banner 9.x Student User Guides)
+================================================================================
+
+1. CORE ARCHITECTURAL PRINCIPLES
+   - Single Person Record (PIDM) via SPAIDEN prevents duplicates across Applicant,
+     Student, Employee, and Alumni lifecycles.
+   - Centralized Holds Engine (SOAHOLD) enforces automated blocks on registration,
+     exams, and transcripts when Finance/Library/Academic conditions fail.
+   - Batch Job Submission (GJAPCTL) handles high-volume fee assessment, billing,
+     refunds, and end-of-term academic standing.
+
+2. 5-PHASE END-TO-END STUDENT LIFECYCLE
+   Phase 1: Recruitment & Admissions
+     - STVTERM / SOQTERM: Maintain Academic Terms.
+     - SPAIDEN / GOAMTCH: Create unique Person ID & duplicate matching.
+     - SAAADMS: Capture Admissions Applications, checklists, transfer credit
+       articulation (SHATCKN), and decision status updates.
+
+   Phase 2: Financial Aid & Course Registration
+     - Financial Aid Packaging: Grants, Scholarships, Loans, Disbursement Rules.
+     - SCACRSE / SSASECT: Course Catalog, Sections, Instructors, Room Capacity.
+     - SCAPREQ / SOAHOLD: Enforce Prerequisites and Registration Holds.
+     - SFAREGS / Self-Service: Student registration & drop/add.
+     - SFARGFE: Automated Fee Assessment based on credits, program, residency.
+
+   Phase 3: Student Financials (Bursar & Accounts Receivable)
+     - TSADETL: Configure Detail Codes (Tuition, Lab, Scholarships, Payments).
+     - TSAAREV / TGIRECV: Student Account Ledger & Cashiering Sessions.
+     - TSAMRFD: Batch Credit-Balance & Financial Aid Refund Disbursements.
+
+   Phase 4: Academic Progress & Degree Audit
+     - SHAGRDE / Self-Service Faculty: Mid-term & Final Grade submission.
+     - SHATERM: Term GPA, Cumulative GPA, Academic Standing (Good / Probation).
+     - Degree Works Integration: Real-time graduation pathway audit.
+
+   Phase 5: Graduation & Alumni Transition
+     - SHAGRTR / SHRDGMR: Graduation Application review & Degree Conferral.
+     - AGIMALU: Transition Student PIDM to Alumni & Institutional Advancement.
+================================================================================

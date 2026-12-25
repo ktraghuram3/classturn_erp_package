@@ -1,0 +1,8 @@
+{
+  "name": "ClassTurn Institute ERP",
+  "description": "Modular 8-wing institute ERP for Indian polytechnics, engineering colleges, and schools with Admissions, Academics, OBE/NBA Accreditation, Finance, HR, Campus Operations, Placement, and Audit Controls.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

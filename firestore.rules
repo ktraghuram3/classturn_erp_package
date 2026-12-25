@@ -1,0 +1,226 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Pillar 0: Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Global hardened primitives
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isBootstrappedAdmin() {
+      return isVerifiedUser() && request.auth.token.email == 'ktraghuram2@gmail.com';
+    }
+
+    function isAdmin() {
+      return isBootstrappedAdmin()
+        || (isVerifiedUser() && exists(/databases/$(database)/documents/admins/$(request.auth.uid)));
+    }
+
+    function isOwnerUid(uid) {
+      return isVerifiedUser() && request.auth.uid == uid;
+    }
+
+    function isValidRole(role) {
+      return role in ['Super Admin', 'Principal', 'HOD', 'Faculty', 'Accounts', 'Student / Parent'];
+    }
+
+    function isValidWingCode(code) {
+      return code in ['WING_1', 'WING_2', 'WING_3', 'WING_4', 'WING_5', 'WING_6', 'WING_7', 'WING_8'];
+    }
+
+    function isValidModuleKey(key) {
+      return key in ['core', 'wing1', 'wing2', 'wing3', 'wing4', 'wing5', 'wing6', 'wing7'];
+    }
+
+    // Validation Blueprints (Anti-Update-Gap)
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll(['uid', 'displayName', 'email', 'activeTenantId', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'email', 'activeTenantId', 'createdAt', 'updatedAt'])
+        && data.uid is string && data.uid == userId && isValidId(data.uid)
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 160
+        && data.activeTenantId is string && isValidId(data.activeTenantId)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAdminRegistry(data, userId) {
+      return data.keys().hasAll(['uid', 'email', 'createdAt'])
+        && data.keys().hasOnly(['uid', 'email', 'createdAt'])
+        && data.uid is string && data.uid == userId && isValidId(data.uid)
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 160
+        && data.createdAt is timestamp;
+    }
+
+    function isValidWorkspace(data) {
+      return data.keys().hasAll(['ownerId', 'activeTenantId', 'activeRole', 'academicYear', 'upiVpa', 'upiPayeeName', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'activeTenantId', 'activeRole', 'academicYear', 'upiVpa', 'upiPayeeName', 'createdAt', 'updatedAt'])
+        && data.ownerId is string && isValidId(data.ownerId)
+        && data.activeTenantId is string && isValidId(data.activeTenantId)
+        && data.activeRole is string && data.activeRole.size() <= 40 && isValidRole(data.activeRole)
+        && data.academicYear is string && data.academicYear.size() >= 4 && data.academicYear.size() <= 20
+        && data.upiVpa is string && data.upiVpa.size() <= 100
+        && data.upiPayeeName is string && data.upiPayeeName.size() <= 120
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidWorkspaceModule(data, moduleId) {
+      return data.keys().hasAll(['ownerId', 'moduleKey', 'data', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'moduleKey', 'data', 'createdAt', 'updatedAt'])
+        && data.ownerId is string && isValidId(data.ownerId)
+        && data.moduleKey is string && data.moduleKey == moduleId && isValidModuleKey(data.moduleKey)
+        && data.data is map
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAuditLog(data) {
+      return data.keys().hasAll(['ownerId', 'actorRole', 'moduleWing', 'action', 'entityTable', 'entityId', 'summary', 'createdAt'])
+        && data.keys().hasOnly(['ownerId', 'actorRole', 'moduleWing', 'action', 'entityTable', 'entityId', 'summary', 'createdAt'])
+        && data.ownerId is string && isValidId(data.ownerId)
+        && data.actorRole is string && data.actorRole.size() <= 40 && isValidRole(data.actorRole)
+        && data.moduleWing is string && data.moduleWing.size() <= 16 && isValidWingCode(data.moduleWing)
+        && data.action is string && data.action.size() >= 1 && data.action.size() <= 80
+        && data.entityTable is string && data.entityTable.size() >= 1 && data.entityTable.size() <= 80
+        && data.entityId is string && data.entityId.size() >= 1 && data.entityId.size() <= 128
+        && data.summary is string && data.summary.size() >= 1 && data.summary.size() <= 500
+        && data.createdAt is timestamp;
+    }
+
+    function isWorkspaceOwner(workspaceId) {
+      return isVerifiedUser()
+        && exists(/databases/$(database)/documents/workspaces/$(workspaceId))
+        && get(/databases/$(database)/documents/workspaces/$(workspaceId)).data.ownerId == request.auth.uid;
+    }
+
+    // 1. Private User Profiles (PII Isolated)
+    match /users/{userId} {
+      allow get: if isVerifiedUser() && isValidId(userId) && (isOwnerUid(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isOwnerUid(userId)
+        && isValidId(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser()
+        && isValidId(userId)
+        && isValidUserProfile(incoming(), userId)
+        && (isOwnerUid(userId) || isAdmin())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'activeTenantId', 'updatedAt']);
+      allow delete: if isValidId(userId) && isAdmin();
+    }
+
+    // 2. Trusted Admin Registry (No Self-Escalation)
+    match /admins/{userId} {
+      allow get: if isVerifiedUser() && isValidId(userId) && (isOwnerUid(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isVerifiedUser()
+        && isValidId(userId)
+        && isValidAdminRegistry(incoming(), userId)
+        && incoming().createdAt == request.time
+        && isAdmin();
+      allow update: if false;
+      allow delete: if isValidId(userId) && isAdmin();
+    }
+
+    // 3. Multi-Tenant ERP Workspaces
+    match /workspaces/{workspaceId} {
+      allow get: if isVerifiedUser()
+        && isValidId(workspaceId)
+        && (isAdmin() || existing().ownerId == request.auth.uid);
+      allow list: if isVerifiedUser()
+        && (isAdmin() || resource.data.ownerId == request.auth.uid);
+      allow create: if isVerifiedUser()
+        && isValidId(workspaceId)
+        && isValidWorkspace(incoming())
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser()
+        && isValidId(workspaceId)
+        && isValidWorkspace(incoming())
+        && (isAdmin() || existing().ownerId == request.auth.uid)
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'activeTenantId',
+          'activeRole',
+          'academicYear',
+          'upiVpa',
+          'upiPayeeName',
+          'updatedAt'
+        ]);
+      allow delete: if isValidId(workspaceId) && isAdmin();
+
+      // 3a. Per-Wing Native Map Modules (Master Gate enforced)
+      match /modules/{moduleId} {
+        allow get: if isVerifiedUser()
+          && isValidId(workspaceId) && isValidId(moduleId)
+          && (isAdmin() || isWorkspaceOwner(workspaceId));
+        allow list: if isVerifiedUser()
+          && isValidId(workspaceId)
+          && (isAdmin() || (resource.data.ownerId == request.auth.uid && isWorkspaceOwner(workspaceId)));
+        allow create: if isVerifiedUser()
+          && isValidId(workspaceId) && isValidId(moduleId)
+          && isValidWorkspaceModule(incoming(), moduleId)
+          && incoming().ownerId == request.auth.uid
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && (isAdmin() || isWorkspaceOwner(workspaceId));
+        allow update: if isVerifiedUser()
+          && isValidId(workspaceId) && isValidId(moduleId)
+          && isValidWorkspaceModule(incoming(), moduleId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().moduleKey == existing().moduleKey
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['data', 'updatedAt'])
+          && (isAdmin() || isWorkspaceOwner(workspaceId));
+        allow delete: if isValidId(workspaceId) && isValidId(moduleId) && isAdmin();
+      }
+
+      // 3b. Append-Only Immutable Audit Logs (Updates & Deletes Permanently Blocked)
+      match /auditLogs/{logId} {
+        allow get: if isVerifiedUser()
+          && isValidId(workspaceId) && isValidId(logId)
+          && (isAdmin() || isWorkspaceOwner(workspaceId));
+        allow list: if isVerifiedUser()
+          && isValidId(workspaceId)
+          && (isAdmin() || (resource.data.ownerId == request.auth.uid && isWorkspaceOwner(workspaceId)));
+        allow create: if isVerifiedUser()
+          && isValidId(workspaceId) && isValidId(logId)
+          && isValidAuditLog(incoming())
+          && incoming().ownerId == request.auth.uid
+          && incoming().createdAt == request.time
+          && (isAdmin() || isWorkspaceOwner(workspaceId));
+        allow update: if false;
+        allow delete: if false;
+      }
+    }
+  }
+}

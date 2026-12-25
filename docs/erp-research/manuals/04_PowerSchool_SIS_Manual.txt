@@ -1,0 +1,36 @@
+================================================================================
+ERP REFERENCE MANUAL #04: POWERSCHOOL SIS
+Official Help & Admin Docs: https://help.powerschool.com/
+================================================================================
+
+1. SYSTEM OVERVIEW
+   - Enterprise K-12 Student Information System & District ERP covering enrollment,
+     scheduling, attendance, grading, state compliance reporting, and EOY rollover.
+
+2. END-TO-END ADMINISTRATOR SETUP SEQUENCE
+   Step 1: Pre-Year Setup — Configure School Years & Reporting Terms, Bell
+           Schedules, Cycle Days, Attendance Codes, Grade Scales, and GPA Methods.
+   Step 2: User & Security Provisioning — Create Staff records, assign Security
+           Groups (Role-Based Access), and configure PowerTeacher Pro settings.
+   Step 3: Enrollment & Data Migration — Enroll new students via Online
+           Registration or bulk CSV/Quick Import templates; maintain Demographics,
+           Contacts/Guardians, Medical, and Custom Fields.
+   Step 4: Master Scheduling (PowerScheduler) — Build Course Catalog, Teacher
+           Assignments, Student Course Requests -> Run Load/Build Scenarios ->
+           Commit Master Schedule to Live Production.
+   Step 5: Daily Operations — Record Daily & Period Meeting Attendance, Truancy/
+           Notification Alerts, Discipline/Incident Logs, Schedule Drop/Adds, and
+           Student Transfers.
+   Step 6: Grading & Transcripts — Teachers enter scores in PowerTeacher Pro ->
+           Admin runs Permanently Store Grades at Term End -> Generate Report
+           Cards, Honor Rolls, Class Rank, and Official Transcripts.
+   Step 7: End-of-Year (EOY) Rollover — Validate Next-Year School/Grade indicators
+           -> Execute EOY Process -> Graduate Seniors, Promote Active Students,
+           and Archive Historical Records.
+
+3. RECOMMENDED TRAINING VIDEOS
+   - PowerSchool Customer Central Official Video Library
+   - YouTube: "PowerSchool 101 / Admin Portal Overview"
+   - YouTube: "PowerSchool PowerTeacher Pro Gradebook & Attendance Setup"
+   - YouTube: "PowerScheduler Master Scheduling Walkthrough"
+================================================================================

@@ -1,0 +1,38 @@
+================================================================================
+ERP REFERENCE MANUAL #06: INFINITE CAMPUS, BLACKBAUD & MASTERSOFT ERP
+================================================================================
+
+A. INFINITE CAMPUS (K-12 DISTRICT ERP)
+   - Official Support: Infinite Campus Community / Campus University
+   - End-to-End Flow:
+     1. Calendar, Bell Schedule, Grading Tasks & State Reporting Setup.
+     2. Online Registration & Census (Household/Guardian linking).
+     3. Course Master, Walk-In Scheduler & Schedule Wizard.
+     4. Daily/Period Attendance + Instant Campus Parent App Alerts.
+     5. Campus Instruction Gradebook -> Standards & GPA Report Cards.
+     6. Campus Payments (Fees/Food Service) & End-of-Year Rollover.
+
+B. BLACKBAUD EDUCATION MANAGEMENT (INDEPENDENT & PRIVATE SCHOOLS)
+   - Official Support: Blackbaud Help & Training Central
+   - End-to-End Flow:
+     1. Enrollment Management (Inquiry -> Candidate -> Contract -> Tuition Plan).
+     2. Core SIS (Academic Groups, Rosters, Attendance, Conduct, Medical).
+     3. LMS (Topics, Assignments, Gradebook, Official Transcripts).
+     4. Blackbaud Tuition Management & Financial Edge NXT Accounting Sync.
+     5. Raiser's Edge NXT Alumni & Institutional Fundraising Integration.
+
+C. MASTERSOFT ERP (INDIA & APAC COLLEGE / UNIVERSITY OBE ERP)
+   - Official Site: https://www.iitms.co.in/ / MasterSoft Help Portal
+   - End-to-End Flow:
+     1. Academic Hierarchy Setup (Campus, Faculty, Program, Branch, Semester)
+        + Bulk Excel Master Import.
+     2. Online Admission Portal -> Document Upload -> Merit List -> Online Fee
+        Confirmation -> Auto PRN/Roll Number generation.
+     3. Timetable & Biometric/RFID Attendance Sync -> Absence SMS/App Alerts.
+     4. Exam Registration -> Eligibility Check (Attendance + Fee Dues) -> Admit
+        Card / Hall Ticket Generation.
+     5. Faculty Marks Entry -> HOD Moderation -> Result & Transcript Publishing.
+     6. Outcome-Based Education (OBE): CO-PO-PSO Mapping & Direct + Indirect
+        Attainment Reports for NBA / NAAC / NIRF Accreditation.
+     7. Library/Hostel No-Dues Clearance -> Graduation & Alumni Portal.
+================================================================================

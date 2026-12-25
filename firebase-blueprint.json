@@ -1,0 +1,198 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private user account profile isolated per authenticated user.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 160
+        },
+        "activeTenantId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "displayName", "email", "activeTenantId", "createdAt", "updatedAt"]
+    },
+    "AdminRegistry": {
+      "title": "AdminRegistry",
+      "description": "Trusted server-validated registry of platform admin UIDs.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 160
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "email", "createdAt"]
+    },
+    "Workspace": {
+      "title": "Workspace",
+      "description": "Root multi-tenant ERP workspace owned by an authenticated institute administrator.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "activeTenantId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "activeRole": {
+          "type": "string",
+          "enum": ["Super Admin", "Principal", "HOD", "Faculty", "Accounts", "Student / Parent"],
+          "maxLength": 40
+        },
+        "academicYear": {
+          "type": "string",
+          "maxLength": 20
+        },
+        "upiVpa": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "upiPayeeName": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["ownerId", "activeTenantId", "activeRole", "academicYear", "upiVpa", "upiPayeeName", "createdAt", "updatedAt"]
+    },
+    "WorkspaceModule": {
+      "title": "WorkspaceModule",
+      "description": "Normalized per-wing state document stored as native Firestore maps inside a workspace.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "moduleKey": {
+          "type": "string",
+          "enum": ["core", "wing1", "wing2", "wing3", "wing4", "wing5", "wing6", "wing7"],
+          "maxLength": 16
+        },
+        "data": {
+          "type": "object"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["ownerId", "moduleKey", "data", "createdAt", "updatedAt"]
+    },
+    "ImmutableAuditLog": {
+      "title": "ImmutableAuditLog",
+      "description": "Append-only security and financial audit trail entry. Updates and deletes are permanently forbidden.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "actorRole": {
+          "type": "string",
+          "enum": ["Super Admin", "Principal", "HOD", "Faculty", "Accounts", "Student / Parent"],
+          "maxLength": 40
+        },
+        "moduleWing": {
+          "type": "string",
+          "enum": ["WING_1", "WING_2", "WING_3", "WING_4", "WING_5", "WING_6", "WING_7", "WING_8"],
+          "maxLength": 16
+        },
+        "action": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "entityTable": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "entityId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "summary": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["ownerId", "actorRole", "moduleWing", "action", "entityTable", "entityId", "summary", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private user profiles with strict owner/admin PII isolation."
+    },
+    "/admins/{userId}": {
+      "schema": { "$ref": "#/entities/AdminRegistry" },
+      "description": "Trusted admin role registry."
+    },
+    "/workspaces/{workspaceId}": {
+      "schema": { "$ref": "#/entities/Workspace" },
+      "description": "Root multi-tenant institute workspace configuration owned by an administrator."
+    },
+    "/workspaces/{workspaceId}/modules/{moduleId}": {
+      "schema": { "$ref": "#/entities/WorkspaceModule" },
+      "description": "Per-wing ERP data stored as native Firestore maps."
+    },
+    "/workspaces/{workspaceId}/auditLogs/{logId}": {
+      "schema": { "$ref": "#/entities/ImmutableAuditLog" },
+      "description": "Append-only immutable audit logs (no updates or deletes permitted)."
+    }
+  }
+}

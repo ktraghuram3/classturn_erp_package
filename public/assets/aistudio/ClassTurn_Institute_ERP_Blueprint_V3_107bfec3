@@ -1,0 +1,598 @@
+﻿# CLASSTURN INSTITUTE ERP — COMPLETE PRODUCT & ARCHITECTURE BLUEPRINT
+## 1. BENCHMARK SELECTION: WHY REPLICATE FEDENA (+ INDIAN OBE/ACCREDITATION)
+Among institute ERP systems in India and globally, Fedena is the most successful modular, plugin-based ERP model (used across 40,000+ schools, polytechnics, colleges, and training institutes).
+Why Fedena is the best model to replicate for ClassTurn:
+- Modular Wing Architecture: Built around a Core engine + independent plug-and-play wings/packages. Institutes can buy only the wing they need (e.g., Examination Wing or Fees Wing) and upgrade later.
+- Role-Based Multi-Dashboard System: Separate portals for Super Admin, Principal/Director, HOD, Faculty, Office Staff, Students, and Parents.
+- High-Value Add-on for India: By combining Fedena's 50+ operational modules with Indian Accreditation & Outcome-Based Education (NBA / NAAC / NIRF) workflows (like Camu and MasterSoft), ClassTurn ERP becomes directly sellable to Indian polytechnics, engineering colleges, degree colleges, and schools.
+---
+## 2. CLASSTURN THEME & SYSTEM ARCHITECTURE
+- Multi-Tenant SaaS: Single codebase serving multiple institutes, each with its own custom subdomain, logo, colour theme, and isolated database schema.
+- Unified Database Schema: One central Student ID and Employee ID flows across all wings (Admissions -> Attendance -> Exams -> Fees -> Placement -> Alumni) so data is never entered twice.
+- Modular Packaging (Razorpay Subscriptions): Each Wing is a separate toggleable package/subscription tier. Institutes can subscribe to individual wings or the All-in-One Suite.
+- Access Control (RBAC): Granular permissions (View / Create / Edit / Approve / Delete) per role and per department.
+---
+
+## 3. SEPARATE WING / CATEGORY PACKAGES (COMPLETE MODULE & FEATURE LIST)
+### WING 1: ADMISSIONS, ENQUIRY & STUDENT INFORMATION SYSTEM (SIS)
+Target Users: Admission Cell, Front Office, Principal
+1. Enquiry & CRM Pipeline:
+- Embeddable online enquiry form for institute websites.
+- Lead tracking stages: New -> Contacted -> Campus Visit -> Qualified -> Admitted -> Rejected.
+- Counselor assignment, follow-up reminders, and source-wise conversion reports.
+2. Online Registration & Admission:
+- Customisable digital admission forms with document upload (TC, marks memos, caste/income certificates, Aadhaar/ID).
+- Automated application number generation and online registration fee collection.
+- Merit list / seat allotment generation and one-click conversion from Applicant to Enrolled Student.
+3. Student Information System (360-Degree Profile):
+- Complete demographic, academic, guardian, medical, and previous schooling records.
+- Custom fields builder (for state-specific IDs like APAAR, ABC ID, PIN/Roll Number).
+- Bulk CSV/Excel import and export with error validation logs.
+4. ID Cards & Certificate Generator:
+- Drag-and-drop templates for Student & Staff ID cards (with QR/Barcode).
+- One-click generation of Bonafide, Study, Conduct, Transfer Certificate (TC), and Migration certificates with serial number tracking.
+### WING 2: ACADEMICS, TIMETABLE & LEARNING MANAGEMENT (LMS)
+Target Users: HODs, Faculty, Students, Parents
+1. Courses, Batches & Subject Allocation:
+- Support for Academic Years, Semesters, Branches/Departments, Sections, and Electives.
+- Faculty-to-subject mapping with weekly workload limits.
+2. Timetable & Automatic Timetable Generator:
+- Manual and automated clash-free timetable generation (respects teacher availability, lab rooms, and consecutive practical slots).
+- Teacher substitution management when a faculty member is on leave.
+3. Attendance Management:
+- Daily, subject-wise, and lab-batch attendance via web or mobile.
+- Biometric / RFID / QR attendance integration.
+- Automatic shortage calculation (e.g., below 75% warning) and instant SMS/Email/WhatsApp alerts to parents.
+4. Lesson Plan, Assignments & LMS:
+- Syllabus tracking and unit-wise lesson plan progress.
+- Assignment creation, online submission, plagiarism/file checks, and rubric grading.
+- Integration with ClassTurn Virtual Labs/Studios, Google Docs, Google Meet, and BigBlueButton for live classes.
+### WING 3: EXAMINATION, GRADEBOOK & ACCREDITATION (NBA / NAAC / OBE)
+Target Users: Exam Cell, Faculty, NBA/NAAC Coordinators, Students
+1. Exam Scheduling & Seating Allocation:
+- Exam timetable creation (Mid-terms, Internals, Practicals, Semester-End).
+- Automated hall ticket generation (with fee-clearance and attendance-eligibility checks).
+- Automated room/bench seating plan and invigilation duty roster.
+2. Gradebook & Result Processing:
+- Support for Marks, GPA/CGPA, Letter Grades, Credit-based systems, and Grace Marks.
+- Bulk marks entry via Excel/CSV or faculty portal with moderation/approval workflow.
+- Automated mark sheets, transcripts, rank lists, and subject-wise pass/fail analytics.
+3. Online Examination Module:
+- Timer-based MCQ and descriptive online tests with question banks, randomized questions, and auto-grading.
+4. Outcome-Based Education (OBE) & Accreditation:
+- CO-PO / PSO mapping matrix for every subject.
+- Direct attainment (internal + external exam scores) and Indirect attainment (course exit surveys).
+- Auto-generated criterion-wise reports and evidence repositories for NBA, NAAC (SSR/AQAR), and NIRF audits.
+### WING 4: FINANCE, FEES & ACCOUNTING
+Target Users: Accounts Office, Cashier, Management, Parents
+1. Fee Structure & Collection:
+- Category-wise fee structures (Tuition, Lab, Exam, Hostel, Transport, Scholarships/Fee Reimbursement).
+- Scheduled instalments, automatic late-fee fine rules, and Instant/Ad-hoc Fees (relief fund, event fee, fine).
+- Online Payment Gateway (Razorpay / UPI / NetBanking / Cards) with instant digital receipts.
+2. Defaulters, Concessions & Refunds:
+- Automated fee due reminders via SMS/Email.
+- Scholarship, concession, and waiver approval workflows.
+- Fee refund tracking and caution-deposit settlement.
+3. Expenses, Income & Accounting Sync:
+- Petty cash, vendor bills, purchase orders, and daily cashbook/ledger.
+- Automated Tally / QuickBooks export (XML/CSV) for statutory accounting and audit logs of every reverted/edited transaction.
+
+### WING 5: HUMAN RESOURCES (HR), PAYROLL & STAFF ADMINISTRATION
+Target Users: HR / Establishment Section, Principal, All Staff
+1. Employee Directory & Service Book:
+- Complete digital service register: qualifications, joining date, increments, promotions, trainings/FDPs, and publications.
+2. Leave & Attendance Management:
+- Configurable leave types (CL, EL, Medical, On-Duty, Study Leave) with multi-level approval (HOD -> Principal).
+- Biometric/geo-fenced staff attendance and late-coming reports.
+3. Payroll & Payslips:
+- Configurable salary structures (Basic, DA, HRA, PF, ESI, PT, TDS, custom deductions).
+- Monthly payroll processing, bank advice sheet generation, and downloadable PDF payslips.
+- Integration support for external payroll tools (e.g., Paybooks).
+4. Task Assignment & Appraisal:
+- Assign administrative tasks to staff with deadlines, file uploads, and follow-up comments.
+- Student-to-faculty feedback forms and annual self-appraisal reports.
+### WING 6: CAMPUS OPERATIONS (LIBRARY, HOSTEL, TRANSPORT, STORES, GATE)
+Target Users: Librarian, Warden, Transport In-charge, Stores Officer, Security
+1. Library Management:
+- Book cataloguing with ISBN/Barcode, rack location, and digital e-resources.
+- Issue, return, renewal, reservation, and automated overdue fine calculation.
+2. Hostel / Dormitory Management:
+- Building, floor, room, and bed allocation with occupancy tracking.
+- Mess billing, hostel fee integration, and student leave/outing pass approvals.
+3. Transport Management:
+- Route, stop, vehicle, and driver management.
+- Student/staff seat allocation, transport fee billing, and GPS live-tracking integration.
+4. Inventory & Stores Management:
+- Item categories (lab consumables, furniture, electronics, stationery), stock registers, and supplier directory.
+- Indents/requisitions from departments, purchase orders (PO), Goods Receipt Notes (GRN), stock issue logs, and e-waste/condemnation tracking.
+5. Gate & Visitor Management:
+- Mobile-first visitor check-in (photo, ID, purpose, host approval) and digital gate passes for students/staff.
+### WING 7: COMMUNICATION, PLACEMENT, ALUMNI & GOVERNANCE
+Target Users: TPO, Admin, Students, Parents, Alumni
+1. Internal Messaging, Circulars & Alerts:
+- Role-based noticeboard, news, events calendar, photo gallery, polls, and discussion forums.
+- Automated event-triggered SMS, Email, and WhatsApp notifications.
+2. Training & Placement Cell (TPO):
+- Company/recruiter database, campus drive scheduling, and eligibility filtering (CGPA, backlogs, branch).
+- Student resume builder, one-click drive registration, shortlisting, and offer-letter tracking.
+3. Alumni Network:
+- Pass-out student directory, career tracking, mentorship/guest lecture invites, and alumni event management.
+4. Discipline & Grievance Redressal:
+- Incident/complaint logging with evidence uploads, committee assignment, action taken reports, and closure tracking.
+### WING 8: SYSTEM ADMINISTRATION, REPORTS & INTEGRATIONS
+Target Users: Super Admin, IT Admin
+1. Custom Report Builder & Form Builder:
+- Drag-and-drop report generator (pick any table, filter criteria, columns, export to PDF/Excel/CSV).
+- Reusable Form Builder for surveys, event registrations, and feedback.
+2. Audit Logs & Security:
+- Immutable activity logs tracking who created, edited, or deleted any record (especially fees and marks).
+- Google SSO / Microsoft Azure AD SSO login, 2FA, and automated daily database backups.
+3. App Frame & APIs:
+- REST APIs and webhook support to connect biometric machines, payment gateways, SMS gateways, and ClassTurn Virtual Lab Studios.
+---
+## 4. HOW IT WORKS END-TO-END (CORE WORKFLOW)
+1. Onboarding: Super Admin creates an institute tenant -> selects subscribed Wings -> sets academic year, departments, and roles.
+2. Student Lifecycle: Enquiry -> Online Application -> Admission (creates Student ID) -> Batch & Subject Allocation -> Daily Attendance -> Assignments & Exams -> Fee Collection -> Promotion/Graduation -> Placement & Alumni.
+3. Cross-Wing Triggers:
+- Marking a student absent in Wing 2 triggers an SMS/Email alert via Wing 7.
+- Unpaid fees in Wing 4 can automatically hold Hall Ticket generation in Wing 3.
+- Faculty leave approval in Wing 5 flags Timetable substitution in Wing 2.
+---
+## 5. RECOMMENDED BUILD & ROLLOUT ROADMAP FOR CLASSTURN ERP
+- Phase 1 (Core MVP — Months 1-2): Multi-tenant Auth/RBAC + Wing 1 (Admissions & SIS) + Wing 2 (Academics, Attendance, Timetable) + Wing 4 (Fees + Razorpay).
+- Phase 2 (Academic Depth — Months 3-4): Wing 3 (Exams, Seating Plan, Gradebook, OBE/NBA Reports) + Wing 7 (Messaging, Notices, Placement).
+- Phase 3 (Operations — Months 5-6): Wing 5 (HR & Payroll) + Wing 6 (Library, Stores/Inventory, Hostel, Transport, Gate).
+- Phase 4 (Scale & Ecosystem — Month 7+): Mobile App (Android/iOS), Biometric/Tally integrations, Custom Report Builder, and tight integration with ClassTurn Virtual Labs.
+---
+## 6. COMPLETE POSTGRESQL MULTI-TENANT DATABASE SCHEMA (ALL 8 WINGS)
+### Multi-Tenancy & Isolation Strategy
+- Pattern: Shared database, shared schema with mandatory tenant_id UUID NOT NULL on every domain table + PostgreSQL Row-Level Security (RLS) policies (CURRENT_SETTING('app.current_tenant_id')::UUID).
+- Primary Keys: UUID (gen_random_uuid()) across all tables to prevent ID enumeration and simplify offline/mobile sync.
+- Audit Columns: Every table includes created_at TIMESTAMPTZ DEFAULT NOW(), updated_at TIMESTAMPTZ DEFAULT NOW(), and created_by UUID.
+### CORE: TENANTS, SUBSCRIPTIONS & RBAC
+CREATE TABLE tenants (
+id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+name TEXT NOT NULL,
+subdomain TEXT UNIQUE NOT NULL,
+logo_url TEXT,
+theme_config JSONB DEFAULT '{}',
+institute_type TEXT CHECK (institute_type IN ('SCHOOL', 'POLYTECHNIC', 'ENGINEERING', 'DEGREE', 'TRAINING')),
+is_active BOOLEAN DEFAULT TRUE,
+created_at TIMESTAMPTZ DEFAULT NOW()
+);
+CREATE TABLE tenant_wing_subscriptions (
+id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+tenant_id UUID NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+wing_code TEXT NOT NULL CHECK (wing_code IN ('WING_1','WING_2','WING_3','WING_4','WING_5','WING_6','WING_7','WING_8')),
+razorpay_subscription_id TEXT,
+status TEXT NOT NULL CHECK (status IN ('ACTIVE', 'TRIAL', 'PAST_DUE', 'CANCELLED')),
+valid_until TIMESTAMPTZ,
+UNIQUE (tenant_id, wing_code)
+);
+CREATE TABLE roles (
+id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+tenant_id UUID NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+name TEXT NOT NULL,
+permissions JSONB NOT NULL DEFAULT '{}',
+UNIQUE (tenant_id, name)
+);
+CREATE TABLE users (
+id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+tenant_id UUID NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+email TEXT NOT NULL,
+phone TEXT,
+password_hash TEXT,
+role_id UUID NOT NULL REFERENCES roles(id),
+is_active BOOLEAN DEFAULT TRUE,
+last_login_at TIMESTAMPTZ,
+UNIQUE (tenant_id, email)
+);
+
+### WING 1: ADMISSIONS, ENQUIRY & STUDENT INFORMATION SYSTEM (SIS)
+CREATE TABLE academic_years (
+id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+tenant_id UUID NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+name TEXT NOT NULL,
+start_date DATE NOT NULL,
+end_date DATE NOT NULL,
+is_current BOOLEAN DEFAULT FALSE
+);
+CREATE TABLE departments (
+id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+tenant_id UUID NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+code TEXT NOT NULL,
+name TEXT NOT NULL,
+hod_employee_id UUID
+);
+CREATE TABLE enquiries (
+id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+tenant_id UUID NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+applicant_name TEXT NOT NULL,
+phone TEXT NOT NULL,
+email TEXT,
+interested_department_id UUID REFERENCES departments(id),
+source TEXT,
+stage TEXT DEFAULT 'NEW' CHECK (stage IN ('NEW','CONTACTED','CAMPUS_VISIT','QUALIFIED','ADMITTED','REJECTED')),
+assigned_counselor_id UUID REFERENCES users(id),
+next_followup_date DATE,
+notes TEXT,
+created_at TIMESTAMPTZ DEFAULT NOW()
+);
+CREATE TABLE admissions (
+id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+tenant_id UUID NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+enquiry_id UUID REFERENCES enquiries(id),
+application_no TEXT NOT NULL,
+academic_year_id UUID NOT NULL REFERENCES academic_years(id),
+department_id UUID NOT NULL REFERENCES departments(id),
+applicant_data JSONB NOT NULL,
+documents JSONB DEFAULT '[]',
+registration_fee_paid BOOLEAN DEFAULT FALSE,
+status TEXT DEFAULT 'SUBMITTED' CHECK (status IN ('SUBMITTED','VERIFIED','ALLOTTED','ENROLLED','REJECTED')),
+UNIQUE (tenant_id, application_no)
+);
+CREATE TABLE students (
+id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+tenant_id UUID NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+user_id UUID REFERENCES users(id),
+admission_id UUID REFERENCES admissions(id),
+pin_or_roll_no TEXT NOT NULL,
+apaar_id TEXT,
+abc_id TEXT,
+full_name TEXT NOT NULL,
+dob DATE,
+gender TEXT,
+blood_group TEXT,
+department_id UUID NOT NULL REFERENCES departments(id),
+guardian_name TEXT,
+guardian_phone TEXT,
+custom_fields JSONB DEFAULT '{}',
+status TEXT DEFAULT 'ACTIVE' CHECK (status IN ('ACTIVE','DETAINED','GRADUATED','DROPPED','TC_ISSUED')),
+UNIQUE (tenant_id, pin_or_roll_no)
+);
+CREATE TABLE certificates_issued (
+id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+tenant_id UUID NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+student_id UUID NOT NULL REFERENCES students(id),
+certificate_type TEXT CHECK (certificate_type IN ('BONAFIDE','STUDY','CONDUCT','TC','MIGRATION')),
+serial_no TEXT NOT NULL,
+issued_date DATE DEFAULT CURRENT_DATE,
+pdf_url TEXT,
+UNIQUE (tenant_id, serial_no)
+);
+
+### WING 2: ACADEMICS, TIMETABLE & LMS
+CREATE TABLE batches (
+id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+tenant_id UUID NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+academic_year_id UUID NOT NULL REFERENCES academic_years(id),
+department_id UUID NOT NULL REFERENCES departments(id),
+semester INT NOT NULL,
+section TEXT DEFAULT 'A'
+);
+CREATE TABLE student_batches (
+tenant_id UUID NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+student_id UUID NOT NULL REFERENCES students(id) ON DELETE CASCADE,
+batch_id UUID NOT NULL REFERENCES batches(id) ON DELETE CASCADE,
+PRIMARY KEY (student_id, batch_id)
+);
+CREATE TABLE subjects (
+id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+tenant_id UUID NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+department_id UUID NOT NULL REFERENCES departments(id),
+code TEXT NOT NULL,
+name TEXT NOT NULL,
+subject_type TEXT CHECK (subject_type IN ('THEORY','LAB','ELECTIVE','PROJECT')),
+credits NUMERIC(3,1) DEFAULT 3.0,
+UNIQUE (tenant_id, code)
+);
+CREATE TABLE subject_allocations (
+id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+tenant_id UUID NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+batch_id UUID NOT NULL REFERENCES batches(id),
+subject_id UUID NOT NULL REFERENCES subjects(id),
+faculty_id UUID NOT NULL
+);
+CREATE TABLE timetable_slots (
+id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+tenant_id UUID NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+batch_id UUID NOT NULL REFERENCES batches(id),
+subject_allocation_id UUID NOT NULL REFERENCES subject_allocations(id),
+day_of_week INT CHECK (day_of_week BETWEEN 1 AND 7),
+start_time TIME NOT NULL,
+end_time TIME NOT NULL,
+room_no TEXT
+);
+CREATE TABLE student_attendance (
+id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+tenant_id UUID NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+student_id UUID NOT NULL REFERENCES students(id),
+batch_id UUID NOT NULL REFERENCES batches(id),
+subject_id UUID REFERENCES subjects(id),
+attendance_date DATE NOT NULL,
+period_no INT,
+status TEXT CHECK (status IN ('PRESENT','ABSENT','LATE','ON_DUTY')),
+marked_by UUID REFERENCES users(id),
+UNIQUE (student_id, attendance_date, period_no)
+);
+CREATE TABLE assignments (
+id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+tenant_id UUID NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+subject_allocation_id UUID NOT NULL REFERENCES subject_allocations(id),
+title TEXT NOT NULL,
+description TEXT,
+classturn_lab_url TEXT,
+due_date TIMESTAMPTZ,
+max_marks NUMERIC(5,2)
+);
+CREATE TABLE assignment_submissions (
+id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+tenant_id UUID NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+assignment_id UUID NOT NULL REFERENCES assignments(id) ON DELETE CASCADE,
+student_id UUID NOT NULL REFERENCES students(id),
+file_url TEXT,
+marks_obtained NUMERIC(5,2),
+feedback TEXT,
+submitted_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+### WING 3: EXAMINATION, GRADEBOOK & ACCREDITATION (NBA / NAAC / OBE)
+CREATE TABLE exams (
+id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+tenant_id UUID NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+academic_year_id UUID NOT NULL REFERENCES academic_years(id),
+name TEXT NOT NULL,
+exam_type TEXT CHECK (exam_type IN ('INTERNAL','EXTERNAL','PRACTICAL','ONLINE')),
+start_date DATE,
+end_date DATE
+);
+CREATE TABLE exam_schedules (
+id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+tenant_id UUID NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+exam_id UUID NOT NULL REFERENCES exams(id) ON DELETE CASCADE,
+subject_id UUID NOT NULL REFERENCES subjects(id),
+exam_date DATE NOT NULL,
+session TEXT CHECK (session IN ('FN','AN')),
+max_marks NUMERIC(5,2) NOT NULL,
+pass_marks NUMERIC(5,2) NOT NULL
+);
+CREATE TABLE exam_seating_allocations (
+id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+tenant_id UUID NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+exam_schedule_id UUID NOT NULL REFERENCES exam_schedules(id) ON DELETE CASCADE,
+student_id UUID NOT NULL REFERENCES students(id),
+room_no TEXT NOT NULL,
+bench_seat_no TEXT NOT NULL,
+invigilator_id UUID
+);
+CREATE TABLE exam_marks (
+id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+tenant_id UUID NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+exam_schedule_id UUID NOT NULL REFERENCES exam_schedules(id) ON DELETE CASCADE,
+student_id UUID NOT NULL REFERENCES students(id),
+marks_obtained NUMERIC(5,2),
+grade TEXT,
+is_absent BOOLEAN DEFAULT FALSE,
+moderated_by UUID REFERENCES users(id),
+UNIQUE (exam_schedule_id, student_id)
+);
+CREATE TABLE obe_course_outcomes (
+id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+tenant_id UUID NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+subject_id UUID NOT NULL REFERENCES subjects(id) ON DELETE CASCADE,
+co_code TEXT NOT NULL,
+description TEXT NOT NULL,
+po_pso_mapping JSONB NOT NULL
+);
+CREATE TABLE obe_attainment_reports (
+id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+tenant_id UUID NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+subject_id UUID NOT NULL REFERENCES subjects(id),
+academic_year_id UUID NOT NULL REFERENCES academic_years(id),
+direct_attainment NUMERIC(4,2),
+indirect_attainment NUMERIC(4,2),
+final_attainment NUMERIC(4,2),
+evidence_urls JSONB DEFAULT '[]'
+);
+
+### WING 4: FINANCE, FEES & ACCOUNTING
+CREATE TABLE fee_structures (
+id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+tenant_id UUID NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+academic_year_id UUID NOT NULL REFERENCES academic_years(id),
+department_id UUID REFERENCES departments(id),
+fee_category TEXT NOT NULL,
+amount NUMERIC(10,2) NOT NULL,
+due_date DATE,
+late_fine_per_day NUMERIC(6,2) DEFAULT 0
+);
+CREATE TABLE student_fee_dues (
+id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+tenant_id UUID NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+student_id UUID NOT NULL REFERENCES students(id),
+fee_structure_id UUID REFERENCES fee_structures(id),
+amount_due NUMERIC(10,2) NOT NULL,
+concession_amount NUMERIC(10,2) DEFAULT 0,
+fine_amount NUMERIC(10,2) DEFAULT 0,
+status TEXT DEFAULT 'PENDING' CHECK (status IN ('PENDING','PARTIAL','PAID','WAIVED'))
+);
+CREATE TABLE fee_payments (
+id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+tenant_id UUID NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+student_fee_due_id UUID NOT NULL REFERENCES student_fee_dues(id),
+receipt_no TEXT NOT NULL,
+amount_paid NUMERIC(10,2) NOT NULL,
+payment_mode TEXT CHECK (payment_mode IN ('RAZORPAY','UPI','CASH','CHEQUE','DD','SCHOLARSHIP')),
+razorpay_payment_id TEXT,
+paid_at TIMESTAMPTZ DEFAULT NOW(),
+is_reverted BOOLEAN DEFAULT FALSE,
+UNIQUE (tenant_id, receipt_no)
+);
+CREATE TABLE ledger_expenses (
+id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+tenant_id UUID NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+voucher_no TEXT NOT NULL,
+category TEXT NOT NULL,
+vendor_name TEXT,
+amount NUMERIC(10,2) NOT NULL,
+expense_date DATE DEFAULT CURRENT_DATE,
+tally_exported BOOLEAN DEFAULT FALSE
+);
+### WING 5: HUMAN RESOURCES (HR), PAYROLL & STAFF ADMINISTRATION
+CREATE TABLE employees (
+id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+tenant_id UUID NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+user_id UUID REFERENCES users(id),
+employee_code TEXT NOT NULL,
+full_name TEXT NOT NULL,
+department_id UUID REFERENCES departments(id),
+designation TEXT NOT NULL,
+joining_date DATE,
+qualifications JSONB DEFAULT '[]',
+service_book_entries JSONB DEFAULT '[]',
+is_active BOOLEAN DEFAULT TRUE,
+UNIQUE (tenant_id, employee_code)
+);
+CREATE TABLE employee_leaves (
+id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+tenant_id UUID NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+employee_id UUID NOT NULL REFERENCES employees(id),
+leave_type TEXT CHECK (leave_type IN ('CL','EL','MEDICAL','ON_DUTY','STUDY')),
+start_date DATE NOT NULL,
+end_date DATE NOT NULL,
+status TEXT DEFAULT 'PENDING' CHECK (status IN ('PENDING','HOD_APPROVED','APPROVED','REJECTED')),
+approved_by UUID REFERENCES users(id)
+);
+CREATE TABLE payroll_runs (
+id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+tenant_id UUID NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+employee_id UUID NOT NULL REFERENCES employees(id),
+pay_month DATE NOT NULL,
+earnings JSONB NOT NULL,
+deductions JSONB NOT NULL,
+net_salary NUMERIC(10,2) NOT NULL,
+payslip_pdf_url TEXT,
+UNIQUE (employee_id, pay_month)
+);
+
+### WING 6: CAMPUS OPERATIONS (LIBRARY, HOSTEL, TRANSPORT, STORES, GATE)
+CREATE TABLE library_books (
+id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+tenant_id UUID NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+isbn TEXT,
+barcode TEXT NOT NULL,
+title TEXT NOT NULL,
+author TEXT,
+rack_location TEXT,
+status TEXT DEFAULT 'AVAILABLE' CHECK (status IN ('AVAILABLE','ISSUED','RESERVED','LOST')),
+UNIQUE (tenant_id, barcode)
+);
+CREATE TABLE library_issues (
+id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+tenant_id UUID NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+book_id UUID NOT NULL REFERENCES library_books(id),
+borrower_user_id UUID NOT NULL REFERENCES users(id),
+issued_date DATE DEFAULT CURRENT_DATE,
+due_date DATE NOT NULL,
+returned_date DATE,
+fine_amount NUMERIC(8,2) DEFAULT 0
+);
+CREATE TABLE hostel_rooms (
+id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+tenant_id UUID NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+block_name TEXT NOT NULL,
+room_no TEXT NOT NULL,
+capacity INT NOT NULL,
+occupied_count INT DEFAULT 0
+);
+CREATE TABLE transport_routes (
+id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+tenant_id UUID NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+route_name TEXT NOT NULL,
+vehicle_no TEXT NOT NULL,
+driver_name TEXT,
+stops JSONB NOT NULL
+);
+CREATE TABLE store_inventory_items (
+id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+tenant_id UUID NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+item_code TEXT NOT NULL,
+name TEXT NOT NULL,
+category TEXT,
+quantity_in_stock INT DEFAULT 0,
+reorder_level INT DEFAULT 5,
+status TEXT DEFAULT 'ACTIVE' CHECK (status IN ('ACTIVE','CONDEMNED','EWASTE_DISPOSED')),
+UNIQUE (tenant_id, item_code)
+);
+CREATE TABLE gate_visitors (
+id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+tenant_id UUID NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+visitor_name TEXT NOT NULL,
+phone TEXT NOT NULL,
+purpose TEXT,
+host_employee_id UUID REFERENCES employees(id),
+check_in_at TIMESTAMPTZ DEFAULT NOW(),
+check_out_at TIMESTAMPTZ
+);
+
+### WING 7: COMMUNICATION, PLACEMENT, ALUMNI & GOVERNANCE
+CREATE TABLE notices_and_circulars (
+id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+tenant_id UUID NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+title TEXT NOT NULL,
+body TEXT NOT NULL,
+target_roles JSONB DEFAULT '["ALL"]',
+attachment_url TEXT,
+published_at TIMESTAMPTZ DEFAULT NOW()
+);
+CREATE TABLE placement_drives (
+id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+tenant_id UUID NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+company_name TEXT NOT NULL,
+drive_date DATE NOT NULL,
+eligibility_criteria JSONB NOT NULL,
+package_lpa NUMERIC(5,2)
+);
+CREATE TABLE placement_applications (
+id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+tenant_id UUID NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+drive_id UUID NOT NULL REFERENCES placement_drives(id) ON DELETE CASCADE,
+student_id UUID NOT NULL REFERENCES students(id),
+status TEXT DEFAULT 'APPLIED' CHECK (status IN ('APPLIED','SHORTLISTED','OFFERED','REJECTED')),
+offer_letter_url TEXT,
+UNIQUE (drive_id, student_id)
+);
+CREATE TABLE grievances (
+id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+tenant_id UUID NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+reported_by UUID NOT NULL REFERENCES users(id),
+category TEXT,
+description TEXT NOT NULL,
+status TEXT DEFAULT 'OPEN' CHECK (status IN ('OPEN','UNDER_REVIEW','RESOLVED','CLOSED')),
+action_taken TEXT
+);
+### WING 8: SYSTEM ADMINISTRATION, CUSTOM REPORTS & AUDIT LOGS
+CREATE TABLE custom_reports (
+id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+tenant_id UUID NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+name TEXT NOT NULL,
+query_config JSONB NOT NULL,
+created_by UUID REFERENCES users(id)
+);
+CREATE TABLE audit_logs (
+id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+tenant_id UUID NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+actor_user_id UUID REFERENCES users(id),
+module_wing TEXT NOT NULL,
+action TEXT NOT NULL,
+entity_table TEXT NOT NULL,
+entity_id UUID NOT NULL,
+old_values JSONB,
+new_values JSONB,
+ip_address INET,
+created_at TIMESTAMPTZ DEFAULT NOW()
+);
+### KEY INDEXING & CROSS-WING RULES
+1. Composite Tenant Indexes: Create CREATE INDEX idx_<table>_tenant ON <table>(tenant_id); on every table for fast tenant-scoped queries.
+2. Hall Ticket Eligibility View: Join student_fee_dues (Wing 4) + student_attendance (Wing 2) before generating exam_seating_allocations (Wing 3).
+3. Immutable Audit Trail: Revoke UPDATE and DELETE privileges on audit_logs at the PostgreSQL role level so financial and exam-mark edits can never be tampered with.

@@ -1,0 +1,40 @@
+================================================================================
+ERP REFERENCE MANUAL #02: FEDENA ERP (FORADIAN)
+Official Knowledge Base & Manuals: https://fedena.freshdesk.com/support/home
+Live Sandbox Demo:                 https://fedena.com/demo
+================================================================================
+
+1. ROLE-BASED PORTALS
+   - Admin: Full system setup, courses/batches, HR, finance, timetable, reports.
+   - Employee / Teacher: Attendance marking, marks entry, timetable, lesson plans.
+   - Student / Parent: Read-only dashboard for attendance, fees, timetable, exams.
+
+2. END-TO-END ADMINISTRATOR SETUP SEQUENCE
+   Step 1: General Settings — Institute name, address, currency, grading system
+           (Normal, GPA, CWA, CCE), auto-increment Admission/Employee numbers.
+   Step 2: Manage Courses & Batches — Settings > Manage Course/Batch > Add Classes
+           or Branches (e.g., Grade 10) and Batches/Sections (e.g., 2026-A).
+   Step 3: Manage Subjects — Add Normal Subjects and Elective Groups per Batch.
+   Step 4: HR & Employee Admission — Configure Employee Categories, Departments,
+           Positions, Grades, and Payroll Categories -> Admit Employees -> Assign
+           Subjects to Teachers.
+   Step 5: Student Admission — Admission Module > Capture personal info, previous
+           education, guardian contacts, photo -> Auto-generates Admission No &
+           Student/Parent portal credentials.
+   Step 6: Timetable — Set Weekdays & Class Timing Sets -> Create Timetable Grid
+           -> Use Work Allotment & 1-click Teacher Substitution when staff apply
+           for leave.
+   Step 7: Finance & Fees — Finance > Fees > Create Fee Category > Fee Particulars
+           > Fee Discounts > Schedule Fee Collection Dates -> Collect Fees (Cash,
+           Cheque, Online) -> Print Receipt -> Track Defaulters.
+   Step 8: Examinations & Gradebook — Academics > Gradebook > Exam Planner >
+           Schedule Exams -> Teachers enter marks -> Generate Report Cards &
+           Batch Transfers (End-of-Year Promotion).
+   Step 9: Campus Plugins — Library (Book catalog/barcodes), Hostel (Room/Mess),
+           Transport (Routes/Vehicles), Inventory, Placement, Alumni.
+
+3. OFFICIAL VIDEO WALKTHROUGHS
+   - "Fedena Demo - Basic Settings & Admissions" (Foradian YouTube)
+   - "Fedena Demo - Core Modules & Plugins" (Foradian YouTube)
+   - "Intro to Fedena / Student & Teacher Dashboard"
+================================================================================

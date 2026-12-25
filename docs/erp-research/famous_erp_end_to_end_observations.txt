@@ -1,0 +1,245 @@
+================================================================================
+FAMOUS EDUCATION & INSTITUTE ERP SOFTWARES — END-TO-END WORKFLOW OBSERVATIONS
+Compiled for: ClassTurn Institute ERP Benchmark & Architecture Study
+================================================================================
+
+EXECUTIVE SUMMARY
+-----------------
+This report documents end-to-end operational workflows, video walkthrough
+patterns, and administrator manuals across 7 of the world's most widely adopted
+School, College, and University ERP platforms:
+
+  1. ERPNext Education (Frappe Technologies) — Global Open-Source ERP
+  2. Fedena ERP (Foradian)                   — Global K-12 & College SaaS ERP
+  3. OpenEduCat (Odoo Education ERP)         — Modular Open-Source Campus ERP
+  4. PowerSchool SIS                         — North America #1 K-12 SIS/ERP
+  5. Ellucian Banner                         — World #1 Higher-Ed University ERP
+  6. Infinite Campus & Blackbaud Education   — K-12 & Private School ERP Leaders
+  7. MasterSoft ERP                          — Indian & APAC University/OBE ERP
+
+--------------------------------------------------------------------------------
+PART 1: UNIVERSAL BEGINNING-TO-ENDING ERP LIFECYCLE (THE 8-STAGE GOLDEN FLOW)
+--------------------------------------------------------------------------------
+Across every top ERP tutorial video and official administrator manual, a brand-new
+institution ALWAYS follows this exact chronological sequence from Day 1 to Year-End:
+
+  STAGE 1 — TENANT & ACADEMIC CALENDAR SETUP (DAY 1)
+    - Configure Institute Profile (name, affiliation, logo, region/currency, tax ID).
+    - Create Academic Year (e.g., 2026-27) and Academic Terms / Semesters.
+    - Configure Grading Scale (10-pt CGPA, 4.0 US GPA, UK Honours, ECTS, or K-12 CCE).
+    - Define Working Days, Bell Timings, and Campus Rooms/Halls.
+
+  STAGE 2 — ORGANIZATIONAL & MASTER DATA SETUP
+    - Create Structural Units (Grades/Classes for Schools; Branches/Departments for
+      Colleges; Schools/Faculties for Universities).
+    - Add Subjects/Courses, Credits, Theory/Lab flags, and Elective Groups.
+    - Onboard Staff/Teachers/Faculty with Employee Codes, Departments, and Roles.
+    - Map Subject-to-Teacher allocations and Class Coordinators/HODs.
+    - Configure Role-Based Access Control (Admin, Principal, HOD, Faculty, Accounts,
+      Librarian, Student, Parent) so each user sees only authorized modules.
+
+  STAGE 3 — ADMISSIONS CRM -> APPLICATION -> ENROLLMENT
+    - Capture Walk-in / Website / Referral Enquiries in CRM Lead Pipeline.
+    - Convert qualified leads into Admission Applications with document checklists
+      (prior transcripts, transfer certificate, ID proof, photo).
+    - Generate Merit Lists / Cut-off screening and issue Offer Letters.
+    - On fee deposit / approval, convert Applicant -> Enrolled Student with a
+      permanent unique Student ID / Roll No / PIDM (duplicate-check guarded).
+    - Support bulk CSV/Excel onboarding with row-level validation for existing cohorts.
+
+  STAGE 4 — FEE STRUCTURE, BILLING, INSTALLMENTS & ACCOUNTING
+    - Define Fee Categories (Tuition, Lab, Exam, Hostel, Transport, Library).
+    - Create Fee Structures mapped per Grade/Branch/Program with due dates and
+      late-fine rules.
+    - Bulk-generate Fee Invoices / Student Fee Ledgers ("Bill Students").
+    - Collect full or partial installments via Cash, Cheque, UPI QR, Bank Wire/ACH,
+      or online gateway; apply custom Scholarships/Concessions/Financial Aid.
+    - Issue numbered printable receipts, maintain Cashbook/Expense vouchers, and
+      post to General Ledger / Tally XML / QuickBooks / Xero CSV.
+
+  STAGE 5 — TIMETABLE, DAILY ATTENDANCE & LMS DELIVERY
+    - Auto-solve clash-free Master Timetables honoring teacher availability,
+      max periods/day, locked slots, and room capacities.
+    - Daily / Period-wise Attendance marking (Web/Mobile/Biometric) with automated
+      Guardian Absence Alerts (SMS/WhatsApp/Email/Push).
+    - Handle Teacher Leave -> Instant Free-Staff Finder & 1-click Substitution.
+    - Publish Lesson Plans, Assignments, Study Materials, and Syllabus Pacing.
+
+  STAGE 6 — EXAMINATIONS, ELIGIBILITY GATES, SEATING & GRADEBOOK
+    - Create Exam Events (Mid-Term, Semester-End, Annual) and Subject Schedules.
+    - Enforce Automated Hall Ticket / Admit Card Eligibility Gates (Minimum
+      Attendance % + Zero Pending Fee Dues / No Registrar Holds).
+    - Allocate Exam Rooms & Interleaved Bench Seating + Invigilation Duty Matrix.
+    - Faculty Marks Entry -> HOD Moderation -> Permanent Grade Lock -> Report Cards,
+      Transcripts, GPA/CGPA, and NBA/NAAC/ABET OBE (CO-PO) Attainment.
+
+  STAGE 7 — HR, MULTI-LEVEL LEAVE, PAYROLL & CAMPUS OPERATIONS
+    - Employee Service Book, Multi-level Leave Approvals (Staff -> HOD -> Principal).
+    - Monthly Payroll Run (Basic + Allowances - Retirement/Tax Deductions) ->
+      Printable Payslips & Bank Direct-Deposit Advice.
+    - Auxiliary Operations: Library (Barcode/ISBN Issue-Return + Overdue Fines),
+      Hostel Bed Allocation, Transport Bus Routes, Inventory/Stores, Gate Visitor Log.
+
+  STAGE 8 — GOVERNANCE, AUDIT LOGS & END-OF-YEAR (EOY) ROLLOVER
+    - Immutable Audit Logs recording every sensitive edit, fee receipt, grade change,
+      and permission update.
+    - Custom Report Builder & Statutory Exports (AISHE, NCES, HESA, State Reports).
+    - Year-End Academic Promotion / EOY Rollover: advance eligible cohorts to the
+      next Grade/Semester, hold detained students, graduate final-year students to
+      Alumni Directory, and open the new Academic Year cleanly.
+
+--------------------------------------------------------------------------------
+PART 2: PLATFORM-BY-PLATFORM VIDEO WALKTHROUGH & WORKFLOW OBSERVATIONS
+--------------------------------------------------------------------------------
+
+1. ERPNEXT EDUCATION (FRAPPE TECHNOLOGIES)
+   - Official Manual: https://docs.frappe.io/education
+   - Key Walkthrough Videos:
+     * "ERPNext for Education Institutions | Walnut School" (Frappe YouTube)
+     * "ERPNext for Schools" (Frappe Technologies YouTube)
+     * "Demo Day - ERPNext, Learning & Education" (Frappe Technologies YouTube)
+     * "Getting Started with ERPNext - ERP Tutorial" (Frappe Academy)
+   - End-to-End Flow Observed:
+     Setup (Academic Year/Term -> Programs -> Courses -> Rooms) -> Student Applicant
+     -> Student & Program Enrollment -> Fee Structure -> Fees & Sales Invoice (linked
+     directly to ERPNext double-entry Accounting) -> Course Schedule -> Student
+     Attendance -> Assessment Plan/Criteria/Result -> Grading Scale & Report Card.
+   - Standout Strengths:
+     * True double-entry General Ledger built natively behind Student Fees.
+     * Strict separation of Student Applicant vs Enrolled Student vs Program Enrollment
+       (allows multi-year enrollment history without overwriting prior years).
+     * Universal DocType workflow engine for approval chains and print templates.
+   - Common Pain Points Observed:
+     * Requires technical setup (Chart of Accounts, Company defaults) before a school
+       can enter its first student.
+     * Built-in timetable auto-solver and exam room seating solver are minimal out of
+       the box compared to specialized Exam Cell tools.
+
+2. FEDENA ERP (FORADIAN)
+   - Official Manual: https://fedena.freshdesk.com/support/home
+   - Sandbox Demo:    https://fedena.com/demo
+   - Key Walkthrough Videos:
+     * "Fedena Demo - Basic Settings & Admissions" (Foradian YouTube)
+     * "Fedena Demo - Core Modules & Plugins" (Library, Hostel, Transport)
+     * "Intro to Fedena / Student & Teacher Dashboard"
+   - End-to-End Flow Observed:
+     Settings (Institute Details -> Manage Courses & Batches -> Subjects -> Employee
+     Categories) -> Admission Form (auto-generates Admission No, captures Guardian
+     login) -> Fee Categories & Batch Fee Collection -> Weekday & Class Timing Sets
+     -> Timetable Allocation & 1-Click Teacher Swap -> Gradebook Exam Planner ->
+     Marks Entry -> CCE/Standard Report Cards.
+   - Standout Strengths:
+     * Exceptionally fast Day-1 onboarding for K-12 schools and colleges (no complex
+       accounting setup required before enrolling students).
+     * Clean separation of Core Modules vs Add-on Plugins (modular licensing).
+     * Parent/Student portal logins created automatically during admission.
+   - Common Pain Points Observed:
+     * Higher-ed OBE (CO-PO attainment) and university-scale multi-branch exam room
+       seating interleaving require heavy custom workarounds.
+
+3. OPENEDUCAT (ODOO EDUCATION ERP)
+   - Official Manual: https://doc.openeducat.org/
+   - Official Video Channel: https://www.youtube.com/@OpenEduCat
+   - Key Walkthrough Videos:
+     * "How To Setup University Using OpenEduCat (Full Tutorial)" (~1 hr end-to-end)
+     * "How to Setup Small School Using OpenEduCat"
+     * "Seamless School Admissions with OpenEduCat"
+   - End-to-End Flow Observed:
+     Organization & Academic Terms -> Courses, Batches, Subjects -> Online/Offline
+     Admissions Register -> Student Profiles & ID Cards -> Faculty Allocation ->
+     Sessions & Timetables -> Attendance Sheets -> LMS Assignments & Submissions ->
+     Exam Sessions, Hall Tickets, Marksheets -> Odoo Invoicing & Payment Portal.
+   - Standout Strengths:
+     * Modular Odoo App architecture — connects directly to Odoo Inventory, HR,
+       Payroll, Website Builder, and Accounting.
+     * Dedicated workflows for both Small Schools and Full Universities.
+   - Common Pain Points Observed:
+     * Heavy server/PostgreSQL administration overhead for small institutions without
+       an IT team; enterprise features locked behind paid tiers.
+
+4. POWERSCHOOL SIS (NORTH AMERICA K-12 LEADER)
+   - Official Manual: https://help.powerschool.com/
+   - Key Walkthrough Videos:
+     * "PowerSchool 101 / Administrator Portal Overview"
+     * "PowerSchool Gradebook Setup (PowerTeacher Pro)"
+     * "PowerScheduler Master Schedule Building Training"
+   - End-to-End Flow Observed:
+     Pre-Year Calendar, Bell Schedules & Reporting Terms -> Security Groups & Staff
+     Provisioning -> Registration & Quick Import -> PowerScheduler Build Scenarios ->
+     Daily/Meeting Attendance & Discipline -> PowerTeacher Pro Gradebook -> Permanently
+     Store Grades -> Transcripts & State Reporting -> End-of-Year (EOY) Global Rollover.
+   - Standout Strengths:
+     * Industry gold standard for End-of-Year Rollover, Bell Schedules, Granular Role
+       Security Groups, and Bulk Import/Export templates.
+     * Strong separation between live teacher gradebook and permanently stored official
+       transcripts.
+   - Common Pain Points Observed:
+     * Legacy UI complexity; requires dedicated SIS administrators and formal training.
+
+5. ELLUCIAN BANNER (GLOBAL HIGHER-ED / UNIVERSITY LEADER)
+   - Official Resource: Ellucian Hub (Banner 9.x Student User Guides)
+   - End-to-End Flow Observed (5-Phase University Lifecycle):
+     Phase 1 Recruitment & Admissions (SPAIDEN unique PIDM duplicate check, SAAADMS
+     application, checklist items, decision letters) -> Phase 2 Onboarding, Financial
+     Aid & Registration (prereq check SCAPREQ, holds SOAHOLD, seat caps SSASECT,
+     auto Fee Assessment SFARGFE) -> Phase 3 Bursar Billing & Refunds (TSADETL detail
+     codes, TSAAREV accounts, cashiering sessions TGIRECV, batch refund runs) ->
+     Phase 4 Academic Progress & Degree Audit (SHATERM GPA/probation, Degree Works) ->
+     Phase 5 Graduation & Alumni Hand-off (SHRDGMR degree conferral -> Advancement).
+   - Standout Strengths:
+     * Rock-solid "Holds" architecture (SOAHOLD) preventing registration, hall tickets,
+       or transcripts whenever Finance, Library, or Discipline flags exist.
+     * Unique immutable Person ID (PIDM) preventing duplicate student records across
+       decades (Applicant -> Student -> Alumni -> Staff).
+     * Batch job automation for billing, refunds, and term rollovers.
+   - Common Pain Points Observed:
+     * Cryptic 7-character form codes (SPAIDEN, TSAAREV) create a steep learning curve
+       and require enterprise budgets.
+
+6. INFINITE CAMPUS & BLACKBAUD EDUCATION MANAGEMENT
+   - End-to-End Flow Observed:
+     System Term & RBAC Setup -> Online Admissions & Inquiry CRM -> Enrollment &
+     Contract/Fee Plans -> Daily Attendance with Instant Parent Push Alerts -> LMS &
+     Gradebook -> Tuition/Advancement Billing -> Year-End Promotion & Alumni.
+   - Standout Strengths:
+     * Infinite Campus: Real-time parent/student mobile app + state compliance reports.
+     * Blackbaud: Unified Tuition Management + Fundraising/Alumni Advancement for
+       private/independent institutions.
+
+7. MASTERSOFT ERP (INDIA & APAC COLLEGE / UNIVERSITY LEADER)
+   - End-to-End Flow Observed:
+     Academic Hierarchy & Excel Bulk Upload -> Online Admission Portal & Merit List ->
+     Online Fee Payment Confirmation -> Biometric/RFID Attendance -> Exam Registration
+     & Hall Ticket Eligibility -> Faculty Marks Entry & HOD Moderation -> OBE (CO-PO)
+     Attainment & NAAC/NBA Accreditation Reports -> Library/Hostel Clearance -> Alumni.
+   - Standout Strengths:
+     * Deep OBE (Outcome-Based Education) CO-PO mapping and NAAC/NBA/NIRF compliance.
+     * Tightly integrated exam registration -> eligibility gate -> moderation flow.
+
+--------------------------------------------------------------------------------
+PART 3: BENCHMARK OBSERVATIONS FOR CLASSTURN INSTITUTE ERP
+--------------------------------------------------------------------------------
+What ClassTurn ERP already achieves at parity or better than top ERPs:
+  [OK] Zero-cost browser Timetable Auto-Solver with Slot Locking & Free Staff Finder
+       (beats ERPNext & Fedena out of the box).
+  [OK] Built-in Exam Cell: Interleaved Room Seating Solver + Seniority Invigilation
+       Matrix + Excel/ZIP export (rare even in $50k/yr ERPs).
+  [OK] Cross-Wing Automated Holds: Wing 2 Attendance + Wing 4 Fees automatically
+       gate Wing 3 Hall Tickets (mirrors Ellucian Banner SOAHOLD architecture).
+  [OK] Start Blank Institute Wizard + Universal Terminology (K-12 Schools,
+       Polytechnics, Colleges, Universities, Coaching Academies globally).
+  [OK] Partial Fee Installments, Custom Scholarships, UPI QR (India) + Global
+       Bank/Wire/ACH/IBAN, Tally XML + Universal GL CSV.
+  [OK] 1-Click Undo Stack with Immutable Audit Log preservation + Role-Based Wing
+       Access Enforcement + Academic Year-End Rollover.
+
+Next-Wave Opportunities Identified from Top ERPs:
+  1. Dedicated Online Student/Parent Self-Service Portal view filtering only that
+     logged-in student's own attendance, fee installments, and hall ticket.
+  2. Multi-year Program Enrollment History table (like ERPNext/Banner) so past-year
+     transcripts remain browsable after Year-End Rollover.
+  3. Fee Refund / Credit-Note workflow (like Banner TSAMRFD) for withdrawn students.
+  4. Automated Prerequisite & Co-requisite checks for elective course registration.
+  5. Official Printable User Manual & Quick-Start Onboarding Guide bundled directly
+     inside the ERP (and syncable to Google Drive).
+================================================================================

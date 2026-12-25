@@ -1,0 +1,38 @@
+================================================================================
+ERP REFERENCE MANUAL #01: ERPNEXT EDUCATION (FRAPPE EDUCATION)
+Official Documentation Portal: https://docs.frappe.io/education
+General ERPNext Manual:        https://docs.erpnext.com/ (User Manual > Education)
+================================================================================
+
+1. SYSTEM ARCHITECTURE & PREREQUISITES
+   - Built on Frappe Framework + ERPNext Core Accounting/HR.
+   - Prerequisite: Complete Company Setup, Fiscal Year, Chart of Accounts, and
+     Default Receivable/Income Accounts before creating student fees.
+
+2. END-TO-END ADMINISTRATOR SETUP SEQUENCE
+   Step 1: Education Settings — Configure Academic Year, Academic Term, and
+           Student creation naming series.
+   Step 2: Structural Masters — Create Academic Years, Academic Terms, Rooms,
+           Programs (e.g., B.Tech CSE / Grade 10), and Courses (Subjects).
+   Step 3: People Masters — Create Employees -> link to Instructors; configure
+           Student Categories and Guardian records.
+   Step 4: Admissions — Enable Web Form for Student Applicant -> Review & Approve
+           -> Click "Enroll" to generate Student + Program Enrollment + Course
+           Enrollments.
+   Step 5: Student Groups — Group students by Batch, Course, or Activity for
+           attendance and scheduling.
+   Step 6: Scheduling & Attendance — Create Course Schedules (Instructor + Room +
+           Time Slot) -> Mark Student Attendance Tool daily or per course.
+   Step 7: Fees & Accounting — Define Fee Categories -> Fee Structure (per Program
+           & Term) -> Fee Schedule (bulk-generates Fee records & Sales Invoices)
+           -> Record Payment Entry against Student Ledger.
+   Step 8: Assessments & Grading — Configure Grading Scale -> Assessment Criteria
+           -> Assessment Group -> Assessment Plan -> Enter Assessment Results ->
+           Generate Assessment Report Cards.
+
+3. OFFICIAL VIDEO WALKTHROUGHS
+   - "ERPNext for Education Institutions | Walnut School" (Frappe YouTube)
+   - "ERPNext for Schools" (Frappe Technologies YouTube)
+   - "Demo Day - ERPNext, Learning & Education" (Frappe Technologies YouTube)
+   - "Getting Started with ERPNext - ERP Tutorial" (Frappe Academy)
+================================================================================

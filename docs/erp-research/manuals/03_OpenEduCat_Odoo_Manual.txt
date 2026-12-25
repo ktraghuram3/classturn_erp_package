@@ -1,0 +1,37 @@
+================================================================================
+ERP REFERENCE MANUAL #03: OPENEDUCAT (ODOO EDUCATION ERP)
+Official Documentation Portal: https://doc.openeducat.org/
+Official YouTube Tutorials:    https://www.youtube.com/@OpenEduCat
+================================================================================
+
+1. ARCHITECTURE & MODULAR APPS
+   - Built on Odoo ERP (Community & Enterprise editions).
+   - Modular apps: Core SIS, Admissions, Fees, Timetable, Attendance, Exams,
+     Assignments/LMS, Library, Hostel, Transportation, Facility, Alumni, HR.
+
+2. END-TO-END ADMINISTRATOR SETUP SEQUENCE
+   Step 1: Core Setup — Configure Organization details, Academic Years, Academic
+           Terms, Departments, and User Access Rights (Admin, Faculty, Student,
+           Parent).
+   Step 2: Curriculum Masters — Create Courses, Batches, Subject Registrations,
+           Classrooms, and Timing Slots.
+   Step 3: Admissions Register — Create Admission Register (dates, max seats,
+           minimum eligibility, application fee) -> Process Applications (Draft ->
+           Submit -> Confirm -> Admission Confirm -> Enroll as Student).
+   Step 4: Faculty & Timetables — Create Faculty profiles -> Map Subjects ->
+           Generate Sessions (Timetable) with automatic clash validation.
+   Step 5: Attendance & LMS — Create Attendance Register -> Mark Daily/Session
+           Attendance Sheets -> Publish Course Materials & Assignments -> Grade
+           student digital submissions.
+   Step 6: Examinations — Create Exam Session -> Schedule Exams -> Print Hall
+           Tickets -> Enter Marks per Exam Attendee -> Generate Marksheets & GPA
+           Transcripts.
+   Step 7: Fees & Accounting — Define Fees Terms (Fixed/Installments) -> Assign to
+           Courses/Students -> Generate Odoo Customer Invoices -> Record Online or
+           Counter Payments.
+
+3. OFFICIAL VIDEO WALKTHROUGHS
+   - "How To Setup University Using OpenEduCat (Full Tutorial)" (YouTube)
+   - "How to Setup Small School Using OpenEduCat" (YouTube)
+   - "Seamless School Admissions with OpenEduCat" (YouTube)
+================================================================================
