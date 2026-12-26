@@ -5,10 +5,12 @@ import {
   Department,
   Employee,
   EmployeeLeave,
+  ExamBoardHeaderConfig,
   ExamRoomConfig,
   ExamSchedule,
   ExamSeatCell,
   RoomSeatingPlan,
+  SeatingPattern,
   Student,
   StudentFeeDue,
   Subject,
@@ -18,35 +20,101 @@ import {
 import { evaluateAllHallTickets, getApprovedLeaveFacultyIds } from './erpEngine';
 import { computePeriodClockLabels, isTeachingEmployee } from './timetableSolver';
 
+export const SEATING_PATTERN_OPTIONS: Array<{
+  value: SeatingPattern;
+  label: string;
+  description: string;
+}> = [
+  {
+    value: 'PHASESHIFT',
+    label: 'Phase-Shift (Recommended)',
+    description: 'ABAB with row pair-swap: prevents same branch side-by-side or front-to-back.',
+  },
+  {
+    value: 'AAAA',
+    label: 'AAAA — Column Blocks',
+    description: 'Places the same branch/subject sequentially down each column.',
+  },
+  {
+    value: 'ABAB',
+    label: 'ABAB — Alternate Pairs',
+    description: 'Alternates two distinct branches on adjacent seats on every bench.',
+  },
+  {
+    value: 'ABCD',
+    label: 'ABCD — Round-Robin All',
+    description: 'Rotates across all active branches/subjects in continuous round-robin order.',
+  },
+  {
+    value: 'ROWWISE',
+    label: 'Row-Wise Sequential',
+    description: 'Fills students left-to-right across each row from front to back.',
+  },
+  {
+    value: 'SNAKE',
+    label: 'Serpentine / Zigzag',
+    description: 'Alternates column fill direction (top-to-bottom, then bottom-to-top).',
+  },
+  {
+    value: 'CHECKER',
+    label: 'Checkerboard',
+    description: 'Alternates branches like a chessboard across both rows and columns.',
+  },
+  {
+    value: 'DIAGONAL',
+    label: 'Diagonal Spread',
+    description: 'Distributes groups diagonally across benches to break row/column alignment.',
+  },
+  {
+    value: 'RANDOM',
+    label: 'Random Jumbling',
+    description: 'Shuffles all candidates in the room across seats for strict unpredictability.',
+  },
+];
+
+export const DEFAULT_EXAM_BOARD_HEADER: ExamBoardHeaderConfig = {
+  collegeCode: 'SVPEI-042',
+  principalPhone: '+91 877 224 8900',
+  bnplAccount: 'BNPL-AP-TIR-4418',
+  bundleToAddress: 'The Controller of Examinations, State Board of Technical Education, Vijayawada',
+  boardName: 'State Board Examination Cell',
+};
+
 export const DEFAULT_EXAM_ROOMS: ExamRoomConfig[] = [
-  { id: 'room-101', name: 'EH-101 (Main Block)', rows: 5, cols: 4, benchSeats: 2, perBenchMode: 'auto', isActive: true },
-  { id: 'room-102', name: 'EH-102 (Main Block)', rows: 5, cols: 4, benchSeats: 2, perBenchMode: 'auto', isActive: true },
-  { id: 'room-103', name: 'EH-103 (Main Block)', rows: 5, cols: 4, benchSeats: 2, perBenchMode: 'auto', isActive: true },
-  { id: 'room-104', name: 'EH-104 (CSE Block)', rows: 5, cols: 4, benchSeats: 2, perBenchMode: 'auto', isActive: true },
-  { id: 'room-105', name: 'EH-105 (CSE Block)', rows: 5, cols: 4, benchSeats: 2, perBenchMode: 'auto', isActive: true },
-  { id: 'room-201', name: 'EH-201 (ECE Block)', rows: 5, cols: 4, benchSeats: 2, perBenchMode: 'auto', isActive: true },
-  { id: 'room-202', name: 'EH-202 (ECE Block)', rows: 5, cols: 4, benchSeats: 2, perBenchMode: 'auto', isActive: true },
-  { id: 'room-203', name: 'EH-203 (MECH Block)', rows: 5, cols: 4, benchSeats: 2, perBenchMode: 'auto', isActive: true },
-  { id: 'room-204', name: 'EH-204 (MECH Block)', rows: 5, cols: 4, benchSeats: 2, perBenchMode: 'auto', isActive: true },
-  { id: 'room-301', name: 'EH-301 (CIVIL Block)', rows: 5, cols: 4, benchSeats: 2, perBenchMode: 'auto', isActive: true },
-  { id: 'room-302', name: 'EH-302 (CIVIL Block)', rows: 5, cols: 4, benchSeats: 2, perBenchMode: 'auto', isActive: true },
-  { id: 'room-303', name: 'EH-303 (EEE Block)', rows: 5, cols: 4, benchSeats: 2, perBenchMode: 'auto', isActive: true },
-  { id: 'room-304', name: 'EH-304 (EEE Block)', rows: 5, cols: 4, benchSeats: 2, perBenchMode: 'auto', isActive: true },
-  { id: 'room-401', name: 'EH-401 (Drawing Hall)', rows: 6, cols: 5, benchSeats: 2, perBenchMode: 'auto', isActive: true },
-  { id: 'room-402', name: 'EH-402 (Seminar Hall)', rows: 6, cols: 5, benchSeats: 2, perBenchMode: 'auto', isActive: true },
+  { id: 'room-101', name: 'EH-101 (Main Block)', rows: 5, cols: 4, benchSeats: 2, perBenchMode: 'auto', seatingPattern: 'PHASESHIFT', isActive: true },
+  { id: 'room-102', name: 'EH-102 (Main Block)', rows: 5, cols: 4, benchSeats: 2, perBenchMode: 'auto', seatingPattern: 'PHASESHIFT', isActive: true },
+  { id: 'room-103', name: 'EH-103 (Main Block)', rows: 5, cols: 4, benchSeats: 2, perBenchMode: 'auto', seatingPattern: 'PHASESHIFT', isActive: true },
+  { id: 'room-104', name: 'EH-104 (CSE Block)', rows: 5, cols: 4, benchSeats: 2, perBenchMode: 'auto', seatingPattern: 'PHASESHIFT', isActive: true },
+  { id: 'room-105', name: 'EH-105 (CSE Block)', rows: 5, cols: 4, benchSeats: 2, perBenchMode: 'auto', seatingPattern: 'PHASESHIFT', isActive: true },
+  { id: 'room-201', name: 'EH-201 (ECE Block)', rows: 5, cols: 4, benchSeats: 2, perBenchMode: 'auto', seatingPattern: 'PHASESHIFT', isActive: true },
+  { id: 'room-202', name: 'EH-202 (ECE Block)', rows: 5, cols: 4, benchSeats: 2, perBenchMode: 'auto', seatingPattern: 'PHASESHIFT', isActive: true },
+  { id: 'room-203', name: 'EH-203 (MECH Block)', rows: 5, cols: 4, benchSeats: 2, perBenchMode: 'auto', seatingPattern: 'PHASESHIFT', isActive: true },
+  { id: 'room-204', name: 'EH-204 (MECH Block)', rows: 5, cols: 4, benchSeats: 2, perBenchMode: 'auto', seatingPattern: 'PHASESHIFT', isActive: true },
+  { id: 'room-301', name: 'EH-301 (CIVIL Block)', rows: 5, cols: 4, benchSeats: 2, perBenchMode: 'auto', seatingPattern: 'PHASESHIFT', isActive: true },
+  { id: 'room-302', name: 'EH-302 (CIVIL Block)', rows: 5, cols: 4, benchSeats: 2, perBenchMode: 'auto', seatingPattern: 'PHASESHIFT', isActive: true },
+  { id: 'room-303', name: 'EH-303 (EEE Block)', rows: 5, cols: 4, benchSeats: 2, perBenchMode: 'auto', seatingPattern: 'PHASESHIFT', isActive: true },
+  { id: 'room-304', name: 'EH-304 (EEE Block)', rows: 5, cols: 4, benchSeats: 2, perBenchMode: 'auto', seatingPattern: 'PHASESHIFT', isActive: true },
+  { id: 'room-401', name: 'EH-401 (Drawing Hall)', rows: 6, cols: 5, benchSeats: 2, perBenchMode: 'auto', seatingPattern: 'PHASESHIFT', isActive: true },
+  { id: 'room-402', name: 'EH-402 (Seminar Hall)', rows: 6, cols: 5, benchSeats: 2, perBenchMode: 'auto', seatingPattern: 'PHASESHIFT', isActive: true },
 ];
 
 export function getRoomMaxCapacity(room: ExamRoomConfig): number {
   const benches = Math.max(1, room.rows) * Math.max(1, room.cols);
-  const perBench = room.perBenchMode === '1' ? 1 : Math.max(1, Math.min(3, room.benchSeats));
+  const seats = Math.max(1, Math.min(6, room.benchSeats || 2));
+  if (room.perBenchMode === 'auto') return benches * seats;
+  const parsed = parseInt(room.perBenchMode, 10);
+  const perBench = Number.isFinite(parsed) ? Math.max(1, Math.min(6, parsed)) : seats;
   return benches * perBench;
 }
 
 export function getEffectivePerBench(room: ExamRoomConfig, occupantCount: number): number {
   const benches = Math.max(1, room.rows) * Math.max(1, room.cols);
-  if (room.perBenchMode === '1') return 1;
-  if (room.perBenchMode === '2') return Math.min(2, Math.max(1, room.benchSeats));
-  return occupantCount > benches ? Math.min(2, Math.max(1, room.benchSeats)) : 1;
+  const seats = Math.max(1, Math.min(6, room.benchSeats || 2));
+  if (room.perBenchMode !== 'auto') {
+    const parsed = parseInt(room.perBenchMode, 10);
+    if (Number.isFinite(parsed)) return Math.max(1, Math.min(6, parsed));
+  }
+  return occupantCount > benches ? Math.min(2, seats) : 1;
 }
 
 export function getStaffSeniorityRank(emp: Employee): number {
@@ -506,9 +574,25 @@ export function solveInvigilationDutyMatrix(input: {
  * - Interleaves different branches/subjects across slot 0 (left) and slot 1 (right) of every bench
  *   so same-branch students do not sit side-by-side on the same bench!
  */
+function seededShuffle<T>(items: T[], seedStr: string): T[] {
+  const arr = [...items];
+  let seed = 2166136261;
+  for (let i = 0; i < seedStr.length; i++) {
+    seed ^= seedStr.charCodeAt(i);
+    seed = Math.imul(seed, 16777619);
+  }
+  for (let i = arr.length - 1; i > 0; i--) {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    const j = seed % (i + 1);
+    [arr[i], arr[j]] = [arr[j], arr[i]];
+  }
+  return arr;
+}
+
 export function solveSessionRoomSeating(input: {
   session: ExamSessionSummary;
   rooms: ExamRoomConfig[];
+  defaultPattern?: SeatingPattern;
 }): {
   roomPlans: RoomSeatingPlan[];
   unallocatedCount: number;
@@ -526,13 +610,13 @@ export function solveSessionRoomSeating(input: {
     }));
 
   const totalRemaining = () => queues.reduce((s, q) => s + q.items.length, 0);
-
   const roomPlans: RoomSeatingPlan[] = [];
 
   for (const room of activeRooms) {
     const rem = totalRemaining();
     if (rem <= 0) break;
 
+    const pattern: SeatingPattern = room.seatingPattern ?? input.defaultPattern ?? 'PHASESHIFT';
     const maxCap = getRoomMaxCapacity(room);
     const takeCount = Math.min(rem, maxCap);
     const perBench = getEffectivePerBench(room, takeCount);
@@ -542,15 +626,22 @@ export function solveSessionRoomSeating(input: {
     const roomQueues: Array<{ groupKey: string; items: ExamCandidate[] }> = [];
     let pickedForRoom = 0;
 
-    // Pick top 2 largest queues first for clean A/B bench interleaving, then overflow to next queues
     while (pickedForRoom < takeCount) {
       const nonEmpty = queues
         .filter((q) => q.items.length > 0)
         .sort((a, b) => b.items.length - a.items.length);
       if (nonEmpty.length === 0) break;
 
-      if (perBench >= 2 && nonEmpty.length >= 2) {
-        // Take balanced halves from top 2 branches (up to benches each)
+      if (pattern === 'ABCD' && nonEmpty.length >= 3) {
+        const share = Math.max(1, Math.ceil((takeCount - pickedForRoom) / Math.min(4, nonEmpty.length)));
+        for (let k = 0; k < Math.min(4, nonEmpty.length) && pickedForRoom < takeCount; k++) {
+          const take = Math.min(nonEmpty[k].items.length, share, takeCount - pickedForRoom);
+          if (take > 0) {
+            roomQueues.push({ groupKey: nonEmpty[k].groupKey, items: nonEmpty[k].items.splice(0, take) });
+            pickedForRoom += take;
+          }
+        }
+      } else if (perBench >= 2 && nonEmpty.length >= 2) {
         const qA = nonEmpty[0];
         const qB = nonEmpty[1];
         const stillNeed = takeCount - pickedForRoom;
@@ -572,7 +663,6 @@ export function solveSessionRoomSeating(input: {
       }
     }
 
-    // Merge identical groupKeys in roomQueues
     const mergedMap = new Map<string, ExamCandidate[]>();
     roomQueues.forEach((rq) => {
       const existing = mergedMap.get(rq.groupKey) ?? [];
@@ -580,58 +670,167 @@ export function solveSessionRoomSeating(input: {
       mergedMap.set(rq.groupKey, existing);
     });
     const localGroups = Array.from(mergedMap.entries())
-      .map(([groupKey, items]) => ({ groupKey, items }))
+      .map(([groupKey, items]) => ({ groupKey, items: [...items] }))
       .sort((a, b) => b.items.length - a.items.length);
 
-    // Build column-major seating grid (mirrors classturn.com seatSerials)
-    // Slot 0 fills primarily from Group A, Slot 1 fills primarily from Group B (anti-malpractice!)
-    const cells: ExamSeatCell[] = [];
-    const slotPools: ExamCandidate[][] = Array.from({ length: perBench }, () => []);
-
-    if (perBench === 1) {
-      localGroups.forEach((g) => slotPools[0].push(...g.items));
-    } else {
-      // Distribute distinct groups across slot 0 and slot 1
-      let sIdx = 0;
-      for (const g of localGroups) {
-        for (const cand of g.items) {
-          // Put into slot pool with fewest items that keeps group separated when possible
-          const targetSlot = slotPools[sIdx].length < benches ? sIdx : (sIdx + 1) % perBench;
-          slotPools[targetSlot].push(cand);
-        }
-        sIdx = (sIdx + 1) % perBench;
-      }
-      // Rebalance if one slot overflowed > benches
-      for (let s = 0; s < perBench; s++) {
-        while (slotPools[s].length > benches) {
-          const extra = slotPools[s].pop()!;
-          const other = (s + 1) % perBench;
-          slotPools[other].push(extra);
+    // Build column-major serial numbers (matches classturn.com seatSerials)
+    const seatNoMap = new Map<string, number>();
+    let serial = 0;
+    for (let col = 0; col < room.cols; col++) {
+      for (let slot = 0; slot < perBench; slot++) {
+        for (let row = 0; row < room.rows; row++) {
+          seatNoMap.set(`${row}|${col}|${slot}`, ++serial);
         }
       }
     }
 
-    let seatSerial = 0;
+    // Helper to pop next candidate from preferred group index, falling back to any non-empty group
+    const popFromGroup = (prefIdx: number): ExamCandidate | undefined => {
+      if (localGroups.length === 0) return undefined;
+      const g = localGroups[prefIdx % localGroups.length];
+      if (g && g.items.length > 0) return g.items.shift();
+      const fallback = localGroups.find((gr) => gr.items.length > 0);
+      return fallback?.items.shift();
+    };
+
+    // Grid assignment map: `${row}|${col}|${slot}` -> ExamCandidate
+    const assigned = new Map<string, ExamCandidate>();
+    const groupCount = Math.max(1, localGroups.length);
+
+    if (pattern === 'RANDOM') {
+      const all = seededShuffle(
+        localGroups.flatMap((g) => g.items),
+        `${input.session.sessionKey}|${room.id}`
+      );
+      let idx = 0;
+      for (let col = 0; col < room.cols; col++) {
+        for (let slot = 0; slot < perBench; slot++) {
+          for (let row = 0; row < room.rows; row++) {
+            const cand = all[idx++];
+            if (cand) assigned.set(`${row}|${col}|${slot}`, cand);
+          }
+        }
+      }
+    } else if (pattern === 'ROWWISE') {
+      const flat = localGroups.flatMap((g) => g.items);
+      let idx = 0;
+      for (let row = 0; row < room.rows; row++) {
+        for (let col = 0; col < room.cols; col++) {
+          for (let slot = 0; slot < perBench; slot++) {
+            const cand = flat[idx++];
+            if (cand) assigned.set(`${row}|${col}|${slot}`, cand);
+          }
+        }
+      }
+    } else if (pattern === 'SNAKE') {
+      const flat = localGroups.flatMap((g) => g.items);
+      let idx = 0;
+      for (let col = 0; col < room.cols; col++) {
+        for (let slot = 0; slot < perBench; slot++) {
+          const reverse = (col * perBench + slot) % 2 === 1;
+          for (let r = 0; r < room.rows; r++) {
+            const row = reverse ? room.rows - 1 - r : r;
+            const cand = flat[idx++];
+            if (cand) assigned.set(`${row}|${col}|${slot}`, cand);
+          }
+        }
+      }
+    } else if (pattern === 'AAAA') {
+      for (let col = 0; col < room.cols; col++) {
+        for (let slot = 0; slot < perBench; slot++) {
+          const pref = col % groupCount;
+          for (let row = 0; row < room.rows; row++) {
+            const cand = popFromGroup(pref);
+            if (cand) assigned.set(`${row}|${col}|${slot}`, cand);
+          }
+        }
+      }
+    } else if (pattern === 'ABCD') {
+      let turn = 0;
+      for (let col = 0; col < room.cols; col++) {
+        for (let row = 0; row < room.rows; row++) {
+          for (let slot = 0; slot < perBench; slot++) {
+            const cand = popFromGroup(turn++);
+            if (cand) assigned.set(`${row}|${col}|${slot}`, cand);
+          }
+        }
+      }
+    } else if (pattern === 'CHECKER') {
+      for (let row = 0; row < room.rows; row++) {
+        for (let col = 0; col < room.cols; col++) {
+          for (let slot = 0; slot < perBench; slot++) {
+            const pref = (row + col * perBench + slot) % groupCount;
+            const cand = popFromGroup(pref);
+            if (cand) assigned.set(`${row}|${col}|${slot}`, cand);
+          }
+        }
+      }
+    } else if (pattern === 'DIAGONAL') {
+      for (let row = 0; row < room.rows; row++) {
+        for (let col = 0; col < room.cols; col++) {
+          for (let slot = 0; slot < perBench; slot++) {
+            const pref = (row + col + slot) % groupCount;
+            const cand = popFromGroup(pref);
+            if (cand) assigned.set(`${row}|${col}|${slot}`, cand);
+          }
+        }
+      }
+    } else if (pattern === 'ABAB') {
+      for (let col = 0; col < room.cols; col++) {
+        for (let slot = 0; slot < perBench; slot++) {
+          const pref = (slot + col) % Math.min(2, groupCount);
+          for (let row = 0; row < room.rows; row++) {
+            const cand = popFromGroup(pref);
+            if (cand) assigned.set(`${row}|${col}|${slot}`, cand);
+          }
+        }
+      }
+    } else {
+      // PHASESHIFT (Default classturn.com flagship pattern):
+      // ABAB across bench slots with row-parity pair-swap so NO same branch sits side-by-side OR front-to-back!
+      for (let col = 0; col < room.cols; col++) {
+        for (let row = 0; row < room.rows; row++) {
+          const phase = (row + col) % Math.min(2, groupCount);
+          for (let slot = 0; slot < perBench; slot++) {
+            const pref = (slot + phase) % Math.min(2, groupCount);
+            const cand = popFromGroup(pref);
+            if (cand) assigned.set(`${row}|${col}|${slot}`, cand);
+          }
+        }
+      }
+    }
+
+    // Build final cells & detect anti-copying collisions (same branch+subject adjacent on same bench or directly front/back)
+    const cells: ExamSeatCell[] = [];
     let occupiedCount = 0;
 
     for (let col = 0; col < room.cols; col++) {
       for (let slot = 0; slot < perBench; slot++) {
         for (let row = 0; row < room.rows; row++) {
-          seatSerial++;
-          const benchPos = col * room.rows + row;
-          const cand = slotPools[slot][benchPos];
+          const cand = assigned.get(`${row}|${col}|${slot}`);
           if (cand) occupiedCount++;
+          let hasCollision = false;
+          if (cand && (pattern === 'PHASESHIFT' || pattern === 'CHECKER' || pattern === 'ABAB')) {
+            const key = `${cand.departmentCode}|${cand.subjectCode}`;
+            const left = slot > 0 ? assigned.get(`${row}|${col}|${slot - 1}`) : undefined;
+            const right = slot + 1 < perBench ? assigned.get(`${row}|${col}|${slot + 1}`) : undefined;
+            const front = row > 0 ? assigned.get(`${row - 1}|${col}|${slot}`) : undefined;
+            const back = row + 1 < room.rows ? assigned.get(`${row + 1}|${col}|${slot}`) : undefined;
+            const neighbors = [left, right, ...(pattern === 'PHASESHIFT' || pattern === 'CHECKER' ? [front, back] : [])];
+            hasCollision = neighbors.some((n) => n && `${n.departmentCode}|${n.subjectCode}` === key);
+          }
           cells.push({
             row,
             col,
             slot,
-            seatNo: seatSerial,
+            seatNo: seatNoMap.get(`${row}|${col}|${slot}`) ?? 1,
             studentId: cand?.studentId,
             pinOrRollNo: cand?.pinOrRollNo,
             studentName: cand?.studentName,
             departmentCode: cand?.departmentCode,
             subjectCode: cand?.subjectCode,
             subjectName: cand?.subjectName,
+            hasCollision,
           });
         }
       }
@@ -644,6 +843,7 @@ export function solveSessionRoomSeating(input: {
       cols: room.cols,
       benchSeats: room.benchSeats,
       perBench,
+      pattern,
       occupiedCount,
       capacity: benches * perBench,
       cells,
@@ -881,8 +1081,9 @@ export function buildSessionExcelBuffer(input: {
   session: ExamSessionSummary;
   rooms: RoomSeatingPlan[];
   outputs: ExamCellOutputs;
+  boardHeader?: ExamBoardHeaderConfig;
 }): Uint8Array {
-  const { instituteName, examName, session, rooms, outputs } = input;
+  const { instituteName, examName, session, rooms, outputs, boardHeader } = input;
   const wb = XLSX.utils.book_new();
 
   // Sheet 1: Display Board
@@ -912,12 +1113,32 @@ export function buildSessionExcelBuffer(input: {
   ]);
   XLSX.utils.book_append_sheet(wb, dutySheet, 'Duty_Sheet');
 
-  // Sheet 3: Bundle Slips & Absentees Statement
-  const bundleSheet = XLSX.utils.aoa_to_sheet([
+  // Sheet 3: Bundle Slips & Absentees Statement (includes official Board / Speed Post Header)
+  const bundleHeaderRows: Array<Array<string | number>> = [
     [instituteName],
-    [`${examName} — BUNDLE SLIPS & ABSENTEES STATEMENT (${session.examDate} · ${session.session})`],
-    [],
-    ['S.No', 'Branch', 'Subject Code', 'Subject Name', 'From PIN', 'To PIN', 'Registered', 'Present', 'Absent', 'Halls'],
+    [`${examName} — BUNDLE SLIPS / ABSENTEES STATEMENT (${session.examDate} · ${session.session})`],
+  ];
+  if (boardHeader) {
+    bundleHeaderRows.push([
+      `College Code: ${boardHeader.collegeCode} · Phone: ${boardHeader.principalPhone} · BNPL: ${boardHeader.bnplAccount}`,
+    ]);
+    bundleHeaderRows.push([`TO: ${boardHeader.bundleToAddress} (${boardHeader.boardName})`]);
+  }
+  bundleHeaderRows.push([]);
+  bundleHeaderRows.push([
+    'S.No',
+    'Branch',
+    'Subject Code',
+    'Subject Name',
+    'From PIN',
+    'To PIN',
+    'Registered',
+    'Present',
+    'Absent',
+    'Halls',
+  ]);
+  const bundleSheet = XLSX.utils.aoa_to_sheet([
+    ...bundleHeaderRows,
     ...outputs.bundleSlips.map((b) => [
       b.sno,
       b.branchCode,
@@ -933,31 +1154,55 @@ export function buildSessionExcelBuffer(input: {
   ]);
   XLSX.utils.book_append_sheet(wb, bundleSheet, 'Bundle_Absentees');
 
-  // Sheet 4: Room-Wise PIN Lists (flat register)
-  const pinRows: Array<Array<string | number>> = [
+  // Sheet 4: Room-Wise Attendance Sheets (with Student Signature & Booklet No columns)
+  const attRows: Array<Array<string | number>> = [
     [instituteName],
-    [`${examName} — ROOM-WISE PIN LIST (${session.examDate} · ${session.session})`],
+    [`${examName} — ROOM-WISE ATTENDANCE SHEETS (${session.examDate} · ${session.session})`],
     [],
-    ['Exam Hall', 'S.No', 'Seat No', 'PIN / Roll No', 'Student Name', 'Branch', 'Subject'],
+    [
+      'Exam Hall',
+      'S.No',
+      'Seat No',
+      'PIN / Roll No',
+      'Student Name',
+      'Branch',
+      'Subject',
+      'Booklet No',
+      'Student Signature',
+    ],
   ];
   Object.entries(outputs.roomWiseLists).forEach(([hall, list]) => {
     list.forEach((r) => {
-      pinRows.push([hall, r.sno, r.seatNo, r.pinOrRollNo, r.studentName, r.departmentCode, r.subjectCode]);
+      attRows.push([
+        hall,
+        r.sno,
+        r.seatNo,
+        r.pinOrRollNo,
+        r.studentName,
+        r.departmentCode,
+        r.subjectCode,
+        '',
+        '',
+      ]);
     });
   });
-  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(pinRows), 'Room_Wise_PINs');
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(attRows), 'Attendance_Sheets');
 
   // Per-Room Seating Plan sheets (up to 15 rooms)
   rooms.slice(0, 15).forEach((room) => {
     const aoa: Array<Array<string | number>> = [
       [instituteName],
-      [`SEATING PLAN — ${room.roomName} (${session.examDate} · ${session.session}) · ${room.occupiedCount}/${room.capacity} seats`],
+      [
+        `SEATING PLAN — ${room.roomName} (${session.examDate} · ${session.session}) · ${room.occupiedCount}/${room.capacity} seats · Pattern: ${room.pattern ?? 'PHASESHIFT'}`,
+      ],
       [],
     ];
     const header: string[] = ['Row'];
     for (let c = 0; c < room.cols; c++) {
       for (let s = 0; s < room.perBench; s++) {
-        header.push(`Col ${c + 1} (${room.perBench > 1 ? (s === 0 ? 'Left' : 'Right') : 'Desk'})`);
+        header.push(
+          `Col ${c + 1} (${room.perBench === 2 ? (s === 0 ? 'Left' : 'Right') : room.perBench === 1 ? 'Desk' : `S${s + 1}`})`
+        );
       }
     }
     aoa.push(header);
@@ -983,6 +1228,65 @@ export function buildSessionExcelBuffer(input: {
 
   const out = XLSX.write(wb, { type: 'array', bookType: 'xlsx' });
   return new Uint8Array(out as ArrayBuffer);
+}
+
+export interface ImportedExamScheduleRow {
+  examDate: string;
+  session: 'FN' | 'AN';
+  subjectCode: string;
+  roomNo: string;
+  maxMarks: number;
+  passMarks: number;
+}
+
+/**
+ * Parses standalone Exam Timetable CSV or Excel text (Date, Session, SubjectCode, RoomNo, MaxMarks)
+ * matching classturn.com Step 4 upload workflow.
+ */
+export function parseExamTimetableCsv(
+  rawText: string,
+  subjects: Subject[]
+): {
+  validRows: Array<ImportedExamScheduleRow & { subjectId: string }>;
+  errors: string[];
+} {
+  const lines = rawText
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter(Boolean);
+  if (lines.length === 0) {
+    return { validRows: [], errors: ['CSV is empty.'] };
+  }
+  const subByCode = new Map(subjects.map((s) => [s.code.toUpperCase(), s]));
+  const validRows: Array<ImportedExamScheduleRow & { subjectId: string }> = [];
+  const errors: string[] = [];
+
+  const startIdx = /date|subject/i.test(lines[0]) ? 1 : 0;
+  for (let i = startIdx; i < lines.length; i++) {
+    const cols = lines[i].split(',').map((c) => c.replace(/^"|"$/g, '').trim());
+    const [dateRaw, sesRaw, subCodeRaw, roomRaw, maxRaw] = cols;
+    if (!dateRaw || !subCodeRaw) {
+      errors.push(`Row ${i + 1}: Missing Date or Subject Code.`);
+      continue;
+    }
+    const sub = subByCode.get(subCodeRaw.toUpperCase());
+    if (!sub) {
+      errors.push(`Row ${i + 1}: Subject code "${subCodeRaw}" not found in ERP subjects.`);
+      continue;
+    }
+    const session: 'FN' | 'AN' = /^an|a1|after/i.test(sesRaw || '') ? 'AN' : 'FN';
+    const maxMarks = Math.max(10, Number(maxRaw) || 100);
+    validRows.push({
+      examDate: dateRaw,
+      session,
+      subjectCode: sub.code,
+      subjectId: sub.id,
+      roomNo: roomRaw || 'EH-101',
+      maxMarks,
+      passMarks: Math.round(maxMarks * 0.4),
+    });
+  }
+  return { validRows, errors };
 }
 
 /**

@@ -12,6 +12,8 @@ import { Wing6CampusOps } from './components/wings/Wing6CampusOps';
 import { Wing7CommsPlacement } from './components/wings/Wing7CommsPlacement';
 import { Wing8AdminReports } from './components/wings/Wing8AdminReports';
 import { PrintableDocumentModal } from './components/PrintableDocumentModal';
+import { PublicWebsiteView } from './components/PublicWebsiteView';
+import { DemoLoginModal } from './components/DemoLoginModal';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { OfflineIndicator } from './components/PWAControls';
 import { WingCode } from './types/erp';
@@ -73,7 +75,17 @@ const RoleRestrictedNotice: React.FC<{ wingCode: WingCode }> = ({ wingCode }) =>
 };
 
 const ErpWorkspaceRouter: React.FC = () => {
-  const { activeNav, isWingEnabled, rolePermissions } = useErp();
+  const { activeNav, isWingEnabled, rolePermissions, publicSiteMode } = useErp();
+
+  if (publicSiteMode) {
+    return (
+      <>
+        <PublicWebsiteView />
+        <DemoLoginModal />
+        <PrintableDocumentModal />
+      </>
+    );
+  }
 
   const renderActiveView = () => {
     if (activeNav === 'DASHBOARD') return <DashboardView />;
@@ -109,6 +121,7 @@ const ErpWorkspaceRouter: React.FC = () => {
   return (
     <AppShell>
       {renderActiveView()}
+      <DemoLoginModal />
       <PrintableDocumentModal />
       <OfflineIndicator />
     </AppShell>

@@ -1,12 +1,17 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import * as XLSX from 'xlsx';
 import { createInitialSeedState } from '../data/seedData';
 import {
   buildDayWiseExamSessions,
   buildExamCellOutputs,
   buildMasterExamZipBlob,
   buildSessionExcelBuffer,
+  DEFAULT_EXAM_BOARD_HEADER,
   DEFAULT_EXAM_ROOMS,
+  getRoomMaxCapacity,
+  parseExamTimetableCsv,
+  SEATING_PATTERN_OPTIONS,
   solveInvigilationDutyMatrix,
   solveSessionRoomSeating,
   swapExamSeats,
@@ -174,4 +179,89 @@ test('solveSessionRoomSeating interleaves branches on benches, swapExamSeats swa
     savedSeatingSessions: { [firstSession.sessionKey]: { rooms: swapped } },
   });
   assert.ok(zipBlob.size > 10000);
+});
+
+test('all 9 ClassTurn seating patterns, 1-6 per-bench mode, CSV import, and official Attendance_Sheets Excel export work cleanly', () => {
+  const seed = createInitialSeedState();
+  const exam = seed.exams[0];
+  const sessions = buildDayWiseExamSessions({
+    students: seed.students,
+    departments: seed.departments,
+    subjects: seed.subjects,
+    examSchedules: seed.examSchedules,
+    attendanceRecords: seed.attendanceRecords,
+    feeDues: seed.feeDues,
+    minAttendancePct: exam.minAttendancePct,
+    requireFeeClearance: exam.requireFeeClearance,
+    includeHeldStudents: false,
+  });
+  const firstSession = sessions[0];
+
+  assert.equal(SEATING_PATTERN_OPTIONS.length, 9);
+
+  for (const opt of SEATING_PATTERN_OPTIONS) {
+    const roomsWithPattern = DEFAULT_EXAM_ROOMS.map((r) => ({
+      ...r,
+      seatingPattern: opt.value,
+    }));
+    const solved = solveSessionRoomSeating({
+      session: firstSession,
+      rooms: roomsWithPattern,
+    });
+    assert.equal(solved.unallocatedCount, 0, `Pattern ${opt.value} left students unseated`);
+    const totalSeated = solved.roomPlans.reduce((sum, r) => sum + r.occupiedCount, 0);
+    assert.equal(totalSeated, firstSession.totalStudents, `Pattern ${opt.value} seated count mismatch`);
+    assert.equal(solved.roomPlans[0].pattern, opt.value);
+
+    if (opt.value === 'PHASESHIFT') {
+      const room0Collisions = solved.roomPlans[0].cells.filter((c) => c.hasCollision).length;
+      assert.equal(room0Collisions, 0, 'PHASESHIFT should have 0 adjacent same-branch collisions on balanced room');
+    }
+  }
+
+  // Test 3-per-bench mode capacity and seating
+  const threePerBenchRooms = DEFAULT_EXAM_ROOMS.map((r) => ({
+    ...r,
+    benchSeats: 3,
+    perBenchMode: '3' as const,
+  }));
+  assert.equal(getRoomMaxCapacity(threePerBenchRooms[0]), threePerBenchRooms[0].rows * threePerBenchRooms[0].cols * 3);
+  const solved3 = solveSessionRoomSeating({
+    session: firstSession,
+    rooms: threePerBenchRooms,
+  });
+  assert.equal(solved3.unallocatedCount, 0);
+  assert.equal(solved3.roomPlans[0].perBench, 3);
+
+  // Test CSV timetable import
+  const sampleSub = seed.subjects[0];
+  const parsed = parseExamTimetableCsv(
+    `ExamDate,Session,SubjectCode,RoomNo,MaxMarks\n2026-12-30,FN,${sampleSub.code},EH-101,100\n2026-12-30,AN,INVALID999,EH-102,80`,
+    seed.subjects
+  );
+  assert.equal(parsed.validRows.length, 1);
+  assert.equal(parsed.validRows[0].subjectId, sampleSub.id);
+  assert.equal(parsed.validRows[0].session, 'FN');
+  assert.equal(parsed.errors.length, 1);
+
+  // Test Excel export contains Attendance_Sheets and official Board Header metadata
+  const outputs = buildExamCellOutputs(solved3.roomPlans, []);
+  const xlsxBuf = buildSessionExcelBuffer({
+    instituteName: seed.tenants[0].name,
+    examName: exam.name,
+    session: firstSession,
+    rooms: solved3.roomPlans,
+    outputs,
+    boardHeader: {
+      ...DEFAULT_EXAM_BOARD_HEADER,
+      collegeCode: 'CT-777',
+      bnplAccount: 'BNPL-99999',
+    },
+  });
+  const wb = XLSX.read(xlsxBuf, { type: 'array' });
+  assert.ok(wb.SheetNames.includes('Attendance_Sheets'));
+  assert.ok(wb.SheetNames.includes('Bundle_Absentees'));
+  const bundleSheetText = JSON.stringify(XLSX.utils.sheet_to_json(wb.Sheets['Bundle_Absentees'], { header: 1 }));
+  assert.ok(bundleSheetText.includes('CT-777'));
+  assert.ok(bundleSheetText.includes('BNPL-99999'));
 });

@@ -32,3 +32,13 @@ test('firestore.rules enforces email_verified, Master Gate, and immutable auditL
   assert.ok(auditSection.includes('allow update: if false;'));
   assert.ok(auditSection.includes('allow delete: if false;'));
 });
+
+test('firestore.rules and blueprint allow all 18 login roles including Stores and Maintenance', () => {
+  for (const role of ['Stores', 'Maintenance', 'Staff', 'Student', 'Parent', 'Security', 'Transport', 'Student / Parent']) {
+    assert.ok(rules.includes(`'${role}'`), `Expected ${role} in firestore.rules`);
+    assert.ok(
+      blueprint.entities.Workspace.properties.activeRole.enum.includes(role),
+      `Expected ${role} in firebase-blueprint.json`
+    );
+  }
+});

@@ -16,6 +16,7 @@ import { useErp } from '../../state/ErpContext';
 import {
   auditTimetableConstraints,
   buildFreeStaffMatrix,
+  buildMasterTimetableExcelBuffer,
   buildStaffPersonalTimetable,
   computePeriodClockLabels,
   isTeachingEmployee,
@@ -38,6 +39,7 @@ export const Wing2TimetableStudio: React.FC<Wing2TimetableStudioProps> = ({ mode
   const {
     state,
     activeTenant,
+    rolePermissions,
     regenerateDepartmentTimetable,
     updateTimetableConfig,
     toggleTimetableSlotLock,
@@ -48,7 +50,10 @@ export const Wing2TimetableStudio: React.FC<Wing2TimetableStudioProps> = ({ mode
     assignTimetableSubstitute,
   } = useErp();
 
+  const canEditTimetable = rolePermissions.canEditAcademics;
+
   const [selectedDeptId, setSelectedDeptId] = useState(state.departments[0]?.id ?? 'dept-cse');
+  const [ttViewMode, setTtViewMode] = useState<'branch' | 'all'>('branch');
   const [showDaySettings, setShowDaySettings] = useState(false);
   const [showAvailabilityModal, setShowAvailabilityModal] = useState(false);
   const [availFacultyId, setAvailFacultyId] = useState(state.employees[0]?.id ?? 'emp-1');
@@ -539,8 +544,8 @@ export const Wing2TimetableStudio: React.FC<Wing2TimetableStudioProps> = ({ mode
   // MODE === 'TIMETABLE' (Working Day Settings + Availability + Slot Locking + Violations + Branch Grid)
   return (
     <div className="space-y-5">
-      {/* Wing 5 Approved Staff Leave Substitution Banner */}
-      {slotsNeedingSub.length > 0 && (
+      {/* Wing 5 Approved Staff Leave Substitution Banner (Academic Staff Only) */}
+      {canEditTimetable && slotsNeedingSub.length > 0 && (
         <section className="rounded-xl border border-amber-300 bg-amber-50/70 p-4">
           <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
             <div>
@@ -626,35 +631,67 @@ export const Wing2TimetableStudio: React.FC<Wing2TimetableStudioProps> = ({ mode
             </span>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
+          {canEditTimetable && (
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => {
+                  setCfgDraft(state.timetableConfig);
+                  setShowDaySettings((v) => !v);
+                }}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-800 hover:bg-slate-50 whitespace-nowrap shrink-0"
+              >
+                <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
+                Working Day Settings
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowAvailabilityModal(true)}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-800 hover:bg-slate-50 whitespace-nowrap shrink-0"
+              >
+                <Users className="h-3.5 w-3.5" aria-hidden="true" />
+                Faculty Availability
+              </button>
+              <button
+                type="button"
+                onClick={() => regenerateDepartmentTimetable(undefined)}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-[#167c73] px-3 py-1.5 text-xs font-medium text-white hover:bg-[#11635b] whitespace-nowrap shrink-0"
+              >
+                <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+                Solve All Branches
+              </button>
             <button
               type="button"
               onClick={() => {
-                setCfgDraft(state.timetableConfig);
-                setShowDaySettings((v) => !v);
+                const buf = buildMasterTimetableExcelBuffer({
+                  instituteName: activeTenant.name,
+                  departments: state.departments,
+                  subjects: state.subjects,
+                  employees: state.employees,
+                  employeeLeaves: state.employeeLeaves,
+                  slots: state.timetableSlots,
+                  config: state.timetableConfig,
+                  unavailableKeys: state.facultyUnavailableKeys,
+                });
+                const blob = new Blob([buf as unknown as BlobPart], {
+                  type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+                });
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = `${activeTenant.shortCode}_Class_Time_Table.xlsx`;
+                document.body.appendChild(a);
+                a.click();
+                document.body.removeChild(a);
+                URL.revokeObjectURL(url);
               }}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-800 hover:bg-slate-50 whitespace-nowrap shrink-0"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-[#167c73] bg-white px-3 py-1.5 text-xs font-medium text-[#167c73] hover:bg-[#edf7f6] whitespace-nowrap shrink-0"
             >
-              <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
-              Working Day Settings
-            </button>
-            <button
-              type="button"
-              onClick={() => setShowAvailabilityModal(true)}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-800 hover:bg-slate-50 whitespace-nowrap shrink-0"
-            >
-              <Users className="h-3.5 w-3.5" aria-hidden="true" />
-              Faculty Availability
-            </button>
-            <button
-              type="button"
-              onClick={() => regenerateDepartmentTimetable(undefined)}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-[#167c73] px-3 py-1.5 text-xs font-medium text-white hover:bg-[#11635b] whitespace-nowrap shrink-0"
-            >
-              <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
-              Solve All 5 Branches
+              <Download className="h-3.5 w-3.5" aria-hidden="true" />
+              Export Excel (Master, Branches, Staff)
             </button>
           </div>
+          )}
         </div>
 
         {audit.violations.length > 0 && (
@@ -821,26 +858,41 @@ export const Wing2TimetableStudio: React.FC<Wing2TimetableStudioProps> = ({ mode
         <div className="flex flex-col gap-3 border-b border-slate-200 px-5 py-4 xl:flex-row xl:items-center xl:justify-between">
           <div>
             <h2 className="text-base font-semibold text-slate-900">
-              {deptMap.get(selectedDeptId)?.code ?? 'CSE'} Semester-V (Section A) Weekly Timetable
+              {ttViewMode === 'all'
+                ? 'Master Timetable — All Branches (Day Wise)'
+                : `${deptMap.get(selectedDeptId)?.code ?? 'CSE'} Semester-V (Section A) Weekly Timetable`}
             </h2>
             <p className="text-xs text-slate-500">
-              Click the lock button on any cell to pin it before regenerating. Locked cells stay fixed while unlocked periods re-solve clash-free.
+              {canEditTimetable
+                ? 'Click the lock button on any cell to pin it before regenerating. Locked cells stay fixed while unlocked periods re-solve clash-free.'
+                : 'Weekly class timetable with room numbers and period timings.'}
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <select
-              aria-label="Select department timetable"
-              value={selectedDeptId}
-              onChange={(e) => setSelectedDeptId(e.target.value)}
+              aria-label="Timetable view mode"
+              value={ttViewMode}
+              onChange={(e) => setTtViewMode(e.target.value as 'branch' | 'all')}
               className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-800"
             >
-              {state.departments.map((d) => (
-                <option key={d.id} value={d.id}>
-                  {d.code} — {d.name}
-                </option>
-              ))}
+              <option value="branch">One Branch — Full Week</option>
+              <option value="all">All Branches — Day Wise</option>
             </select>
-            {branchLockedCount > 0 && (
+            {ttViewMode === 'branch' && (
+              <select
+                aria-label="Select department timetable"
+                value={selectedDeptId}
+                onChange={(e) => setSelectedDeptId(e.target.value)}
+                className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-800"
+              >
+                {state.departments.map((d) => (
+                  <option key={d.id} value={d.id}>
+                    {d.code} — {d.name}
+                  </option>
+                ))}
+              </select>
+            )}
+            {canEditTimetable && branchLockedCount > 0 && ttViewMode === 'branch' && (
               <button
                 type="button"
                 onClick={() => clearTimetableLocks(selectedDeptId)}
@@ -850,14 +902,16 @@ export const Wing2TimetableStudio: React.FC<Wing2TimetableStudioProps> = ({ mode
                 Unlock ({branchLockedCount})
               </button>
             )}
-            <button
-              type="button"
-              onClick={() => regenerateDepartmentTimetable(selectedDeptId)}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-[#11635b] px-3 py-1.5 text-xs font-medium text-white hover:bg-[#0d4f49] whitespace-nowrap shrink-0"
-            >
-              <CalendarClock className="h-3.5 w-3.5" aria-hidden="true" />
-              Regenerate Unlocked ({deptMap.get(selectedDeptId)?.code})
-            </button>
+            {canEditTimetable && ttViewMode === 'branch' && (
+              <button
+                type="button"
+                onClick={() => regenerateDepartmentTimetable(selectedDeptId)}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-[#11635b] px-3 py-1.5 text-xs font-medium text-white hover:bg-[#0d4f49] whitespace-nowrap shrink-0"
+              >
+                <CalendarClock className="h-3.5 w-3.5" aria-hidden="true" />
+                Regenerate Unlocked ({deptMap.get(selectedDeptId)?.code})
+              </button>
+            )}
             <button
               type="button"
               onClick={handleExportBranchCsv}
@@ -882,6 +936,7 @@ export const Wing2TimetableStudio: React.FC<Wing2TimetableStudioProps> = ({ mode
             <thead className="border-b border-slate-200 bg-slate-50 text-slate-600">
               <tr>
                 <th className="px-3 py-3 font-medium w-20">Day</th>
+                {ttViewMode === 'all' && <th className="px-3 py-3 font-medium w-24">Branch</th>}
                 {periodClocks.map((clock) => (
                   <th key={clock.periodNo} className="px-3 py-3 font-medium min-w-[148px]">
                     <div className="flex items-center justify-between gap-1">
@@ -900,99 +955,194 @@ export const Wing2TimetableStudio: React.FC<Wing2TimetableStudioProps> = ({ mode
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-200">
-              {activeDays.map((day) => (
-                <tr key={day.num}>
-                  <td className="px-3 py-3 font-semibold text-slate-900 bg-slate-50/50">
-                    {day.short}
-                  </td>
-                  {periodClocks.map((clock) => {
-                    const slot = branchSlotMap.get(`${day.num}|${clock.periodNo}`);
-                    if (!slot) {
-                      return (
-                        <td
-                          key={clock.periodNo}
-                          className="border-l border-slate-200 px-3 py-3 text-slate-400"
-                        >
-                          Free / Library
-                        </td>
-                      );
-                    }
-                    const sub = subjectMap.get(slot.subjectId);
-                    const regFac = empMap.get(slot.facultyId);
-                    const subFac = slot.substituteFacultyId
-                      ? empMap.get(slot.substituteFacultyId)
-                      : undefined;
-                    const needsSub = onLeaveIds.has(slot.facultyId) && !slot.substituteFacultyId;
-                    const isLab = sub?.subjectType === 'LAB';
-                    const lockKey = makeTimetableLockKey(
-                      slot.departmentId,
-                      slot.semester,
-                      slot.section,
-                      slot.dayOfWeek,
-                      slot.periodNo
-                    );
-                    const isLocked = Boolean(state.timetableLocks[lockKey]);
+              {ttViewMode === 'branch'
+                ? activeDays.map((day) => (
+                    <tr key={day.num}>
+                      <td className="px-3 py-3 font-semibold text-slate-900 bg-slate-50/50">
+                        {day.short}
+                      </td>
+                      {periodClocks.map((clock) => {
+                        const slot = branchSlotMap.get(`${day.num}|${clock.periodNo}`);
+                        if (!slot) {
+                          return (
+                            <td
+                              key={clock.periodNo}
+                              className="border-l border-slate-200 px-3 py-3 text-slate-400"
+                            >
+                              Free / Library
+                            </td>
+                          );
+                        }
+                        const sub = subjectMap.get(slot.subjectId);
+                        const regFac = empMap.get(slot.facultyId);
+                        const subFac = slot.substituteFacultyId
+                          ? empMap.get(slot.substituteFacultyId)
+                          : undefined;
+                        const needsSub = onLeaveIds.has(slot.facultyId) && !slot.substituteFacultyId;
+                        const isLab = sub?.subjectType === 'LAB';
+                        const lockKey = makeTimetableLockKey(
+                          slot.departmentId,
+                          slot.semester,
+                          slot.section,
+                          slot.dayOfWeek,
+                          slot.periodNo
+                        );
+                        const isLocked = Boolean(state.timetableLocks[lockKey]);
 
-                    return (
-                      <td
-                        key={clock.periodNo}
-                        className={`relative border-l border-slate-200 px-3 py-2.5 align-top transition-colors ${
-                          isLocked
-                            ? 'bg-[#edf7f6] ring-1 ring-inset ring-[#167c73]'
-                            : needsSub
-                              ? 'bg-amber-50/80'
-                              : isLab
-                                ? 'bg-slate-50'
-                                : 'bg-white'
-                        }`}
-                      >
-                        <div className="flex items-start justify-between gap-1.5">
-                          <span className="font-mono font-semibold text-slate-900">
-                            {sub?.code}
-                          </span>
-                          <button
-                            type="button"
-                            aria-label={`${isLocked ? 'Unlock' : 'Lock'} ${day.short} Period ${clock.periodNo}`}
-                            title={isLocked ? 'Locked (stays fixed on regenerate)' : 'Click to lock cell'}
-                            onClick={() => toggleTimetableSlotLock(slot)}
-                            className={`rounded p-1 transition-colors ${
+                        return (
+                          <td
+                            key={clock.periodNo}
+                            className={`relative border-l border-slate-200 px-3 py-2.5 align-top transition-colors ${
                               isLocked
-                                ? 'bg-[#167c73] text-white'
-                                : 'text-slate-400 hover:bg-slate-100 hover:text-slate-700'
+                                ? 'bg-[#edf7f6] ring-1 ring-inset ring-[#167c73]'
+                                : needsSub
+                                  ? 'bg-amber-50/80'
+                                  : isLab
+                                    ? 'bg-slate-50'
+                                    : 'bg-white'
                             }`}
                           >
-                            {isLocked ? (
-                              <Lock className="h-3 w-3" aria-hidden="true" />
-                            ) : (
-                              <Unlock className="h-3 w-3" aria-hidden="true" />
-                            )}
-                          </button>
-                        </div>
-                        <div className="mt-0.5 text-[11px] font-medium text-slate-700 line-clamp-1">
-                          {sub?.name}
-                        </div>
-                        <div className="mt-1 text-[11px] text-slate-500">
-                          {subFac ? (
-                            <span className="font-medium text-emerald-700">
-                              Sub: {subFac.fullName}
-                            </span>
-                          ) : needsSub ? (
-                            <span className="font-semibold text-amber-800">
-                              {regFac?.fullName} (On Leave)
-                            </span>
-                          ) : (
-                            regFac?.fullName
-                          )}
-                        </div>
-                        <div className="mt-0.5 font-mono text-[10px] text-slate-400">
-                          {slot.roomNo}
-                          {isLocked ? ' · Locked' : isLab ? ' · Lab' : ''}
-                        </div>
-                      </td>
-                    );
-                  })}
-                </tr>
-              ))}
+                            <div className="flex items-start justify-between gap-1.5">
+                              <span className="font-mono font-semibold text-slate-900">
+                                {sub?.code}
+                              </span>
+                              {canEditTimetable && (
+                                <button
+                                  type="button"
+                                  aria-label={`${isLocked ? 'Unlock' : 'Lock'} ${day.short} Period ${clock.periodNo}`}
+                                  title={
+                                    isLocked
+                                      ? 'Locked (stays fixed on regenerate)'
+                                      : 'Click to lock cell'
+                                  }
+                                  onClick={() => toggleTimetableSlotLock(slot)}
+                                  className={`rounded p-1 transition-colors ${
+                                    isLocked
+                                      ? 'bg-[#167c73] text-white'
+                                      : 'text-slate-400 hover:bg-slate-100 hover:text-slate-700'
+                                  }`}
+                                >
+                                  {isLocked ? (
+                                    <Lock className="h-3 w-3" aria-hidden="true" />
+                                  ) : (
+                                    <Unlock className="h-3 w-3" aria-hidden="true" />
+                                  )}
+                                </button>
+                              )}
+                            </div>
+                            <div className="mt-0.5 text-[11px] font-medium text-slate-700 line-clamp-1">
+                              {sub?.name}
+                            </div>
+                            <div className="mt-1 text-[11px] text-slate-500">
+                              {subFac ? (
+                                <span className="font-medium text-emerald-700">
+                                  Sub: {subFac.fullName}
+                                </span>
+                              ) : needsSub ? (
+                                <span className="font-semibold text-amber-800">
+                                  {regFac?.fullName} (On Leave)
+                                </span>
+                              ) : (
+                                regFac?.fullName
+                              )}
+                            </div>
+                            <div className="mt-0.5 font-mono text-[10px] text-slate-400">
+                              {slot.roomNo}
+                              {isLocked ? ' · Locked' : isLab ? ' · Lab' : ''}
+                            </div>
+                          </td>
+                        );
+                      })}
+                    </tr>
+                  ))
+                : activeDays.flatMap((day) =>
+                    state.departments.map((dept, deptIdx) => (
+                      <tr
+                        key={`${day.num}-${dept.id}`}
+                        className={deptIdx === 0 ? 'border-t-2 border-slate-300' : ''}
+                      >
+                        {deptIdx === 0 && (
+                          <td
+                            rowSpan={state.departments.length}
+                            className="px-3 py-3 font-semibold text-slate-900 bg-slate-50 align-top border-r border-slate-200"
+                          >
+                            {day.short}
+                          </td>
+                        )}
+                        <td className="px-3 py-2.5 font-mono font-semibold text-[#167c73] bg-slate-50/40">
+                          {dept.code}
+                        </td>
+                        {periodClocks.map((clock) => {
+                          const slot = state.timetableSlots.find(
+                            (s) =>
+                              s.departmentId === dept.id &&
+                              s.dayOfWeek === day.num &&
+                              s.periodNo === clock.periodNo
+                          );
+                          if (!slot) {
+                            return (
+                              <td
+                                key={clock.periodNo}
+                                className="border-l border-slate-200 px-3 py-2 text-slate-400"
+                              >
+                                —
+                              </td>
+                            );
+                          }
+                          const sub = subjectMap.get(slot.subjectId);
+                          const regFac = empMap.get(slot.facultyId);
+                          const lockKey = makeTimetableLockKey(
+                            slot.departmentId,
+                            slot.semester,
+                            slot.section,
+                            slot.dayOfWeek,
+                            slot.periodNo
+                          );
+                          const isLocked = Boolean(state.timetableLocks[lockKey]);
+                          return (
+                            <td
+                              key={clock.periodNo}
+                              className={`border-l border-slate-200 px-3 py-2 align-top ${
+                                isLocked
+                                  ? 'bg-[#edf7f6] ring-1 ring-inset ring-[#167c73]'
+                                  : sub?.subjectType === 'LAB'
+                                    ? 'bg-slate-50'
+                                    : 'bg-white'
+                              }`}
+                            >
+                              <div className="flex items-center justify-between gap-1">
+                                <span className="font-mono font-semibold text-slate-900">
+                                  {sub?.code}
+                                </span>
+                                <button
+                                  type="button"
+                                  aria-label={`${isLocked ? 'Unlock' : 'Lock'} ${dept.code} ${day.short} P${clock.periodNo}`}
+                                  onClick={() => toggleTimetableSlotLock(slot)}
+                                  className={`rounded p-0.5 ${
+                                    isLocked
+                                      ? 'bg-[#167c73] text-white'
+                                      : 'text-slate-400 hover:bg-slate-100 hover:text-slate-700'
+                                  }`}
+                                >
+                                  {isLocked ? (
+                                    <Lock className="h-3 w-3" aria-hidden="true" />
+                                  ) : (
+                                    <Unlock className="h-3 w-3" aria-hidden="true" />
+                                  )}
+                                </button>
+                              </div>
+                              <div className="text-[11px] text-slate-600 truncate">
+                                {regFac?.fullName}
+                              </div>
+                              <div className="font-mono text-[10px] text-slate-400">
+                                {slot.roomNo}
+                              </div>
+                            </td>
+                          );
+                        })}
+                      </tr>
+                    ))
+                  )}
             </tbody>
           </table>
         </div>

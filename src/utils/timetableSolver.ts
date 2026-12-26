@@ -1,3 +1,4 @@
+import * as XLSX from 'xlsx';
 import {
   Department,
   Employee,
@@ -125,11 +126,15 @@ export function computePeriodClockLabels(cfg: TimetableConfig): PeriodClockSlot[
 }
 
 export function isTeachingEmployee(emp: Employee): boolean {
+  if (emp.staffGroup) {
+    return emp.staffGroup === 'Teaching' || emp.staffGroup === 'Labs';
+  }
   const d = emp.designation.toLowerCase();
   return (
     d.includes('prof') ||
     d.includes('hod') ||
     d.includes('lecturer') ||
+    d.includes('teacher') ||
     d.includes('faculty') ||
     d.includes('lab') ||
     d.includes('instructor')
@@ -749,4 +754,156 @@ export function buildFreeStaffMatrix(input: {
   }
 
   return cells;
+}
+
+/**
+ * Generates a multi-sheet Master Timetable Excel workbook (.xlsx) mirroring classturn.com:
+ * 1. Master Time Table (All Branches, Day Wise)
+ * 2. Per-Branch Full Week Time Tables
+ * 3. Staff Time Table (every teaching faculty member)
+ * 4. Free Staff (period by period availability)
+ */
+export function buildMasterTimetableExcelBuffer(input: {
+  instituteName: string;
+  departments: Department[];
+  subjects: Subject[];
+  employees: Employee[];
+  employeeLeaves: EmployeeLeave[];
+  slots: TimetableSlot[];
+  config: TimetableConfig;
+  unavailableKeys: string[];
+}): Uint8Array {
+  const {
+    instituteName,
+    departments,
+    subjects,
+    employees,
+    employeeLeaves,
+    slots,
+    config,
+    unavailableKeys,
+  } = input;
+
+  const wb = XLSX.utils.book_new();
+  const clocks = computePeriodClockLabels(config);
+  const days = WEEKDAY_LABELS.slice(0, Math.max(5, Math.min(6, config.days || 5)));
+  const subMap = new Map(subjects.map((s) => [s.id, s]));
+  const empMap = new Map(employees.map((e) => [e.id, e]));
+  const deptMap = new Map(departments.map((d) => [d.id, d]));
+
+  const slotIndex = new Map<string, TimetableSlot>();
+  slots.forEach((s) => {
+    slotIndex.set(`${s.departmentId}|${s.dayOfWeek}|${s.periodNo}`, s);
+  });
+
+  const periodHeaders = clocks.map((c) => `P${c.periodNo} (${c.startTime}-${c.endTime})`);
+
+  // 1. Master Time Table (All Branches, Day Wise)
+  const masterRows: Array<Array<string | number>> = [
+    [instituteName],
+    ['MASTER CLASS TIME TABLE — ALL BRANCHES (DAY WISE)'],
+    [],
+    ['Day', 'Branch', ...periodHeaders],
+  ];
+  days.forEach((day) => {
+    departments.forEach((dept) => {
+      const row: Array<string | number> = [day.full, `${dept.code} (${dept.name})`];
+      clocks.forEach((c) => {
+        const slot = slotIndex.get(`${dept.id}|${day.num}|${c.periodNo}`);
+        if (!slot) {
+          row.push('—');
+        } else {
+          const sub = subMap.get(slot.subjectId);
+          const fac = empMap.get(slot.substituteFacultyId || slot.facultyId);
+          row.push(
+            `${sub?.code ?? ''} ${sub?.name ?? ''}\n${fac?.fullName ?? ''} (${slot.roomNo})`.trim()
+          );
+        }
+      });
+      masterRows.push(row);
+    });
+  });
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(masterRows), 'Master Time Table');
+
+  // 2. Per-Branch Full Week Sheets
+  departments.forEach((dept) => {
+    const bRows: Array<Array<string | number>> = [
+      [instituteName],
+      [`${dept.code} — ${dept.name} WEEKLY TIME TABLE`],
+      [],
+      ['Day', ...periodHeaders],
+    ];
+    days.forEach((day) => {
+      const row: Array<string | number> = [day.full];
+      clocks.forEach((c) => {
+        const slot = slotIndex.get(`${dept.id}|${day.num}|${c.periodNo}`);
+        if (!slot) {
+          row.push('—');
+        } else {
+          const sub = subMap.get(slot.subjectId);
+          const fac = empMap.get(slot.substituteFacultyId || slot.facultyId);
+          row.push(`${sub?.code ?? ''} · ${fac?.fullName ?? ''} (${slot.roomNo})`);
+        }
+      });
+      bRows.push(row);
+    });
+    const safeName = `${dept.code} Time Table`.replace(/[\\/*?:[\]]/g, '').slice(0, 31);
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(bRows), safeName);
+  });
+
+  // 3. Staff Time Table
+  const teachingStaff = employees.filter((e) => e.isActive && isTeachingEmployee(e));
+  const staffRows: Array<Array<string | number>> = [
+    [instituteName],
+    ['STAFF PERSONAL TIME TABLES'],
+    [],
+    ['Faculty', 'Designation', 'Day', ...periodHeaders],
+  ];
+  teachingStaff.forEach((emp) => {
+    const personal = buildStaffPersonalTimetable(emp.id, slots);
+    if (personal.totalPeriods === 0) return;
+    days.forEach((day) => {
+      const row: Array<string | number> = [emp.fullName, emp.designation, day.short];
+      clocks.forEach((c) => {
+        const slot = personal.grid.get(`${day.num}|${c.periodNo}`);
+        if (!slot) {
+          row.push('Free');
+        } else {
+          const sub = subMap.get(slot.subjectId);
+          const dept = deptMap.get(slot.departmentId);
+          row.push(`${dept?.code ?? ''} · ${sub?.code ?? ''} (${slot.roomNo})`);
+        }
+      });
+      staffRows.push(row);
+    });
+  });
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(staffRows), 'Staff Time Table');
+
+  // 4. Free Staff Matrix
+  const freeMatrix = buildFreeStaffMatrix({
+    employees,
+    slots,
+    employeeLeaves,
+    config,
+    unavailableKeys,
+  });
+  const freeMap = new Map(freeMatrix.map((cell) => [`${cell.dayOfWeek}|${cell.periodNo}`, cell]));
+  const freeRows: Array<Array<string | number>> = [
+    [instituteName],
+    ['FREE STAFF — PERIOD BY PERIOD'],
+    [],
+    ['Day', ...periodHeaders],
+  ];
+  days.forEach((day) => {
+    const row: Array<string | number> = [day.full];
+    clocks.forEach((c) => {
+      const cell = freeMap.get(`${day.num}|${c.periodNo}`);
+      row.push(cell ? cell.freeFaculty.map((f) => f.fullName).join(', ') || 'None' : '—');
+    });
+    freeRows.push(row);
+  });
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(freeRows), 'Free Staff');
+
+  const out = XLSX.write(wb, { type: 'array', bookType: 'xlsx' });
+  return new Uint8Array(out as ArrayBuffer);
 }

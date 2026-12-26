@@ -41,7 +41,27 @@ service cloud.firestore {
     }
 
     function isValidRole(role) {
-      return role in ['Super Admin', 'Principal', 'HOD', 'Faculty', 'Accounts', 'Student / Parent'];
+      return role in [
+        'Super Admin',
+        'Principal',
+        'HOD',
+        'Faculty',
+        'Exam Cell',
+        'Admissions',
+        'Accounts',
+        'HR',
+        'Placement',
+        'Librarian',
+        'Warden',
+        'Transport',
+        'Security',
+        'Stores',
+        'Maintenance',
+        'Staff',
+        'Student',
+        'Parent',
+        'Student / Parent'
+      ];
     }
 
     function isValidWingCode(code) {

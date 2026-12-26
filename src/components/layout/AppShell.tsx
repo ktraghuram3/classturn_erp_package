@@ -8,8 +8,10 @@ import {
   CalendarClock,
   ClipboardCheck,
   Cloud,
+  Globe,
   GraduationCap,
   HardDriveDownload,
+  KeyRound,
   LayoutDashboard,
   Lock,
   LogIn,
@@ -25,10 +27,16 @@ import {
 } from 'lucide-react';
 import { useErp } from '../../state/ErpContext';
 import { ActiveNavSection, UserRoleName, WingCode } from '../../types/erp';
+import {
+  inferStaffGroup,
+  LOGIN_ROLE_GROUPS,
+  SidebarNavKey,
+  STAFF_GROUP_CATALOG,
+} from '../../utils/instituteTerminology';
 import { PWAInstallButton } from '../PWAControls';
 
 interface SidebarNavItem {
-  key: string;
+  key: SidebarNavKey;
   label: string;
   nav: ActiveNavSection;
   subTab?: string;
@@ -160,7 +168,7 @@ const NAV_GROUPS: SidebarNavGroup[] = [
         label: 'Notices',
         nav: 'WING_7',
         subTab: 'NOTICES',
-        matchesSubTabs: ['NOTICES', 'GRIEVANCE'],
+        matchesSubTabs: ['NOTICES', 'MAIL_LOG', 'EVENTS', 'COMMITTEES', 'GRIEVANCE'],
         isDefaultForNav: true,
         wingCode: 'WING_7',
         icon: Megaphone,
@@ -170,7 +178,7 @@ const NAV_GROUPS: SidebarNavGroup[] = [
         label: 'Placements',
         nav: 'WING_7',
         subTab: 'PLACEMENT',
-        matchesSubTabs: ['PLACEMENT', 'APPLICATIONS', 'ALUMNI'],
+        matchesSubTabs: ['PLACEMENT', 'APPLICATIONS', 'INTERNSHIPS', 'ALUMNI'],
         wingCode: 'WING_7',
         icon: Briefcase,
       },
@@ -202,7 +210,7 @@ const NAV_GROUPS: SidebarNavGroup[] = [
         label: 'Settings',
         nav: 'WING_8',
         subTab: 'SETUP_MASTERS',
-        matchesSubTabs: ['SETUP_MASTERS', 'REGION', 'SUBSCRIPTIONS', 'CAMPUSES', 'ERP_RESEARCH'],
+        matchesSubTabs: ['SETUP_MASTERS', 'WEBSITE', 'HOLIDAYS', 'REGION', 'SUBSCRIPTIONS', 'CAMPUSES'],
         isDefaultForNav: true,
         wingCode: 'WING_8',
         icon: Settings,
@@ -212,15 +220,6 @@ const NAV_GROUPS: SidebarNavGroup[] = [
 ];
 
 const FLAT_NAV_ITEMS: SidebarNavItem[] = NAV_GROUPS.flatMap((g) => g.items);
-
-const ROLES: UserRoleName[] = [
-  'Super Admin',
-  'Principal',
-  'HOD',
-  'Faculty',
-  'Accounts',
-  'Student / Parent',
-];
 
 function isNavItemActive(
   item: SidebarNavItem,
@@ -238,7 +237,6 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
   const {
     state,
     activeNav,
-    setActiveNav,
     activeSubTab,
     navigateTo,
     activeTenant,
@@ -246,6 +244,8 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
     isWingEnabled,
     activeStudentId,
     setActiveStudentId,
+    activeEmployeeId,
+    setActiveEmployeeId,
     setActiveTenantId,
     setActiveRole,
     canUndo,
@@ -257,17 +257,50 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
     cloudSyncStatus,
     signInWithGoogle,
     signOutGoogle,
+    setPublicSiteMode,
+    setLoginModalOpen,
+    activeDemoUser,
+    signOutDemoAccount,
   } = useErp();
 
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
+  const visibleNavGroups = NAV_GROUPS.map((group) => ({
+    ...group,
+    items: group.items.filter((item) => rolePermissions.allowedNavKeys.includes(item.key)),
+  })).filter((group) => group.items.length > 0);
+
+  const visibleFlatNav = visibleNavGroups.flatMap((g) => g.items);
+
+  const getItemLabel = (item: SidebarNavItem): string => {
+    if (item.key === 'services' && rolePermissions.serviceNavLabel) {
+      return rolePermissions.serviceNavLabel;
+    }
+    if (item.key === 'staff' && rolePermissions.staffNavLabel) {
+      return rolePermissions.staffNavLabel;
+    }
+    return item.label;
+  };
+
   const activeNavMeta =
+    visibleFlatNav.find((n) => isNavItemActive(n, activeNav, activeSubTab)) ??
+    visibleFlatNav.find((n) => n.nav === activeNav) ??
     FLAT_NAV_ITEMS.find((n) => isNavItemActive(n, activeNav, activeSubTab)) ??
-    FLAT_NAV_ITEMS.find((n) => n.nav === activeNav) ??
     FLAT_NAV_ITEMS[0];
 
   const handleSelectItem = (item: SidebarNavItem) => {
-    navigateTo(item.nav, item.subTab ?? null);
+    let targetSubTab = item.subTab ?? null;
+    if (item.wingCode) {
+      const allowedTabs = rolePermissions.allowedSubTabs[item.wingCode];
+      if (item.wingCode === 'WING_6' && rolePermissions.defaultCampusTab) {
+        targetSubTab = rolePermissions.defaultCampusTab;
+      } else if (allowedTabs && allowedTabs.length > 0) {
+        if (!targetSubTab || !allowedTabs.includes(targetSubTab)) {
+          targetSubTab = allowedTabs[0];
+        }
+      }
+    }
+    navigateTo(item.nav, targetSubTab);
     setMobileMenuOpen(false);
   };
 
@@ -338,46 +371,124 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
             onChange={(e) => setActiveRole(e.target.value as UserRoleName)}
             className="mt-0.5 w-full rounded-md border border-[#ced0d4] bg-white px-2 py-1 text-xs font-medium text-[#1c1e21] focus:border-[#167c73] focus:outline-none"
           >
-            {ROLES.map((role) => (
-              <option key={role} value={role}>
-                {role}
-              </option>
+            {LOGIN_ROLE_GROUPS.map((grp) => (
+              <optgroup key={grp.group} label={grp.group}>
+                {grp.roles.map((role) => (
+                  <option key={role} value={role}>
+                    {role}
+                  </option>
+                ))}
+              </optgroup>
             ))}
           </select>
           {(rolePermissions.isReadOnlyPortal || rolePermissions.allowedWings.length < 8) && (
             <p className="mt-1 text-[10px] font-medium text-[#11635b]">
-              {rolePermissions.isReadOnlyPortal ? 'View-only portal' : 'Role-scoped'} ·{' '}
-              {rolePermissions.allowedWings.length}/8 modules
+              {rolePermissions.isStaffPortal
+                ? 'Personal staff portal'
+                : rolePermissions.isReadOnlyPortal
+                  ? 'Personal portal'
+                  : 'Role-scoped'}{' '}
+              · {rolePermissions.allowedWings.length}/8 modules
             </p>
           )}
         </div>
-        {state.activeRole === 'Student / Parent' && state.students.length > 0 && (
+        {(state.activeRole === 'Student' || state.activeRole === 'Parent') &&
+          state.students.length > 0 && (
+            <div>
+              <label
+                htmlFor="sidebar-student-select"
+                className="block text-[10px] font-medium text-slate-600"
+              >
+                {state.activeRole === 'Parent' ? 'Ward Account' : 'Student Account'}
+              </label>
+              <select
+                id="sidebar-student-select"
+                value={activeStudentId ?? state.students[0]?.id ?? ''}
+                onChange={(e) => setActiveStudentId(e.target.value)}
+                className="mt-0.5 w-full rounded-md border border-[#b7dcd8] bg-[#edf7f6]/60 px-2 py-1 text-xs font-medium text-[#0d4f49] focus:border-[#167c73] focus:outline-none"
+              >
+                {state.students.slice(0, 60).map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.pinOrRollNo} · {s.fullName}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+        {state.activeRole === 'Staff' && state.employees.length > 0 && (
           <div>
             <label
-              htmlFor="sidebar-student-select"
+              htmlFor="sidebar-staff-select"
               className="block text-[10px] font-medium text-slate-600"
             >
-              Student Account
+              Staff Account
             </label>
             <select
-              id="sidebar-student-select"
-              value={activeStudentId ?? state.students[0]?.id ?? ''}
-              onChange={(e) => setActiveStudentId(e.target.value)}
+              id="sidebar-staff-select"
+              value={activeEmployeeId ?? state.employees[0]?.id ?? ''}
+              onChange={(e) => setActiveEmployeeId(e.target.value)}
               className="mt-0.5 w-full rounded-md border border-[#b7dcd8] bg-[#edf7f6]/60 px-2 py-1 text-xs font-medium text-[#0d4f49] focus:border-[#167c73] focus:outline-none"
             >
-              {state.students.slice(0, 60).map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.pinOrRollNo} · {s.fullName}
-                </option>
-              ))}
+              {STAFF_GROUP_CATALOG.map((cat) => {
+                const members = state.employees.filter((emp) => inferStaffGroup(emp) === cat.group);
+                if (members.length === 0) return null;
+                return (
+                  <optgroup key={cat.group} label={cat.group}>
+                    {members.map((emp) => (
+                      <option key={emp.id} value={emp.id}>
+                        {emp.employeeCode} · {emp.fullName}
+                      </option>
+                    ))}
+                  </optgroup>
+                );
+              })}
             </select>
           </div>
         )}
+        {activeDemoUser && (
+          <div className="flex items-center justify-between gap-2 rounded-md border border-[#b7dcd8] bg-[#edf7f6] px-2 py-1.5 text-[10px] text-[#0d4f49]">
+            <div className="min-w-0">
+              <p className="font-semibold truncate">{activeDemoUser.fullName}</p>
+              <p className="truncate font-mono opacity-80">{activeDemoUser.email}</p>
+            </div>
+            <button
+              type="button"
+              onClick={signOutDemoAccount}
+              className="font-semibold text-[#167c73] hover:underline shrink-0"
+            >
+              Exit
+            </button>
+          </div>
+        )}
+        <div className="grid grid-cols-2 gap-1.5 pt-0.5">
+          <button
+            type="button"
+            onClick={() => {
+              setPublicSiteMode(true);
+              setMobileMenuOpen(false);
+            }}
+            className="inline-flex items-center justify-center gap-1 rounded-md border border-[#ced0d4] bg-white px-2 py-1.5 text-[11px] font-medium text-slate-700 hover:border-[#167c73] hover:text-[#167c73] whitespace-nowrap"
+          >
+            <Globe className="h-3 w-3 shrink-0" aria-hidden="true" />
+            Public Site
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setLoginModalOpen(true);
+              setMobileMenuOpen(false);
+            }}
+            className="inline-flex items-center justify-center gap-1 rounded-md border border-[#b7dcd8] bg-[#edf7f6] px-2 py-1.5 text-[11px] font-medium text-[#0d4f49] hover:bg-[#dcefeb] whitespace-nowrap"
+          >
+            <KeyRound className="h-3 w-3 shrink-0" aria-hidden="true" />
+            Demo Logins
+          </button>
+        </div>
       </div>
 
-      {/* Primary Module Navigation — Grouped 1-Word Tabs */}
+      {/* Primary Module Navigation — Strictly Scoped to Active Role */}
       <nav aria-label="Primary ERP Modules" className="flex-1 overflow-y-auto px-3 py-2.5 space-y-2.5">
-        {NAV_GROUPS.map((group, gIdx) => (
+        {visibleNavGroups.map((group, gIdx) => (
           <div key={group.groupLabel ?? `top-${gIdx}`} className="space-y-0.5">
             {group.groupLabel && (
               <p className="px-2.5 pt-0.5 pb-0.5 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
@@ -388,38 +499,27 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
               const Icon = item.icon;
               const isActive = isNavItemActive(item, activeNav, activeSubTab);
               const subLocked = item.wingCode ? !isWingEnabled(item.wingCode) : false;
-              const roleLocked = item.wingCode
-                ? !rolePermissions.allowedWings.includes(item.wingCode)
-                : false;
-              const locked = subLocked || roleLocked;
+              const displayLabel = getItemLabel(item);
               return (
                 <button
                   key={item.key}
                   type="button"
                   onClick={() => handleSelectItem(item)}
-                  title={
-                    roleLocked
-                      ? `Restricted for ${state.activeRole}`
-                      : subLocked
-                        ? 'Module inactive'
-                        : undefined
-                  }
+                  title={subLocked ? 'Module inactive' : undefined}
                   className={`flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs font-medium whitespace-nowrap ${
                     isActive
                       ? 'bg-[#167c73] text-white shadow-xs'
-                      : roleLocked
-                        ? 'text-slate-400 hover:bg-slate-100 hover:text-slate-600'
-                        : 'text-slate-700 hover:bg-[#edf7f6] hover:text-[#167c73]'
+                      : 'text-slate-700 hover:bg-[#edf7f6] hover:text-[#167c73]'
                   }`}
                 >
                   <span className="flex items-center gap-2.5 truncate">
                     <Icon className="h-3.5 w-3.5 shrink-0 opacity-90" />
-                    <span className="truncate">{item.label}</span>
+                    <span className="truncate">{displayLabel}</span>
                   </span>
-                  {locked && (
+                  {subLocked && (
                     <Lock
                       className={`h-3 w-3 shrink-0 ${isActive ? 'text-white/80' : 'text-slate-400'}`}
-                      aria-label={roleLocked ? 'Restricted for active role' : 'Module inactive'}
+                      aria-label="Module inactive"
                     />
                   )}
                 </button>
@@ -517,7 +617,9 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
                 {activeTenant.shortCode}
               </span>
               <span aria-hidden="true">/</span>
-              <span className="truncate font-medium text-[#1c1e21]">{activeNavMeta.label}</span>
+              <span className="truncate font-medium text-[#1c1e21]">
+                {getItemLabel(activeNavMeta)}
+              </span>
               <span aria-hidden="true" className="hidden sm:inline">
                 ·
               </span>
@@ -539,27 +641,157 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
                 <span>Undo</span>
               </button>
             )}
-            {rolePermissions.allowedWings.includes('WING_4') ? (
-              <button
-                type="button"
-                onClick={() => setActiveNav(activeNav === 'WING_4' ? 'WING_3' : 'WING_4')}
-                className="rounded-lg bg-[#167c73] px-3.5 py-1.5 text-xs font-medium text-white hover:bg-[#11635b] whitespace-nowrap"
-              >
-                {activeNav === 'WING_4'
-                  ? 'Check Hall Tickets'
-                  : state.activeRole === 'Student / Parent'
-                    ? 'My Fees'
-                    : 'Fee Counter'}
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={() => setActiveNav(activeNav === 'WING_3' ? 'DASHBOARD' : 'WING_3')}
-                className="rounded-lg bg-[#167c73] px-3.5 py-1.5 text-xs font-medium text-white hover:bg-[#11635b] whitespace-nowrap"
-              >
-                {activeNav === 'WING_3' ? 'Overview' : 'Hall Tickets'}
-              </button>
-            )}
+            {(() => {
+              if (state.activeRole === 'Student' || state.activeRole === 'Parent') {
+                return (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      navigateTo(
+                        activeNav === 'WING_4' ? 'WING_3' : 'WING_4',
+                        activeNav === 'WING_4' ? 'HALL_TICKETS' : 'DUES'
+                      )
+                    }
+                    className="rounded-lg bg-[#167c73] px-3.5 py-1.5 text-xs font-medium text-white hover:bg-[#11635b] whitespace-nowrap"
+                  >
+                    {activeNav === 'WING_4' ? 'My Hall Ticket' : 'My Fees'}
+                  </button>
+                );
+              }
+              if (rolePermissions.canManageFinance) {
+                const nextWhenOnFees: ActiveNavSection = rolePermissions.allowedWings.includes('WING_3')
+                  ? 'WING_3'
+                  : 'WING_6';
+                return (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      navigateTo(
+                        activeNav === 'WING_4' ? nextWhenOnFees : 'WING_4',
+                        activeNav === 'WING_4'
+                          ? nextWhenOnFees === 'WING_6'
+                            ? 'PURCHASE'
+                            : 'HALL_TICKETS'
+                          : 'DUES'
+                      )
+                    }
+                    className="rounded-lg bg-[#167c73] px-3.5 py-1.5 text-xs font-medium text-white hover:bg-[#11635b] whitespace-nowrap"
+                  >
+                    {activeNav === 'WING_4'
+                      ? nextWhenOnFees === 'WING_6'
+                        ? 'Purchase Orders'
+                        : 'Check Hall Tickets'
+                      : 'Fee Counter'}
+                  </button>
+                );
+              }
+              if (state.activeRole === 'Exam Cell') {
+                return (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      navigateTo(
+                        activeNav === 'WING_3' ? 'DASHBOARD' : 'WING_3',
+                        activeNav === 'WING_3' ? null : 'SEATING'
+                      )
+                    }
+                    className="rounded-lg bg-[#167c73] px-3.5 py-1.5 text-xs font-medium text-white hover:bg-[#11635b] whitespace-nowrap"
+                  >
+                    {activeNav === 'WING_3' ? 'Overview' : 'Exam Seating'}
+                  </button>
+                );
+              }
+              if (state.activeRole === 'Admissions') {
+                return (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      navigateTo(
+                        activeNav === 'WING_1' ? 'DASHBOARD' : 'WING_1',
+                        activeNav === 'WING_1' ? null : 'ENQUIRIES'
+                      )
+                    }
+                    className="rounded-lg bg-[#167c73] px-3.5 py-1.5 text-xs font-medium text-white hover:bg-[#11635b] whitespace-nowrap"
+                  >
+                    {activeNav === 'WING_1' ? 'Overview' : 'New Enquiry'}
+                  </button>
+                );
+              }
+              if (state.activeRole === 'HR') {
+                return (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      navigateTo(
+                        activeNav === 'WING_5' ? 'DASHBOARD' : 'WING_5',
+                        activeNav === 'WING_5' ? null : 'LEAVES'
+                      )
+                    }
+                    className="rounded-lg bg-[#167c73] px-3.5 py-1.5 text-xs font-medium text-white hover:bg-[#11635b] whitespace-nowrap"
+                  >
+                    {activeNav === 'WING_5' ? 'Overview' : 'Leave Approvals'}
+                  </button>
+                );
+              }
+              if (state.activeRole === 'Placement') {
+                return (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      navigateTo(
+                        activeNav === 'WING_7' ? 'DASHBOARD' : 'WING_7',
+                        activeNav === 'WING_7' ? null : 'PLACEMENT'
+                      )
+                    }
+                    className="rounded-lg bg-[#167c73] px-3.5 py-1.5 text-xs font-medium text-white hover:bg-[#11635b] whitespace-nowrap"
+                  >
+                    {activeNav === 'WING_7' ? 'Overview' : 'Placement Drives'}
+                  </button>
+                );
+              }
+              if (state.activeRole === 'Faculty' || state.activeRole === 'HOD') {
+                return (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      navigateTo(
+                        activeNav === 'WING_2' ? 'WING_3' : 'WING_2',
+                        activeNav === 'WING_2' ? 'GRADEBOOK' : 'ATTENDANCE'
+                      )
+                    }
+                    className="rounded-lg bg-[#167c73] px-3.5 py-1.5 text-xs font-medium text-white hover:bg-[#11635b] whitespace-nowrap"
+                  >
+                    {activeNav === 'WING_2' ? 'Enter Marks' : 'Mark Attendance'}
+                  </button>
+                );
+              }
+              if (rolePermissions.defaultCampusTab) {
+                const label = rolePermissions.serviceNavLabel ?? state.activeRole;
+                return (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      navigateTo(
+                        activeNav === 'WING_6' ? 'DASHBOARD' : 'WING_6',
+                        activeNav === 'WING_6' ? null : rolePermissions.defaultCampusTab ?? null
+                      )
+                    }
+                    className="rounded-lg bg-[#167c73] px-3.5 py-1.5 text-xs font-medium text-white hover:bg-[#11635b] whitespace-nowrap"
+                  >
+                    {activeNav === 'WING_6' ? 'Overview' : `Open ${label}`}
+                  </button>
+                );
+              }
+              return (
+                <button
+                  type="button"
+                  onClick={() => navigateTo(activeNav === 'DASHBOARD' ? 'WING_7' : 'DASHBOARD', null)}
+                  className="rounded-lg bg-[#167c73] px-3.5 py-1.5 text-xs font-medium text-white hover:bg-[#11635b] whitespace-nowrap"
+                >
+                  {activeNav === 'DASHBOARD' ? 'Notices' : 'Overview'}
+                </button>
+              );
+            })()}
           </div>
         </header>
 

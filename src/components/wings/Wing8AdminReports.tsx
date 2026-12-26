@@ -27,12 +27,13 @@ import {
 import { triggerFileDownload } from '../../utils/downloads';
 import { PaginationBar } from '../PaginationBar';
 import { Wing8MasterSetup } from './Wing8MasterSetup';
-import { Wing8ErpBenchmarksDrive } from './Wing8ErpBenchmarksDrive';
 import { Wing8DataSafetyVault } from './Wing8DataSafetyVault';
+import { Wing8WebsiteCmsPanel } from './Wing8WebsiteCmsPanel';
 
 type Wing8Tab =
   | 'SETUP_MASTERS'
-  | 'ERP_RESEARCH'
+  | 'WEBSITE'
+  | 'HOLIDAYS'
   | 'REGION'
   | 'SUBSCRIPTIONS'
   | 'CAMPUSES'
@@ -92,6 +93,7 @@ export const Wing8AdminReports: React.FC = () => {
     state,
     activeTenant,
     regionProfile,
+    rolePermissions,
     formatMoney,
     activeSubscriptions,
     authUser,
@@ -104,13 +106,16 @@ export const Wing8AdminReports: React.FC = () => {
     toggleWingSubscription,
     updateTenantRegion,
     addTenant,
+    addHoliday,
+    deleteHoliday,
     activeSubTab,
     setActiveSubTab,
   } = useErp();
 
-  const validTabs: Wing8Tab[] = [
+  const allTabs: Wing8Tab[] = [
     'SETUP_MASTERS',
-    'ERP_RESEARCH',
+    'WEBSITE',
+    'HOLIDAYS',
     'REGION',
     'SUBSCRIPTIONS',
     'CAMPUSES',
@@ -121,24 +126,39 @@ export const Wing8AdminReports: React.FC = () => {
     'ROLLOVER',
   ];
 
+  const allowedTabs = useMemo<Wing8Tab[]>(() => {
+    const allowed = rolePermissions.allowedSubTabs.WING_8;
+    if (!allowed || allowed.length === 0) return allTabs;
+    const filtered = allTabs.filter((t) => allowed.includes(t));
+    return filtered.length > 0 ? filtered : allTabs;
+  }, [rolePermissions]);
+
   const [tab, setTabState] = useState<Wing8Tab>(() =>
-    activeSubTab && validTabs.includes(activeSubTab as Wing8Tab)
+    activeSubTab && allowedTabs.includes(activeSubTab as Wing8Tab)
       ? (activeSubTab as Wing8Tab)
-      : 'SETUP_MASTERS'
+      : allowedTabs[0]
   );
 
   useEffect(() => {
-    if (activeSubTab && validTabs.includes(activeSubTab as Wing8Tab) && activeSubTab !== tab) {
-      setTabState(activeSubTab as Wing8Tab);
+    if (activeSubTab && allowedTabs.includes(activeSubTab as Wing8Tab)) {
+      if (activeSubTab !== tab) setTabState(activeSubTab as Wing8Tab);
+    } else if (!allowedTabs.includes(tab)) {
+      setTabState(allowedTabs[0]);
     }
-  }, [activeSubTab]);
+  }, [activeSubTab, allowedTabs, tab]);
 
   const setTab = (next: Wing8Tab) => {
+    if (!allowedTabs.includes(next)) return;
     setTabState(next);
     setActiveSubTab(next);
   };
   const [maxSemester, setMaxSemester] = useState<number>(6);
   const [confirmRollover, setConfirmRollover] = useState(false);
+
+  // Holiday form state
+  const [holDate, setHolDate] = useState('2027-01-26');
+  const [holTitle, setHolTitle] = useState('');
+  const [holKind, setHolKind] = useState<'HOLIDAY' | 'EXAM' | 'EVENT'>('HOLIDAY');
 
   // New Tenant form
   const [tenantName, setTenantName] = useState('');
@@ -281,9 +301,11 @@ export const Wing8AdminReports: React.FC = () => {
                           ? 'Modules'
                           : tab === 'CAMPUSES'
                             ? 'Campuses'
-                            : tab === 'ERP_RESEARCH'
-                              ? 'Manuals'
-                              : 'Settings'}
+                            : tab === 'HOLIDAYS'
+                              ? 'Holidays'
+                              : tab === 'WEBSITE'
+                                ? 'Public Website'
+                                : 'Settings'}
           </h1>
         </div>
         <div
@@ -294,7 +316,8 @@ export const Wing8AdminReports: React.FC = () => {
           {(
             [
               ['SETUP_MASTERS', 'Setup'],
-              ['ERP_RESEARCH', 'Manuals'],
+              ['WEBSITE', 'Website'],
+              ['HOLIDAYS', `Holidays (${state.holidays.length})`],
               ['REGION', 'Region'],
               ['SUBSCRIPTIONS', 'Modules'],
               ['CAMPUSES', 'Campuses'],
@@ -304,30 +327,120 @@ export const Wing8AdminReports: React.FC = () => {
               ['RESTORE', 'Restore'],
               ['ROLLOVER', 'Rollover'],
             ] as const
-          ).map(([key, label]) => (
-            <button
-              key={key}
-              type="button"
-              role="tab"
-              aria-selected={tab === key}
-              onClick={() => setTab(key)}
-              className={`rounded-md px-3 py-1.5 text-xs font-medium whitespace-nowrap shrink-0 ${
-                tab === key
-                  ? 'bg-white text-[#167c73] shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              {label}
-            </button>
-          ))}
+          )
+            .filter(([key]) => allowedTabs.includes(key))
+            .map(([key, label]) => (
+              <button
+                key={key}
+                type="button"
+                role="tab"
+                aria-selected={tab === key}
+                onClick={() => setTab(key)}
+                className={`rounded-md px-3 py-1.5 text-xs font-medium whitespace-nowrap shrink-0 ${
+                  tab === key
+                    ? 'bg-white text-[#167c73] shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                {label}
+              </button>
+            ))}
         </div>
       </div>
 
       {/* TAB 0: UNIVERSAL INSTITUTE SETUP WIZARD & MASTER DATA CRUD */}
       {tab === 'SETUP_MASTERS' && <Wing8MasterSetup />}
 
-      {/* TAB 0B: FAMOUS ERP OBSERVATIONS, TUTORIALS & GOOGLE DRIVE EXPORT */}
-      {tab === 'ERP_RESEARCH' && <Wing8ErpBenchmarksDrive />}
+      {/* TAB 0B: CAMPUS CALENDAR & HOLIDAYS */}
+      {tab === 'HOLIDAYS' && (
+        <section className="rounded-xl border border-slate-200 bg-white overflow-hidden">
+          <div className="border-b border-slate-200 px-5 py-4">
+            <h2 className="text-base font-semibold text-slate-900">Campus Holidays Calendar</h2>
+            <p className="text-xs text-slate-500">
+              Add official holidays, exam dates, and campus events shown across Noticeboard and Overview.
+            </p>
+          </div>
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (!holTitle.trim() || !holDate) return;
+              addHoliday({
+                date: holDate,
+                title: holTitle.trim(),
+                kind: holKind,
+              });
+              setHolTitle('');
+            }}
+            className="flex flex-wrap items-center gap-2 border-b border-slate-200 bg-slate-50/70 px-5 py-3"
+          >
+            <input
+              type="date"
+              aria-label="Holiday date"
+              value={holDate}
+              onChange={(e) => setHolDate(e.target.value)}
+              className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-mono"
+            />
+            <input
+              type="text"
+              aria-label="Holiday or event name"
+              value={holTitle}
+              onChange={(e) => setHolTitle(e.target.value)}
+              placeholder="Holiday or Event name (e.g., Republic Day, Annual Sports Day) *"
+              className="flex-1 min-w-[200px] rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs"
+            />
+            <select
+              aria-label="Calendar date type"
+              value={holKind}
+              onChange={(e) => setHolKind(e.target.value as 'HOLIDAY' | 'EXAM' | 'EVENT')}
+              className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+            >
+              <option value="HOLIDAY">Holiday</option>
+              <option value="EXAM">Exam Date</option>
+              <option value="EVENT">Campus Event</option>
+            </select>
+            <button
+              type="submit"
+              className="rounded-lg bg-[#167c73] px-3.5 py-1.5 text-xs font-medium text-white hover:bg-[#11635b] whitespace-nowrap"
+            >
+              Add Date
+            </button>
+          </form>
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-sm">
+              <thead className="border-b border-slate-200 bg-slate-50 text-xs font-medium text-slate-600">
+                <tr>
+                  <th className="px-4 py-3">Date</th>
+                  <th className="px-4 py-3">Title</th>
+                  <th className="px-4 py-3">Type</th>
+                  <th className="px-4 py-3 text-right">Action</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-200">
+                {state.holidays.map((h) => (
+                  <tr key={h.id}>
+                    <td className="px-4 py-3 font-mono text-xs font-semibold text-slate-900 tabular-nums">
+                      {h.date}
+                    </td>
+                    <td className="px-4 py-3 font-medium text-slate-900">{h.title}</td>
+                    <td className="px-4 py-3 text-xs font-semibold text-[#167c73]">
+                      {h.kind === 'HOLIDAY' ? 'Holiday' : h.kind === 'EXAM' ? 'Exam' : 'Event'}
+                    </td>
+                    <td className="px-4 py-3 text-right">
+                      <button
+                        type="button"
+                        onClick={() => deleteHoliday(h.id)}
+                        className="rounded-md border border-red-200 bg-white px-2.5 py-1 text-xs font-medium text-red-700 hover:bg-red-50"
+                      >
+                        Remove
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
 
       {/* TAB 1A: GLOBAL REGION, CURRENCY, GRADING, ACCREDITATION */}
       {tab === 'REGION' && (
@@ -983,6 +1096,8 @@ export const Wing8AdminReports: React.FC = () => {
           </div>
         </section>
       )}
+
+      {tab === 'WEBSITE' && <Wing8WebsiteCmsPanel />}
     </div>
   );
 };

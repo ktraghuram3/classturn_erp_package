@@ -16,37 +16,67 @@ import {
 import {
   ActiveNavSection,
   AdmissionApplication,
+  AlertDispatchLog,
+  AmcSchedule,
   ArchivedTermRecord,
   AttendanceStatus,
   AuditLog,
+  BacklogRegistration,
   BankConfig,
+  BusLog,
+  CampusAsset,
+  CampusEvent,
+  CampusHoliday,
   CertificateType,
+  DemoUserAccount,
   Department,
   Employee,
   Enquiry,
   EnquiryStage,
   ErpState,
   Exam,
+  ExamBoardHeaderConfig,
+  ExamRecheckRequest,
   ExamRoomConfig,
   ExamSchedule,
+  FacilityBooking,
   FeeRefund,
   FeeStructure,
+  GateMaterialLog,
   GateVisitor,
+  GovernanceCommittee,
   Grievance,
+  HostelGatePass,
+  HostelRollCall,
   HostelRoom,
+  IndentStatus,
   InstituteType,
   LeaveStatus,
   LeaveType,
   LedgerExpense,
+  LessonPlan,
   LibraryBook,
+  MaterialIndent,
+  NoDuesClearance,
   NoticeCircular,
+  OfficeMailRecord,
   PaymentMode,
   PlacementDrive,
   PrintableDocumentPayload,
+  PurchaseOrder,
   RegionCode,
+  RepairTicket,
+  RepairTicketStatus,
   SavedSeatingSession,
+  ScholarshipGrant,
+  SeatingPattern,
+  StaffAttendanceStatus,
+  StaffShift,
   StoreInventoryItem,
   Student,
+  StudentInternship,
+  StudentLeave,
+  StudentProject,
   Subject,
   SubscriptionStatus,
   Tenant,
@@ -55,9 +85,12 @@ import {
   TransportRoute,
   UpiConfig,
   UserRoleName,
+  VendorRecord,
+  WebsiteConfig,
   WingCode,
   WingSubscription,
 } from '../types/erp';
+import { DEFAULT_EXAM_BOARD_HEADER } from '../utils/examCellSolver';
 import { createInitialSeedState, DEFAULT_WING_SUBSCRIPTIONS } from '../data/seedData';
 import {
   buildAttendanceSummaryMap,
@@ -68,6 +101,11 @@ import {
   promoteAcademicCohort,
 } from '../utils/erpEngine';
 import { parsePortableRecoveryJson } from '../utils/dataContinuity';
+import {
+  loadLatestFromVault,
+  saveCheckpointToVault,
+  saveLatestToVault,
+} from '../utils/localVault';
 import {
   calculateGlobalGrade,
   CURRENCY_META,
@@ -82,6 +120,7 @@ import {
   getInstituteTerminology,
   getRolePermissions,
   InstituteTerminology,
+  normalizeUserRole,
   RolePermissionSet,
 } from '../utils/instituteTerminology';
 import {
@@ -130,9 +169,20 @@ interface ErpContextValue {
   signOutGoogle: () => Promise<void>;
   syncNowToCloud: () => Promise<void>;
 
+  // Public Website & Demo Login Directory
+  publicSiteMode: boolean;
+  setPublicSiteMode: (open: boolean) => void;
+  loginModalOpen: boolean;
+  setLoginModalOpen: (open: boolean) => void;
+  activeDemoUser: DemoUserAccount | null;
+  signInDemoAccount: (account: DemoUserAccount) => void;
+  signOutDemoAccount: () => void;
+
   // Core Tenant, Payment Rails, Blank Campus & Master Data controls
   activeStudentId: string | null;
   setActiveStudentId: (studentId: string | null) => void;
+  activeEmployeeId: string | null;
+  setActiveEmployeeId: (employeeId: string | null) => void;
   setActiveTenantId: (tenantId: string) => void;
   setActiveRole: (role: UserRoleName) => void;
   updateUpiConfig: (config: UpiConfig) => void;
@@ -245,6 +295,20 @@ interface ErpContextValue {
   updateExamRoom: (roomId: string, patch: Partial<ExamRoomConfig>) => void;
   addExamRoom: (room: Omit<ExamRoomConfig, 'id'>) => void;
   removeExamRoom: (roomId: string) => void;
+  reorderExamRoom: (roomId: string, direction: 'UP' | 'DOWN') => void;
+  setAllRoomsSeatingPattern: (pattern: SeatingPattern) => void;
+  updateExamBoardHeader: (patch: Partial<ExamBoardHeaderConfig>) => void;
+  bulkImportExamSchedules: (
+    examId: string,
+    rows: Array<{
+      examDate: string;
+      session: 'FN' | 'AN';
+      subjectId: string;
+      roomNo: string;
+      maxMarks: number;
+      passMarks: number;
+    }>
+  ) => number;
   updateInvigilationSettings: (ratio: number, buffer: number) => void;
   toggleInvigilationDuty: (employeeId: string, sessionKey: string, nextAssigned: boolean) => void;
   clearInvigilationOverrides: () => void;
@@ -286,18 +350,107 @@ interface ErpContextValue {
 
   // Wing 6: Campus Operations
   addLibraryBook: (input: Omit<LibraryBook, 'id' | 'status'>) => void;
-  toggleLibraryBookIssue: (bookId: string, studentId?: string) => void;
+  toggleLibraryBookIssue: (
+    bookId: string,
+    studentId?: string,
+    employeeId?: string
+  ) => void;
   addHostelRoom: (input: Omit<HostelRoom, 'id' | 'occupiedCount'>) => void;
   updateHostelOccupancy: (roomId: string, delta: 1 | -1) => void;
+  assignStudentToHostelRoom: (roomId: string, studentId: string) => void;
+  removeStudentFromHostelRoom: (roomId: string, studentId: string) => void;
+  markHostelRollCall: (
+    date: string,
+    roomId: string,
+    studentId: string,
+    status: HostelRollCall['status']
+  ) => void;
+  requestHostelGatePass: (
+    input: Omit<HostelGatePass, 'id' | 'passNo' | 'status'>
+  ) => void;
+  updateHostelGatePassStatus: (
+    passId: string,
+    status: HostelGatePass['status']
+  ) => void;
   addTransportRoute: (input: Omit<TransportRoute, 'id' | 'assignedSeats'>) => void;
+  assignStudentToBusRoute: (routeId: string, studentId: string, stopName: string) => void;
+  removeStudentFromBusRoute: (routeId: string, studentId: string) => void;
+  addBusLog: (input: Omit<BusLog, 'id'>) => void;
+  addVendor: (input: Omit<VendorRecord, 'id'>) => void;
   addStoreItem: (input: Omit<StoreInventoryItem, 'id' | 'status'>) => void;
   adjustStoreStock: (itemId: string, delta: number) => void;
   markStoreItemStatus: (
     itemId: string,
     status: 'ACTIVE' | 'CONDEMNED' | 'EWASTE_DISPOSED'
   ) => void;
+  addMaterialIndent: (
+    input: Omit<MaterialIndent, 'id' | 'indentNo' | 'status' | 'createdAt'>
+  ) => void;
+  updateIndentStatus: (
+    indentId: string,
+    status: Extract<IndentStatus, 'HOD_APPROVED' | 'APPROVED' | 'REJECTED'>
+  ) => void;
+  issueIndentFromStock: (indentId: string) => void;
+  createPurchaseOrder: (
+    input: Omit<PurchaseOrder, 'id' | 'poNo' | 'totalAmount' | 'status' | 'createdAt'>
+  ) => void;
+  approvePurchaseOrder: (poId: string) => void;
+  receivePurchaseOrderGrn: (poId: string, invoiceNo: string, inspectedBy?: string) => void;
+  payPurchaseOrder: (poId: string) => void;
+  addCampusAsset: (input: Omit<CampusAsset, 'id' | 'assetTag'> & { assetTag?: string }) => void;
+  updateCampusAssetStatus: (assetId: string, status: CampusAsset['status']) => void;
+  addRepairTicket: (
+    input: Omit<RepairTicket, 'id' | 'ticketNo' | 'status' | 'createdAt'>
+  ) => void;
+  assignRepairTicket: (
+    ticketId: string,
+    assignedToName: string,
+    assignedType: 'INTERNAL' | 'VENDOR'
+  ) => void;
+  updateRepairTicketStatus: (
+    ticketId: string,
+    status: RepairTicketStatus,
+    repairNotes?: string,
+    repairCost?: number
+  ) => void;
+  completeAmcService: (amcId: string) => void;
   checkInVisitor: (input: Omit<GateVisitor, 'id' | 'checkInAt'>) => void;
   checkOutVisitor: (visitorId: string) => void;
+  addGateMaterialLog: (input: Omit<GateMaterialLog, 'id' | 'loggedAt'>) => void;
+
+  // Lessons, Submissions, Student Leaves, Staff Attendance/Shifts, Backlogs, Rechecks, No Dues, Holidays
+  addLessonPlan: (input: Omit<LessonPlan, 'id' | 'status'>) => void;
+  toggleLessonPlanDone: (lessonId: string) => void;
+  submitAssignmentWork: (input: {
+    assignmentId: string;
+    studentId: string;
+    answerText: string;
+    linkUrl?: string;
+  }) => void;
+  gradeAssignmentSubmission: (submissionId: string, marks: number, remarks: string) => void;
+  addStudentLeave: (input: Omit<StudentLeave, 'id' | 'status' | 'createdAt'>) => void;
+  updateStudentLeaveStatus: (leaveId: string, status: 'APPROVED' | 'REJECTED') => void;
+  markStaffDailyAttendance: (
+    date: string,
+    entries: Array<{ employeeId: string; status: StaffAttendanceStatus }>
+  ) => void;
+  assignStaffShift: (input: Omit<StaffShift, 'id'>) => void;
+  addBacklogRegistration: (
+    input: Omit<BacklogRegistration, 'id' | 'status' | 'createdAt'>
+  ) => void;
+  updateBacklogStatus: (
+    regId: string,
+    status: BacklogRegistration['status'],
+    feePaid?: boolean
+  ) => void;
+  addExamRecheck: (input: Omit<ExamRecheckRequest, 'id' | 'status' | 'createdAt'>) => void;
+  resolveExamRecheck: (recheckId: string, newMarks?: number, notes?: string) => void;
+  updateNoDuesClearance: (
+    studentId: string,
+    patch: Partial<Omit<NoDuesClearance, 'studentId' | 'updatedAt'>>
+  ) => void;
+  addHoliday: (input: Omit<CampusHoliday, 'id'>) => void;
+  deleteHoliday: (holidayId: string) => void;
 
   // Wing 7: Comms, Placement & Governance
   publishNotice: (input: Omit<NoticeCircular, 'id' | 'publishedAt'>) => void;
@@ -313,6 +466,39 @@ interface ErpContextValue {
     status: Grievance['status'],
     actionTaken: string
   ) => void;
+
+  // Global Website, Scholarships, Mail, Internships, Projects, Committees, Events, Bookings, Alerts & Biometric Import
+  updateWebsiteConfig: (patch: Partial<WebsiteConfig>) => void;
+  toggleNoticeWebsite: (noticeId: string) => void;
+  addScholarship: (input: Omit<ScholarshipGrant, 'id' | 'updatedAt'>) => void;
+  updateScholarshipStatus: (grantId: string, status: ScholarshipGrant['status']) => void;
+  addOfficeMail: (input: Omit<OfficeMailRecord, 'id' | 'refNo' | 'status'>) => void;
+  updateOfficeMailStatus: (
+    mailId: string,
+    status: OfficeMailRecord['status'],
+    notes?: string
+  ) => void;
+  addInternship: (input: Omit<StudentInternship, 'id' | 'status'>) => void;
+  updateInternship: (internshipId: string, patch: Partial<StudentInternship>) => void;
+  addStudentProject: (input: Omit<StudentProject, 'id'>) => void;
+  updateStudentProject: (projectId: string, patch: Partial<StudentProject>) => void;
+  addCommittee: (input: Omit<GovernanceCommittee, 'id' | 'meetings'>) => void;
+  toggleCommitteeWebsite: (committeeId: string) => void;
+  addCommitteeMeeting: (
+    committeeId: string,
+    meeting: { date: string; summary: string; actionTaken: string }
+  ) => void;
+  addCampusEvent: (input: Omit<CampusEvent, 'id'>) => void;
+  toggleCampusEventWebsite: (eventId: string) => void;
+  bookFacility: (
+    input: Omit<FacilityBooking, 'id' | 'status'>
+  ) => { ok: boolean; error?: string };
+  updateFacilityBookingStatus: (bookingId: string, status: FacilityBooking['status']) => void;
+  sendSimulatedAlert: (input: Omit<AlertDispatchLog, 'id' | 'sentAt'>) => void;
+  importBiometricAttendance: (
+    kind: 'STUDENT' | 'STAFF',
+    rows: Array<{ codeOrRoll: string; date: string; status: 'PRESENT' | 'LATE' | 'ABSENT' }>
+  ) => { matched: number; skipped: number };
 }
 
 const ErpContext = createContext<ErpContextValue | null>(null);
@@ -329,6 +515,7 @@ function loadPersistedState(): ErpState {
     return {
       ...seed,
       ...parsed,
+      activeRole: normalizeUserRole(parsed.activeRole),
       upiConfig: parsed.upiConfig ?? seed.upiConfig,
       bankConfig: parsed.bankConfig ?? seed.bankConfig,
       timetableConfig: parsed.timetableConfig ?? seed.timetableConfig,
@@ -341,6 +528,7 @@ function loadPersistedState(): ErpState {
         Array.isArray(parsed.examRooms) && parsed.examRooms.length > 0
           ? parsed.examRooms
           : seed.examRooms,
+      examBoardHeader: parsed.examBoardHeader ?? DEFAULT_EXAM_BOARD_HEADER,
       invigilationRatio:
         typeof parsed.invigilationRatio === 'number'
           ? parsed.invigilationRatio
@@ -351,6 +539,64 @@ function loadPersistedState(): ErpState {
           : seed.invigilationBuffer,
       invigilationOverrides: parsed.invigilationOverrides ?? seed.invigilationOverrides,
       savedSeatingSessions: parsed.savedSeatingSessions ?? seed.savedSeatingSessions,
+      materialIndents: Array.isArray(parsed.materialIndents)
+        ? parsed.materialIndents
+        : seed.materialIndents,
+      purchaseOrders: Array.isArray(parsed.purchaseOrders)
+        ? parsed.purchaseOrders
+        : seed.purchaseOrders,
+      campusAssets: Array.isArray(parsed.campusAssets)
+        ? parsed.campusAssets
+        : seed.campusAssets,
+      repairTickets: Array.isArray(parsed.repairTickets)
+        ? parsed.repairTickets
+        : seed.repairTickets,
+      amcSchedules: Array.isArray(parsed.amcSchedules)
+        ? parsed.amcSchedules
+        : seed.amcSchedules,
+      lessonPlans: Array.isArray(parsed.lessonPlans) ? parsed.lessonPlans : seed.lessonPlans,
+      assignmentSubmissions: Array.isArray(parsed.assignmentSubmissions)
+        ? parsed.assignmentSubmissions
+        : seed.assignmentSubmissions,
+      studentLeaves: Array.isArray(parsed.studentLeaves)
+        ? parsed.studentLeaves
+        : seed.studentLeaves,
+      backlogRegistrations: Array.isArray(parsed.backlogRegistrations)
+        ? parsed.backlogRegistrations
+        : seed.backlogRegistrations,
+      examRechecks: Array.isArray(parsed.examRechecks) ? parsed.examRechecks : seed.examRechecks,
+      staffAttendance: Array.isArray(parsed.staffAttendance)
+        ? parsed.staffAttendance
+        : seed.staffAttendance,
+      staffShifts: Array.isArray(parsed.staffShifts) ? parsed.staffShifts : seed.staffShifts,
+      hostelRollCalls: Array.isArray(parsed.hostelRollCalls)
+        ? parsed.hostelRollCalls
+        : seed.hostelRollCalls,
+      hostelGatePasses: Array.isArray(parsed.hostelGatePasses)
+        ? parsed.hostelGatePasses
+        : seed.hostelGatePasses,
+      busLogs: Array.isArray(parsed.busLogs) ? parsed.busLogs : seed.busLogs,
+      vendors: Array.isArray(parsed.vendors) ? parsed.vendors : seed.vendors,
+      gateMaterials: Array.isArray(parsed.gateMaterials)
+        ? parsed.gateMaterials
+        : seed.gateMaterials,
+      noDuesRecords: Array.isArray(parsed.noDuesRecords)
+        ? parsed.noDuesRecords
+        : seed.noDuesRecords,
+      holidays: Array.isArray(parsed.holidays) ? parsed.holidays : seed.holidays,
+      scholarships: Array.isArray(parsed.scholarships) ? parsed.scholarships : seed.scholarships,
+      facilityBookings: Array.isArray(parsed.facilityBookings)
+        ? parsed.facilityBookings
+        : seed.facilityBookings,
+      websiteConfig: parsed.websiteConfig ?? seed.websiteConfig,
+      officeMail: Array.isArray(parsed.officeMail) ? parsed.officeMail : seed.officeMail,
+      internships: Array.isArray(parsed.internships) ? parsed.internships : seed.internships,
+      studentProjects: Array.isArray(parsed.studentProjects)
+        ? parsed.studentProjects
+        : seed.studentProjects,
+      committees: Array.isArray(parsed.committees) ? parsed.committees : seed.committees,
+      campusEvents: Array.isArray(parsed.campusEvents) ? parsed.campusEvents : seed.campusEvents,
+      alertLogs: Array.isArray(parsed.alertLogs) ? parsed.alertLogs : seed.alertLogs,
     };
   } catch {
     return seed;
@@ -376,6 +622,10 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setActiveSubTab(subTab);
   };
   const [activeStudentIdState, setActiveStudentIdState] = useState<string | null>(null);
+  const [activeEmployeeIdState, setActiveEmployeeIdState] = useState<string | null>(null);
+  const [publicSiteMode, setPublicSiteMode] = useState<boolean>(false);
+  const [loginModalOpen, setLoginModalOpen] = useState<boolean>(false);
+  const [activeDemoUser, setActiveDemoUser] = useState<DemoUserAccount | null>(null);
   const [printableDoc, setPrintableDoc] = useState<PrintableDocumentPayload | null>(null);
   const [bannerNotice, setBannerNotice] = useState<string | null>(null);
   const [undoStack, setUndoStack] = useState<Array<{ label: string; snapshot: ErpState }>>([]);
@@ -397,12 +647,47 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const latestStateRef = useRef(state);
   latestStateRef.current = state;
 
+  const lastCheckpointAtRef = useRef<number>(0);
+
+  // Self-healing boot: if localStorage was empty/cleared, recover from IndexedDB vault
+  useEffect(() => {
+    let cancelled = false;
+    try {
+      const hasLocal = Boolean(window.localStorage.getItem(STORAGE_KEY));
+      if (!hasLocal) {
+        void loadLatestFromVault().then((vaultState) => {
+          if (!cancelled && vaultState) {
+            setState({
+              ...vaultState,
+              activeRole: normalizeUserRole(vaultState.activeRole),
+            });
+          }
+        });
+      }
+    } catch {
+      // Ignore restricted storage sandbox
+    }
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // Multi-layer local persistence: instant localStorage + unlimited IndexedDB mirror + rolling auto-checkpoints
   useEffect(() => {
     try {
       window.localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
     } catch {
-      // Ignore storage quota errors in restricted sandboxes
+      // Even if localStorage hits 5 MB cap, IndexedDB vault below still preserves full state
     }
+    const timer = window.setTimeout(() => {
+      void saveLatestToVault(latestStateRef.current);
+      const now = Date.now();
+      if (now - lastCheckpointAtRef.current >= 120_000) {
+        lastCheckpointAtRef.current = now;
+        void saveCheckpointToVault(latestStateRef.current, 'Auto Checkpoint');
+      }
+    }, 600);
+    return () => window.clearTimeout(timer);
   }, [state]);
 
   // Listen to Firebase Auth state and hydrate from Cloud Firestore once authenticated
@@ -433,7 +718,10 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           existingModulesRef.current = loaded.existingModules;
           syncedAuditIdsRef.current = loaded.syncedAuditIds;
           skipNextCloudWriteRef.current = true;
-          setState(loaded.state);
+          setState({
+            ...loaded.state,
+            activeRole: normalizeUserRole(loaded.state.activeRole),
+          });
           setCloudSyncStatus('synced');
           setLastCloudSyncAt(new Date().toISOString());
         } else {
@@ -567,10 +855,16 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     [activeTenant]
   );
 
-  const activeSubscriptions = useMemo(
-    () => state.subscriptions[activeTenant.id] ?? DEFAULT_WING_SUBSCRIPTIONS,
-    [state.subscriptions, activeTenant.id]
-  );
+  const activeSubscriptions = useMemo(() => {
+    const raw = state.subscriptions[activeTenant.id] ?? DEFAULT_WING_SUBSCRIPTIONS;
+    const canonicalByCode = new Map(DEFAULT_WING_SUBSCRIPTIONS.map((w) => [w.wingCode, w]));
+    return raw.map((sub) => {
+      const canonical = canonicalByCode.get(sub.wingCode);
+      return canonical
+        ? { ...sub, title: canonical.title, shortTitle: canonical.shortTitle }
+        : sub;
+    });
+  }, [state.subscriptions, activeTenant.id]);
 
   const isWingEnabled = (wing: WingCode) => {
     const sub = activeSubscriptions.find((s) => s.wingCode === wing);
@@ -627,7 +921,26 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const setActiveRole = (role: UserRoleName) => {
-    setState((prev) => ({ ...prev, activeRole: role }));
+    const normalized = normalizeUserRole(role);
+    const nextPerm = getRolePermissions(normalized);
+    setState((prev) => ({ ...prev, activeRole: normalized }));
+    if (activeNav !== 'DASHBOARD' && !nextPerm.allowedWings.includes(activeNav as WingCode)) {
+      setActiveNavState('DASHBOARD');
+      setActiveSubTab(null);
+      return;
+    }
+    if (activeNav !== 'DASHBOARD') {
+      const wingTabs = nextPerm.allowedSubTabs[activeNav as WingCode];
+      if (wingTabs && wingTabs.length > 0) {
+        if (!activeSubTab || !wingTabs.includes(activeSubTab)) {
+          const fallbackTab =
+            activeNav === 'WING_6' && nextPerm.defaultCampusTab
+              ? nextPerm.defaultCampusTab
+              : wingTabs[0];
+          setActiveSubTab(fallbackTab);
+        }
+      }
+    }
   };
 
   const updateUpiConfig = (config: UpiConfig) => {
@@ -676,6 +989,20 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const setActiveStudentId = (studentId: string | null) => {
     setActiveStudentIdState(studentId);
+  };
+
+  const activeEmployeeId = useMemo(() => {
+    if (activeEmployeeIdState && state.employees.some((e) => e.id === activeEmployeeIdState)) {
+      return activeEmployeeIdState;
+    }
+    const campusSample = state.employees.find(
+      (e) => e.staffGroup && e.staffGroup !== 'Teaching'
+    );
+    return campusSample?.id ?? state.employees[0]?.id ?? null;
+  }, [activeEmployeeIdState, state.employees]);
+
+  const setActiveEmployeeId = (employeeId: string | null) => {
+    setActiveEmployeeIdState(employeeId);
   };
 
   const markPortableBackupCompleted = (channel: string) => {
@@ -1416,7 +1743,7 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           title: `Absence Alert: ${stu?.fullName ?? 'Student'} (${stu?.pinOrRollNo ?? ''})`,
           body: `Marked ABSENT in ${subject?.code ?? 'Class'} (${subject?.name ?? ''}) on ${attendanceDate} Period ${periodNo}. Cumulative attendance is now ${summary.percentage.toFixed(1)}%${summary.isShortage ? ' — BELOW 75% HALL TICKET THRESHOLD' : ''}. Sent to guardian ${stu?.guardianName ?? ''} (${stu?.guardianPhone ?? ''}).`,
           category: 'Attendance Alert',
-          targetRoles: ['Student / Parent', 'HOD'],
+          targetRoles: ['Student', 'Parent', 'HOD'],
           channel: 'WhatsApp + SMS',
           publishedAt: new Date().toISOString(),
         };
@@ -1821,6 +2148,7 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setState((prev) => ({
       ...prev,
       examRooms: prev.examRooms.map((r) => (r.id === roomId ? { ...r, ...patch } : r)),
+      savedSeatingSessions: {},
     }));
   };
 
@@ -1845,6 +2173,70 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       ...prev,
       examRooms: prev.examRooms.filter((r) => r.id !== roomId),
     }));
+  };
+
+  const reorderExamRoom = (roomId: string, direction: 'UP' | 'DOWN') => {
+    setState((prev) => {
+      const idx = prev.examRooms.findIndex((r) => r.id === roomId);
+      if (idx < 0) return prev;
+      const target = direction === 'UP' ? idx - 1 : idx + 1;
+      if (target < 0 || target >= prev.examRooms.length) return prev;
+      const nextRooms = [...prev.examRooms];
+      [nextRooms[idx], nextRooms[target]] = [nextRooms[target], nextRooms[idx]];
+      return {
+        ...prev,
+        examRooms: nextRooms,
+        savedSeatingSessions: {},
+      };
+    });
+  };
+
+  const setAllRoomsSeatingPattern = (pattern: SeatingPattern) => {
+    setState((prev) => ({
+      ...prev,
+      examRooms: prev.examRooms.map((r) => ({ ...r, seatingPattern: pattern })),
+      savedSeatingSessions: {},
+    }));
+    notify(`Applied ${pattern} seating style across all exam rooms.`);
+  };
+
+  const updateExamBoardHeader = (patch: Partial<ExamBoardHeaderConfig>) => {
+    setState((prev) => ({
+      ...prev,
+      examBoardHeader: {
+        ...(prev.examBoardHeader ?? DEFAULT_EXAM_BOARD_HEADER),
+        ...patch,
+      },
+    }));
+    notify('Saved official exam header and bundle slip settings.');
+  };
+
+  const bulkImportExamSchedules: ErpContextValue['bulkImportExamSchedules'] = (examId, rows) => {
+    if (rows.length === 0) return 0;
+    const newSchedules: ExamSchedule[] = rows.map((r) => ({
+      id: uid('esch'),
+      examId,
+      subjectId: r.subjectId,
+      examDate: r.examDate,
+      session: r.session,
+      roomNo: r.roomNo,
+      maxMarks: r.maxMarks,
+      passMarks: r.passMarks,
+    }));
+    setState((prev) => ({
+      ...prev,
+      examSchedules: [...newSchedules, ...prev.examSchedules],
+      savedSeatingSessions: {},
+      auditLogs: appendAudit(prev, {
+        moduleWing: 'WING_3',
+        action: 'EXAM_TIMETABLE_CSV_IMPORT',
+        entityTable: 'exam_schedules',
+        entityId: examId,
+        summary: `Imported ${newSchedules.length} exam schedule row(s) from CSV`,
+      }),
+    }));
+    notify(`Imported ${newSchedules.length} exam timetable row(s).`);
+    return newSchedules.length;
   };
 
   const updateInvigilationSettings = (ratio: number, buffer: number) => {
@@ -2216,19 +2608,30 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     notify(`Added "${input.title}" to Library catalog.`);
   };
 
-  const toggleLibraryBookIssue = (bookId: string, studentId?: string) => {
+  const toggleLibraryBookIssue: ErpContextValue['toggleLibraryBookIssue'] = (
+    bookId,
+    studentId,
+    employeeId
+  ) => {
     setState((prev) => ({
       ...prev,
       libraryBooks: prev.libraryBooks.map((b) => {
         if (b.id !== bookId) return b;
         if (b.status === 'ISSUED') {
-          return { ...b, status: 'AVAILABLE', issuedToStudentId: undefined, dueDate: undefined };
+          return {
+            ...b,
+            status: 'AVAILABLE',
+            issuedToStudentId: undefined,
+            issuedToEmployeeId: undefined,
+            dueDate: undefined,
+          };
         }
         const due = new Date(Date.now() + 14 * 86400000).toISOString().slice(0, 10);
         return {
           ...b,
           status: 'ISSUED',
-          issuedToStudentId: studentId ?? prev.students[0]?.id,
+          issuedToStudentId: employeeId ? undefined : studentId ?? prev.students[0]?.id,
+          issuedToEmployeeId: employeeId || undefined,
           dueDate: due,
         };
       }),
@@ -2239,9 +2642,12 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     pushUndoSnapshot(`Add Hostel Room ${input.roomNo}`);
     setState((prev) => ({
       ...prev,
-      hostelRooms: [{ id: uid('hr'), ...input, occupiedCount: 0 }, ...prev.hostelRooms],
+      hostelRooms: [
+        { id: uid('hr'), ...input, occupiedCount: 0, studentIds: [] },
+        ...prev.hostelRooms,
+      ],
     }));
-    notify(`Added hostel room ${input.blockName} ${input.roomNo}.`);
+    notify(`Added room ${input.roomNo} in ${input.blockName}.`);
   };
 
   const updateHostelOccupancy = (roomId: string, delta: 1 | -1) => {
@@ -2255,13 +2661,192 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }));
   };
 
-  const addTransportRoute: ErpContextValue['addTransportRoute'] = (input) => {
-    pushUndoSnapshot(`Add Transport Route ${input.routeName}`);
+  const assignStudentToHostelRoom = (roomId: string, studentId: string) => {
+    setState((prev) => {
+      const target = prev.hostelRooms.find((r) => r.id === roomId);
+      if (!target) return prev;
+      const existing = target.studentIds ?? [];
+      if (existing.includes(studentId) || target.occupiedCount >= target.capacity) return prev;
+      return {
+        ...prev,
+        hostelRooms: prev.hostelRooms.map((r) => {
+          if (r.id === roomId) {
+            const nextIds = [...existing, studentId];
+            return {
+              ...r,
+              studentIds: nextIds,
+              occupiedCount: Math.min(r.capacity, Math.max(r.occupiedCount + 1, nextIds.length)),
+            };
+          }
+          // Remove from any other room first
+          if ((r.studentIds ?? []).includes(studentId)) {
+            const cleaned = (r.studentIds ?? []).filter((id) => id !== studentId);
+            return {
+              ...r,
+              studentIds: cleaned,
+              occupiedCount: Math.max(0, r.occupiedCount - 1),
+            };
+          }
+          return r;
+        }),
+      };
+    });
+    notify('Student added to hostel room.');
+  };
+
+  const removeStudentFromHostelRoom = (roomId: string, studentId: string) => {
     setState((prev) => ({
       ...prev,
-      transportRoutes: [{ id: uid('tr'), ...input, assignedSeats: 0 }, ...prev.transportRoutes],
+      hostelRooms: prev.hostelRooms.map((r) => {
+        if (r.id !== roomId) return r;
+        const nextIds = (r.studentIds ?? []).filter((id) => id !== studentId);
+        return {
+          ...r,
+          studentIds: nextIds,
+          occupiedCount: Math.max(nextIds.length, r.occupiedCount - 1),
+        };
+      }),
     }));
-    notify(`Added transport route ${input.routeName}.`);
+    notify('Student removed from room.');
+  };
+
+  const markHostelRollCall: ErpContextValue['markHostelRollCall'] = (
+    date,
+    roomId,
+    studentId,
+    status
+  ) => {
+    setState((prev) => {
+      const idx = prev.hostelRollCalls.findIndex(
+        (rc) => rc.date === date && rc.studentId === studentId
+      );
+      if (idx >= 0) {
+        const next = [...prev.hostelRollCalls];
+        next[idx] = { ...next[idx], roomId, status };
+        return { ...prev, hostelRollCalls: next };
+      }
+      return {
+        ...prev,
+        hostelRollCalls: [
+          { id: uid('hrc'), date, roomId, studentId, status },
+          ...prev.hostelRollCalls,
+        ],
+      };
+    });
+  };
+
+  const requestHostelGatePass: ErpContextValue['requestHostelGatePass'] = (input) => {
+    setState((prev) => {
+      const passNo = `OUT-2026-${String(101 + prev.hostelGatePasses.length).padStart(3, '0')}`;
+      return {
+        ...prev,
+        hostelGatePasses: [
+          { id: uid('hgp'), passNo, ...input, status: 'PENDING' },
+          ...prev.hostelGatePasses,
+        ],
+      };
+    });
+    notify('Hostel out pass request sent to Warden.');
+  };
+
+  const updateHostelGatePassStatus: ErpContextValue['updateHostelGatePassStatus'] = (
+    passId,
+    status
+  ) => {
+    const nowTime = new Date().toISOString().slice(11, 16);
+    setState((prev) => ({
+      ...prev,
+      hostelGatePasses: prev.hostelGatePasses.map((p) =>
+        p.id === passId
+          ? {
+              ...p,
+              status,
+              approvedBy: status === 'APPROVED' ? prev.activeRole : p.approvedBy,
+              outTime: status === 'OUT' ? nowTime : p.outTime,
+              inTime: status === 'RETURNED' ? nowTime : p.inTime,
+            }
+          : p
+      ),
+    }));
+    notify(`Out pass marked ${status.toLowerCase()}.`);
+  };
+
+  const addTransportRoute: ErpContextValue['addTransportRoute'] = (input) => {
+    pushUndoSnapshot(`Add Bus Route ${input.routeName}`);
+    setState((prev) => ({
+      ...prev,
+      transportRoutes: [
+        { id: uid('tr'), ...input, assignedSeats: 0, riderStudentIds: [], riderStops: {} },
+        ...prev.transportRoutes,
+      ],
+    }));
+    notify(`Added bus route ${input.routeName}.`);
+  };
+
+  const assignStudentToBusRoute = (routeId: string, studentId: string, stopName: string) => {
+    setState((prev) => ({
+      ...prev,
+      transportRoutes: prev.transportRoutes.map((r) => {
+        if (r.id === routeId) {
+          const cur = r.riderStudentIds ?? [];
+          if (cur.includes(studentId)) {
+            return { ...r, riderStops: { ...(r.riderStops ?? {}), [studentId]: stopName } };
+          }
+          return {
+            ...r,
+            riderStudentIds: [...cur, studentId],
+            riderStops: { ...(r.riderStops ?? {}), [studentId]: stopName },
+            assignedSeats: Math.min(r.capacity, r.assignedSeats + 1),
+          };
+        }
+        if ((r.riderStudentIds ?? []).includes(studentId)) {
+          const nextStops = { ...(r.riderStops ?? {}) };
+          delete nextStops[studentId];
+          return {
+            ...r,
+            riderStudentIds: (r.riderStudentIds ?? []).filter((id) => id !== studentId),
+            riderStops: nextStops,
+            assignedSeats: Math.max(0, r.assignedSeats - 1),
+          };
+        }
+        return r;
+      }),
+    }));
+    notify('Student assigned to bus route.');
+  };
+
+  const removeStudentFromBusRoute = (routeId: string, studentId: string) => {
+    setState((prev) => ({
+      ...prev,
+      transportRoutes: prev.transportRoutes.map((r) => {
+        if (r.id !== routeId) return r;
+        const nextStops = { ...(r.riderStops ?? {}) };
+        delete nextStops[studentId];
+        return {
+          ...r,
+          riderStudentIds: (r.riderStudentIds ?? []).filter((id) => id !== studentId),
+          riderStops: nextStops,
+          assignedSeats: Math.max(0, r.assignedSeats - 1),
+        };
+      }),
+    }));
+    notify('Student removed from bus route.');
+  };
+
+  const addBusLog: ErpContextValue['addBusLog'] = (input) => {
+    setState((prev) => ({
+      ...prev,
+      busLogs: [{ id: uid('bl'), ...input }, ...prev.busLogs],
+    }));
+    notify(`Saved bus ${input.kind.toLowerCase()} entry.`);
+  };
+
+  const addVendor: ErpContextValue['addVendor'] = (input) => {
+    setState((prev) => ({
+      ...prev,
+      vendors: [{ id: uid('vnd'), ...input }, ...prev.vendors],
+    }));
+    notify(`Added vendor ${input.name}.`);
   };
 
   const addStoreItem: ErpContextValue['addStoreItem'] = (input) => {
@@ -2289,6 +2874,494 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }));
   };
 
+  const addMaterialIndent: ErpContextValue['addMaterialIndent'] = (input) => {
+    pushUndoSnapshot(`Material request ${input.itemName}`);
+    const today = new Date().toISOString().slice(0, 10);
+    const id = uid('ind');
+    setState((prev) => {
+      const nextNum = 401 + prev.materialIndents.length;
+      const indentNo = `IND-2026-${String(nextNum).padStart(3, '0')}`;
+      const newIndent: MaterialIndent = {
+        ...input,
+        id,
+        indentNo,
+        status: 'PENDING',
+        createdAt: today,
+      };
+      const updatedTickets = input.linkedTicketId
+        ? prev.repairTickets.map((t) =>
+            t.id === input.linkedTicketId
+              ? { ...t, status: 'WAITING_PARTS' as const, linkedIndentId: id }
+              : t
+          )
+        : prev.repairTickets;
+      return {
+        ...prev,
+        materialIndents: [newIndent, ...prev.materialIndents],
+        repairTickets: updatedTickets,
+        auditLogs: appendAudit(prev, {
+          moduleWing: 'WING_6',
+          action: 'MATERIAL_INDENT_RAISED',
+          entityTable: 'material_indents',
+          entityId: indentNo,
+          summary: `${input.requestedByName} requested ${input.quantity} ${input.unit} of ${input.itemName}`,
+        }),
+      };
+    });
+    notify(`Material request submitted for ${input.itemName}.`);
+  };
+
+  const updateIndentStatus: ErpContextValue['updateIndentStatus'] = (indentId, status) => {
+    setState((prev) => {
+      const target = prev.materialIndents.find((m) => m.id === indentId);
+      if (!target) return prev;
+      return {
+        ...prev,
+        materialIndents: prev.materialIndents.map((m) =>
+          m.id === indentId
+            ? {
+                ...m,
+                status,
+                approvedBy: status === 'REJECTED' ? m.approvedBy : prev.activeRole,
+              }
+            : m
+        ),
+        auditLogs: appendAudit(prev, {
+          moduleWing: 'WING_6',
+          action: `INDENT_${status}`,
+          entityTable: 'material_indents',
+          entityId: target.indentNo,
+          summary: `Indent ${target.indentNo} (${target.itemName}) marked ${status} by ${prev.activeRole}`,
+        }),
+      };
+    });
+    notify(`Request status updated to ${status.replace('_', ' ')}.`);
+  };
+
+  const issueIndentFromStock: ErpContextValue['issueIndentFromStock'] = (indentId) => {
+    const indent = state.materialIndents.find((m) => m.id === indentId);
+    if (!indent) return;
+    const stockItem = indent.storeItemId
+      ? state.storeItems.find((s) => s.id === indent.storeItemId)
+      : state.storeItems.find(
+          (s) => s.name.toLowerCase() === indent.itemName.toLowerCase() && s.status === 'ACTIVE'
+        );
+    if (stockItem && stockItem.quantityInStock < indent.quantity) {
+      notify(
+        `Only ${stockItem.quantityInStock} left in stock for ${stockItem.name}. Raise a Purchase Order instead.`
+      );
+      return;
+    }
+    pushUndoSnapshot(`Issue ${indent.itemName}`);
+    const today = new Date().toISOString().slice(0, 10);
+    setState((prev) => {
+      const updatedStore = stockItem
+        ? prev.storeItems.map((s) =>
+            s.id === stockItem.id
+              ? { ...s, quantityInStock: Math.max(0, s.quantityInStock - indent.quantity) }
+              : s
+          )
+        : prev.storeItems;
+      return {
+        ...prev,
+        storeItems: updatedStore,
+        materialIndents: prev.materialIndents.map((m) =>
+          m.id === indentId ? { ...m, status: 'ISSUED', issuedAt: today } : m
+        ),
+        auditLogs: appendAudit(prev, {
+          moduleWing: 'WING_6',
+          action: 'STOCK_ISSUED',
+          entityTable: 'material_indents',
+          entityId: indent.indentNo,
+          summary: `Issued ${indent.quantity} ${indent.unit} of ${indent.itemName} to ${indent.requestedByName}`,
+        }),
+      };
+    });
+    notify(`Issued ${indent.quantity} ${indent.unit} of ${indent.itemName} from stock.`);
+  };
+
+  const createPurchaseOrder: ErpContextValue['createPurchaseOrder'] = (input) => {
+    pushUndoSnapshot(`Create PO for ${input.itemName}`);
+    const today = new Date().toISOString().slice(0, 10);
+    const totalAmount = Math.max(0, Math.round(input.quantity * input.unitPrice));
+    setState((prev) => {
+      const nextNum = 801 + prev.purchaseOrders.length;
+      const poNo = `PO-2026-${String(nextNum).padStart(3, '0')}`;
+      const newPo: PurchaseOrder = {
+        ...input,
+        id: uid('po'),
+        poNo,
+        totalAmount,
+        status: 'QUOTATION',
+        createdAt: today,
+      };
+      const updatedIndents = input.indentId
+        ? prev.materialIndents.map((m) =>
+            m.id === input.indentId ? { ...m, status: 'PO_RAISED' as const } : m
+          )
+        : prev.materialIndents;
+      return {
+        ...prev,
+        purchaseOrders: [newPo, ...prev.purchaseOrders],
+        materialIndents: updatedIndents,
+        auditLogs: appendAudit(prev, {
+          moduleWing: 'WING_6',
+          action: 'PURCHASE_ORDER_CREATED',
+          entityTable: 'purchase_orders',
+          entityId: poNo,
+          summary: `Created ${poNo} with ${input.vendorName} for ${input.quantity} x ${input.itemName} (${totalAmount})`,
+        }),
+      };
+    });
+    notify(`Purchase order created for ${input.itemName}.`);
+  };
+
+  const approvePurchaseOrder: ErpContextValue['approvePurchaseOrder'] = (poId) => {
+    setState((prev) => {
+      const target = prev.purchaseOrders.find((p) => p.id === poId);
+      if (!target) return prev;
+      return {
+        ...prev,
+        purchaseOrders: prev.purchaseOrders.map((p) =>
+          p.id === poId ? { ...p, status: 'PO_APPROVED' } : p
+        ),
+        auditLogs: appendAudit(prev, {
+          moduleWing: 'WING_6',
+          action: 'PURCHASE_ORDER_APPROVED',
+          entityTable: 'purchase_orders',
+          entityId: target.poNo,
+          summary: `${target.poNo} (${target.vendorName}) approved by ${prev.activeRole}`,
+        }),
+      };
+    });
+    notify('Purchase order approved for vendor dispatch.');
+  };
+
+  const receivePurchaseOrderGrn: ErpContextValue['receivePurchaseOrderGrn'] = (
+    poId,
+    invoiceNo,
+    inspectedBy
+  ) => {
+    const po = state.purchaseOrders.find((p) => p.id === poId);
+    if (!po) return;
+    pushUndoSnapshot(`Receive GRN ${po.poNo}`);
+    const today = new Date().toISOString().slice(0, 10);
+    setState((prev) => {
+      const grnNo = `GRN-2026-${String(201 + prev.purchaseOrders.filter((p) => p.grnNo).length).padStart(3, '0')}`;
+      const updatedPos = prev.purchaseOrders.map((p) =>
+        p.id === poId
+          ? {
+              ...p,
+              status: 'RECEIVED_GRN' as const,
+              grnNo,
+              receivedDate: today,
+              invoiceNo: invoiceNo.trim() || `INV-${po.poNo.slice(-3)}`,
+              inspectedBy: inspectedBy?.trim() || prev.activeRole,
+            }
+          : p
+      );
+
+      let updatedStore = prev.storeItems;
+      let updatedAssets = prev.campusAssets;
+
+      if (po.isAssetEquipment) {
+        const nextAssetTag = `AST-${String(101 + prev.campusAssets.length).padStart(3, '0')}`;
+        const warrantyEnd = new Date(Date.now() + 365 * 86400000).toISOString().slice(0, 10);
+        const assetCat: CampusAsset['category'] =
+          po.category === 'Electronics'
+            ? 'Computer / IT'
+            : po.category === 'Furniture'
+              ? 'Furniture'
+              : 'Lab Equipment';
+        const newAsset: CampusAsset = {
+          id: uid('ast'),
+          assetTag: nextAssetTag,
+          name: po.quantity > 1 ? `${po.itemName} (Batch of ${po.quantity})` : po.itemName,
+          category: assetCat,
+          location: 'Central Stores (Ready for Allotment)',
+          departmentId: prev.departments[0]?.id ?? 'dept-cse',
+          purchaseDate: today,
+          purchaseCost: po.totalAmount,
+          warrantyUntil: warrantyEnd,
+          amcVendor: po.vendorName,
+          status: 'WORKING',
+        };
+        updatedAssets = [newAsset, ...prev.campusAssets];
+      } else {
+        const existingIdx = prev.storeItems.findIndex(
+          (s) => s.name.toLowerCase() === po.itemName.toLowerCase()
+        );
+        if (existingIdx >= 0) {
+          updatedStore = prev.storeItems.map((s, idx) =>
+            idx === existingIdx
+              ? { ...s, quantityInStock: s.quantityInStock + po.quantity, unitPrice: po.unitPrice }
+              : s
+          );
+        } else {
+          const itemCategory: StoreInventoryItem['category'] =
+            po.category === 'Equipment' ? 'Lab Consumables' : po.category;
+          const newItem: StoreInventoryItem = {
+            id: uid('st'),
+            itemCode: `STR-${String(101 + prev.storeItems.length).padStart(3, '0')}`,
+            name: po.itemName,
+            category: itemCategory,
+            quantityInStock: po.quantity,
+            reorderLevel: Math.max(2, Math.round(po.quantity * 0.25)),
+            unitPrice: po.unitPrice,
+            status: 'ACTIVE',
+          };
+          updatedStore = [newItem, ...prev.storeItems];
+        }
+      }
+
+      const updatedIndents = po.indentId
+        ? prev.materialIndents.map((m) =>
+            m.id === po.indentId ? { ...m, status: 'COMPLETED' as const, issuedAt: today } : m
+          )
+        : prev.materialIndents;
+
+      return {
+        ...prev,
+        purchaseOrders: updatedPos,
+        storeItems: updatedStore,
+        campusAssets: updatedAssets,
+        materialIndents: updatedIndents,
+        auditLogs: appendAudit(prev, {
+          moduleWing: 'WING_6',
+          action: 'GRN_RECEIVED',
+          entityTable: 'purchase_orders',
+          entityId: grnNo,
+          summary: `Goods received for ${po.poNo} (${po.quantity} x ${po.itemName}) — ${po.isAssetEquipment ? 'Tagged in Asset Register' : 'Added to Store Stock'}`,
+        }),
+      };
+    });
+    notify(
+      po.isAssetEquipment
+        ? `GRN recorded for ${po.poNo} and tagged in Asset Register.`
+        : `GRN recorded for ${po.poNo} and stock updated.`
+    );
+  };
+
+  const payPurchaseOrder: ErpContextValue['payPurchaseOrder'] = (poId) => {
+    const po = state.purchaseOrders.find((p) => p.id === poId);
+    if (!po || po.status === 'PAID') return;
+    pushUndoSnapshot(`Pay Vendor Bill ${po.poNo}`);
+    const today = new Date().toISOString().slice(0, 10);
+    setState((prev) => {
+      const voucherNo = `VCH-2026-${String(501 + prev.ledgerExpenses.length).padStart(3, '0')}`;
+      const newExpense: LedgerExpense = {
+        id: uid('exp'),
+        voucherNo,
+        category: `Purchase (${po.category})`,
+        vendorName: `${po.vendorName} — ${po.poNo}`,
+        amount: po.totalAmount,
+        expenseDate: today,
+        tallyExported: false,
+      };
+      return {
+        ...prev,
+        purchaseOrders: prev.purchaseOrders.map((p) =>
+          p.id === poId ? { ...p, status: 'PAID', voucherNo } : p
+        ),
+        ledgerExpenses: [newExpense, ...prev.ledgerExpenses],
+        auditLogs: appendAudit(prev, {
+          moduleWing: 'WING_4',
+          action: 'VENDOR_PAYMENT_POSTED',
+          entityTable: 'ledger_expenses',
+          entityId: voucherNo,
+          summary: `Posted vendor payment ${voucherNo} for ${po.poNo} (${po.vendorName})`,
+        }),
+      };
+    });
+    notify(`Vendor bill paid for ${po.poNo} and posted to Finance Ledger.`);
+  };
+
+  const addCampusAsset: ErpContextValue['addCampusAsset'] = (input) => {
+    pushUndoSnapshot(`Register Asset ${input.name}`);
+    setState((prev) => {
+      const tag =
+        input.assetTag?.trim() || `AST-${String(101 + prev.campusAssets.length).padStart(3, '0')}`;
+      const newAsset: CampusAsset = {
+        ...input,
+        id: uid('ast'),
+        assetTag: tag,
+      };
+      return {
+        ...prev,
+        campusAssets: [newAsset, ...prev.campusAssets],
+        auditLogs: appendAudit(prev, {
+          moduleWing: 'WING_6',
+          action: 'ASSET_REGISTERED',
+          entityTable: 'campus_assets',
+          entityId: tag,
+          summary: `Tagged asset ${tag}: ${input.name} at ${input.location}`,
+        }),
+      };
+    });
+    notify(`Asset "${input.name}" added to Campus Asset Register.`);
+  };
+
+  const updateCampusAssetStatus: ErpContextValue['updateCampusAssetStatus'] = (assetId, status) => {
+    setState((prev) => {
+      const target = prev.campusAssets.find((a) => a.id === assetId);
+      if (!target) return prev;
+      return {
+        ...prev,
+        campusAssets: prev.campusAssets.map((a) => (a.id === assetId ? { ...a, status } : a)),
+        auditLogs: appendAudit(prev, {
+          moduleWing: 'WING_6',
+          action: 'ASSET_STATUS_UPDATED',
+          entityTable: 'campus_assets',
+          entityId: target.assetTag,
+          summary: `Asset ${target.assetTag} (${target.name}) marked ${status}`,
+        }),
+      };
+    });
+    notify(`Asset status updated to ${status.replace('_', ' ')}.`);
+  };
+
+  const addRepairTicket: ErpContextValue['addRepairTicket'] = (input) => {
+    pushUndoSnapshot(`Report Repair ${input.location}`);
+    const today = new Date().toISOString().slice(0, 10);
+    setState((prev) => {
+      const ticketNo = `REP-2026-${String(301 + prev.repairTickets.length).padStart(3, '0')}`;
+      const newTicket: RepairTicket = {
+        ...input,
+        id: uid('rep'),
+        ticketNo,
+        status: 'OPEN',
+        createdAt: today,
+      };
+      const updatedAssets = input.assetId
+        ? prev.campusAssets.map((a) =>
+            a.id === input.assetId ? { ...a, status: 'UNDER_REPAIR' as const } : a
+          )
+        : prev.campusAssets;
+      return {
+        ...prev,
+        repairTickets: [newTicket, ...prev.repairTickets],
+        campusAssets: updatedAssets,
+        auditLogs: appendAudit(prev, {
+          moduleWing: 'WING_6',
+          action: 'REPAIR_TICKET_OPENED',
+          entityTable: 'repair_tickets',
+          entityId: ticketNo,
+          summary: `${input.reportedByName} reported ${input.category} issue at ${input.location}`,
+        }),
+      };
+    });
+    notify(`Repair ticket logged for ${input.location}.`);
+  };
+
+  const assignRepairTicket: ErpContextValue['assignRepairTicket'] = (
+    ticketId,
+    assignedToName,
+    assignedType
+  ) => {
+    setState((prev) => {
+      const target = prev.repairTickets.find((t) => t.id === ticketId);
+      if (!target) return prev;
+      return {
+        ...prev,
+        repairTickets: prev.repairTickets.map((t) =>
+          t.id === ticketId
+            ? { ...t, assignedToName, assignedType, status: 'ASSIGNED' }
+            : t
+        ),
+        auditLogs: appendAudit(prev, {
+          moduleWing: 'WING_6',
+          action: 'REPAIR_TICKET_ASSIGNED',
+          entityTable: 'repair_tickets',
+          entityId: target.ticketNo,
+          summary: `Assigned ${target.ticketNo} to ${assignedToName} (${assignedType})`,
+        }),
+      };
+    });
+    notify(`Assigned repair ticket to ${assignedToName}.`);
+  };
+
+  const updateRepairTicketStatus: ErpContextValue['updateRepairTicketStatus'] = (
+    ticketId,
+    status,
+    repairNotes,
+    repairCost
+  ) => {
+    const today = new Date().toISOString().slice(0, 10);
+    setState((prev) => {
+      const target = prev.repairTickets.find((t) => t.id === ticketId);
+      if (!target) return prev;
+      const updatedAssets =
+        status === 'CLOSED' && target.assetId
+          ? prev.campusAssets.map((a) =>
+              a.id === target.assetId
+                ? { ...a, status: 'WORKING' as const, lastServiceDate: today }
+                : a
+            )
+          : prev.campusAssets;
+      return {
+        ...prev,
+        repairTickets: prev.repairTickets.map((t) =>
+          t.id === ticketId
+            ? {
+                ...t,
+                status,
+                repairNotes: repairNotes !== undefined ? repairNotes : t.repairNotes,
+                repairCost: repairCost !== undefined ? repairCost : t.repairCost,
+                closedAt: status === 'CLOSED' ? today : t.closedAt,
+              }
+            : t
+        ),
+        campusAssets: updatedAssets,
+        auditLogs: appendAudit(prev, {
+          moduleWing: 'WING_6',
+          action: `REPAIR_TICKET_${status}`,
+          entityTable: 'repair_tickets',
+          entityId: target.ticketNo,
+          summary: `Ticket ${target.ticketNo} marked ${status}`,
+        }),
+      };
+    });
+    notify(
+      status === 'CLOSED'
+        ? 'Repair signed off and ticket closed.'
+        : `Repair ticket marked ${status.replace('_', ' ')}.`
+    );
+  };
+
+  const completeAmcService: ErpContextValue['completeAmcService'] = (amcId) => {
+    const todayDate = new Date();
+    const today = todayDate.toISOString().slice(0, 10);
+    const monthsByFreq: Record<AmcSchedule['frequency'], number> = {
+      Monthly: 1,
+      Quarterly: 3,
+      'Half-Yearly': 6,
+      Yearly: 12,
+    };
+    setState((prev) => {
+      const target = prev.amcSchedules.find((a) => a.id === amcId);
+      if (!target) return prev;
+      const nextDate = new Date(todayDate);
+      nextDate.setMonth(nextDate.getMonth() + monthsByFreq[target.frequency]);
+      const nextDueDate = nextDate.toISOString().slice(0, 10);
+      return {
+        ...prev,
+        amcSchedules: prev.amcSchedules.map((a) =>
+          a.id === amcId
+            ? { ...a, lastDoneDate: today, nextDueDate, status: 'OK' }
+            : a
+        ),
+        auditLogs: appendAudit(prev, {
+          moduleWing: 'WING_6',
+          action: 'AMC_SERVICE_COMPLETED',
+          entityTable: 'amc_schedules',
+          entityId: target.id,
+          summary: `Completed preventive service for ${target.title} (${target.vendorName}); next due ${nextDueDate}`,
+        }),
+      };
+    });
+    notify('Preventive maintenance logged and next due date scheduled.');
+  };
+
   const checkInVisitor: ErpContextValue['checkInVisitor'] = (input) => {
     setState((prev) => ({
       ...prev,
@@ -2306,6 +3379,268 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       gateVisitors: prev.gateVisitors.map((v) =>
         v.id === visitorId ? { ...v, checkOutAt: new Date().toISOString() } : v
       ),
+    }));
+  };
+
+  const addGateMaterialLog: ErpContextValue['addGateMaterialLog'] = (input) => {
+    setState((prev) => ({
+      ...prev,
+      gateMaterials: [
+        { id: uid('gm'), ...input, loggedAt: new Date().toISOString() },
+        ...prev.gateMaterials,
+      ],
+    }));
+    notify(`Logged gate item ${input.direction === 'IN' ? 'entry' : 'exit'}: ${input.itemName}.`);
+  };
+
+  // Lessons, Submissions, Student Leaves, Staff Attendance/Shifts, Backlogs, Rechecks, No Dues, Holidays
+  const addLessonPlan: ErpContextValue['addLessonPlan'] = (input) => {
+    setState((prev) => ({
+      ...prev,
+      lessonPlans: [{ id: uid('lp'), ...input, status: 'PLANNED' }, ...prev.lessonPlans],
+    }));
+    notify(`Added lesson: ${input.unitTitle}.`);
+  };
+
+  const toggleLessonPlanDone = (lessonId: string) => {
+    setState((prev) => {
+      const target = prev.lessonPlans.find((l) => l.id === lessonId);
+      if (!target) return prev;
+      const nextLessons = prev.lessonPlans.map((l) =>
+        l.id === lessonId ? { ...l, status: l.status === 'DONE' ? ('PLANNED' as const) : ('DONE' as const) } : l
+      );
+      const subjectLessons = nextLessons.filter((l) => l.subjectId === target.subjectId);
+      const doneCount = subjectLessons.filter((l) => l.status === 'DONE').length;
+      const nextPct =
+        subjectLessons.length > 0 ? Math.round((doneCount / subjectLessons.length) * 100) : 0;
+      return {
+        ...prev,
+        lessonPlans: nextLessons,
+        subjects: prev.subjects.map((s) =>
+          s.id === target.subjectId ? { ...s, syllabusProgressPct: nextPct } : s
+        ),
+      };
+    });
+  };
+
+  const submitAssignmentWork: ErpContextValue['submitAssignmentWork'] = (input) => {
+    const today = new Date().toISOString().slice(0, 10);
+    setState((prev) => {
+      const exists = prev.assignmentSubmissions.find(
+        (s) => s.assignmentId === input.assignmentId && s.studentId === input.studentId
+      );
+      if (exists) {
+        return {
+          ...prev,
+          assignmentSubmissions: prev.assignmentSubmissions.map((s) =>
+            s.id === exists.id
+              ? { ...s, answerText: input.answerText, linkUrl: input.linkUrl, submittedAt: today }
+              : s
+          ),
+        };
+      }
+      return {
+        ...prev,
+        assignmentSubmissions: [
+          {
+            id: uid('subm'),
+            assignmentId: input.assignmentId,
+            studentId: input.studentId,
+            answerText: input.answerText,
+            linkUrl: input.linkUrl,
+            submittedAt: today,
+            status: 'SUBMITTED',
+          },
+          ...prev.assignmentSubmissions,
+        ],
+        assignments: prev.assignments.map((a) =>
+          a.id === input.assignmentId ? { ...a, submissionsCount: a.submissionsCount + 1 } : a
+        ),
+      };
+    });
+    notify('Work submitted cleanly.');
+  };
+
+  const gradeAssignmentSubmission: ErpContextValue['gradeAssignmentSubmission'] = (
+    submissionId,
+    marks,
+    remarks
+  ) => {
+    setState((prev) => ({
+      ...prev,
+      assignmentSubmissions: prev.assignmentSubmissions.map((s) =>
+        s.id === submissionId ? { ...s, marks, remarks, status: 'GRADED' } : s
+      ),
+    }));
+    notify('Saved student marks.');
+  };
+
+  const addStudentLeave: ErpContextValue['addStudentLeave'] = (input) => {
+    setState((prev) => ({
+      ...prev,
+      studentLeaves: [
+        {
+          id: uid('slv'),
+          ...input,
+          status: 'PENDING',
+          createdAt: new Date().toISOString().slice(0, 10),
+        },
+        ...prev.studentLeaves,
+      ],
+    }));
+    notify('Student leave request submitted.');
+  };
+
+  const updateStudentLeaveStatus: ErpContextValue['updateStudentLeaveStatus'] = (
+    leaveId,
+    status
+  ) => {
+    setState((prev) => ({
+      ...prev,
+      studentLeaves: prev.studentLeaves.map((lv) =>
+        lv.id === leaveId ? { ...lv, status, approvedBy: prev.activeRole } : lv
+      ),
+    }));
+    notify(`Student leave ${status.toLowerCase()}.`);
+  };
+
+  const markStaffDailyAttendance: ErpContextValue['markStaffDailyAttendance'] = (date, entries) => {
+    setState((prev) => {
+      const entryMap = new Map(entries.map((e) => [e.employeeId, e.status]));
+      const kept = prev.staffAttendance.filter(
+        (rec) => !(rec.date === date && entryMap.has(rec.employeeId))
+      );
+      const added = entries.map((e) => ({
+        id: uid('sa'),
+        employeeId: e.employeeId,
+        date,
+        status: e.status,
+      }));
+      return { ...prev, staffAttendance: [...added, ...kept] };
+    });
+    notify(`Saved daily roll for ${entries.length} staff on ${date}.`);
+  };
+
+  const assignStaffShift: ErpContextValue['assignStaffShift'] = (input) => {
+    setState((prev) => {
+      const filtered = prev.staffShifts.filter((s) => s.employeeId !== input.employeeId);
+      return { ...prev, staffShifts: [{ id: uid('sh'), ...input }, ...filtered] };
+    });
+    notify(`Assigned ${input.shiftName} shift (${input.dutyPost}).`);
+  };
+
+  const addBacklogRegistration: ErpContextValue['addBacklogRegistration'] = (input) => {
+    setState((prev) => ({
+      ...prev,
+      backlogRegistrations: [
+        {
+          id: uid('bkl'),
+          ...input,
+          status: 'APPLIED',
+          createdAt: new Date().toISOString().slice(0, 10),
+        },
+        ...prev.backlogRegistrations,
+      ],
+    }));
+    notify('Backlog exam form submitted.');
+  };
+
+  const updateBacklogStatus: ErpContextValue['updateBacklogStatus'] = (
+    regId,
+    status,
+    feePaid
+  ) => {
+    setState((prev) => ({
+      ...prev,
+      backlogRegistrations: prev.backlogRegistrations.map((b) =>
+        b.id === regId ? { ...b, status, feePaid: feePaid ?? b.feePaid } : b
+      ),
+    }));
+    notify(`Backlog form marked ${status.toLowerCase()}.`);
+  };
+
+  const addExamRecheck: ErpContextValue['addExamRecheck'] = (input) => {
+    setState((prev) => ({
+      ...prev,
+      examRechecks: [
+        {
+          id: uid('erc'),
+          ...input,
+          status: 'OPEN',
+          createdAt: new Date().toISOString().slice(0, 10),
+        },
+        ...prev.examRechecks,
+      ],
+    }));
+    notify(`Logged ${input.kind === 'RECHECK' ? 'recheck request' : 'exam report'}.`);
+  };
+
+  const resolveExamRecheck: ErpContextValue['resolveExamRecheck'] = (
+    recheckId,
+    newMarks,
+    notes
+  ) => {
+    setState((prev) => ({
+      ...prev,
+      examRechecks: prev.examRechecks.map((r) =>
+        r.id === recheckId
+          ? {
+              ...r,
+              newMarks: newMarks ?? r.newMarks,
+              notes: notes?.trim() ? notes.trim() : r.notes,
+              status: 'DONE',
+            }
+          : r
+      ),
+    }));
+    notify('Updated exam recheck record.');
+  };
+
+  const updateNoDuesClearance: ErpContextValue['updateNoDuesClearance'] = (studentId, patch) => {
+    const today = new Date().toISOString().slice(0, 10);
+    setState((prev) => {
+      const existing = prev.noDuesRecords.find((n) => n.studentId === studentId);
+      if (existing) {
+        return {
+          ...prev,
+          noDuesRecords: prev.noDuesRecords.map((n) =>
+            n.studentId === studentId ? { ...n, ...patch, updatedAt: today } : n
+          ),
+        };
+      }
+      return {
+        ...prev,
+        noDuesRecords: [
+          {
+            studentId,
+            libraryOk: false,
+            hostelOk: false,
+            accountsOk: false,
+            labOk: false,
+            sportsOk: false,
+            ...patch,
+            updatedAt: today,
+          },
+          ...prev.noDuesRecords,
+        ],
+      };
+    });
+  };
+
+  const addHoliday: ErpContextValue['addHoliday'] = (input) => {
+    setState((prev) => ({
+      ...prev,
+      holidays: [...prev.holidays, { id: uid('hol'), ...input }].sort((a, b) =>
+        a.date.localeCompare(b.date)
+      ),
+    }));
+    notify(`Added date: ${input.title}.`);
+  };
+
+  const deleteHoliday = (holidayId: string) => {
+    setState((prev) => ({
+      ...prev,
+      holidays: prev.holidays.filter((h) => h.id !== holidayId),
     }));
   };
 
@@ -2384,6 +3719,381 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }));
   };
 
+  const signInDemoAccount: ErpContextValue['signInDemoAccount'] = (account) => {
+    const normalized = normalizeUserRole(account.role);
+    setState((prev) => ({ ...prev, activeRole: normalized }));
+    setActiveStudentIdState(account.linkedStudentId ?? null);
+    setActiveEmployeeIdState(account.linkedEmployeeId ?? null);
+    setActiveDemoUser(account);
+    setPublicSiteMode(false);
+    setLoginModalOpen(false);
+    setActiveNavState('DASHBOARD');
+    setActiveSubTab(null);
+    notify(`Signed in as ${account.fullName} (${normalized}).`);
+  };
+
+  const signOutDemoAccount: ErpContextValue['signOutDemoAccount'] = () => {
+    setActiveDemoUser(null);
+    notify('Signed out of demo account.');
+  };
+
+  const updateWebsiteConfig: ErpContextValue['updateWebsiteConfig'] = (patch) => {
+    setState((prev) => ({
+      ...prev,
+      websiteConfig: { ...prev.websiteConfig, ...patch },
+      auditLogs: appendAudit(prev, {
+        moduleWing: 'WING_8',
+        action: 'WEBSITE_CONFIG_UPDATED',
+        entityTable: 'website_config',
+        entityId: prev.activeTenantId,
+        summary: `Updated public institute website settings (${patch.theme ?? prev.websiteConfig.theme})`,
+      }),
+    }));
+    notify('Public website settings saved.');
+  };
+
+  const toggleNoticeWebsite: ErpContextValue['toggleNoticeWebsite'] = (noticeId) => {
+    setState((prev) => ({
+      ...prev,
+      notices: prev.notices.map((n) =>
+        n.id === noticeId ? { ...n, showOnWebsite: !n.showOnWebsite } : n
+      ),
+    }));
+    notify('Updated notice visibility on public website.');
+  };
+
+  const syncStudentSponsorShare = (
+    feeDues: ErpState['feeDues'],
+    scholarships: ScholarshipGrant[],
+    studentId: string
+  ): ErpState['feeDues'] => {
+    const totalGrant = scholarships
+      .filter(
+        (g) => g.studentId === studentId && (g.status === 'APPROVED' || g.status === 'DISBURSED')
+      )
+      .reduce((acc, g) => acc + g.amount, 0);
+    let remainingGrant = totalGrant;
+    return feeDues.map((due) => {
+      if (due.studentId !== studentId) return due;
+      const net = Math.max(0, due.amountDue + due.fineAmount - due.concessionAmount);
+      const allocated = Math.min(net, remainingGrant);
+      remainingGrant = Math.max(0, remainingGrant - allocated);
+      const effectivePaid = due.amountPaid + allocated;
+      const nextStatus: typeof due.status =
+        net === 0
+          ? 'WAIVED'
+          : effectivePaid >= net
+            ? 'PAID'
+            : due.amountPaid > 0 || allocated > 0
+              ? 'PARTIAL'
+              : 'PENDING';
+      return { ...due, sponsorAmount: allocated, status: nextStatus };
+    });
+  };
+
+  const addScholarship: ErpContextValue['addScholarship'] = (input) => {
+    const newGrant: ScholarshipGrant = {
+      id: uid('grt'),
+      ...input,
+      updatedAt: new Date().toISOString().slice(0, 10),
+    };
+    setState((prev) => {
+      const nextScholarships = [newGrant, ...prev.scholarships];
+      const nextDues = syncStudentSponsorShare(prev.feeDues, nextScholarships, input.studentId);
+      return {
+        ...prev,
+        scholarships: nextScholarships,
+        feeDues: nextDues,
+        auditLogs: appendAudit(prev, {
+          moduleWing: 'WING_4',
+          action: 'SCHOLARSHIP_ADDED',
+          entityTable: 'scholarships',
+          entityId: newGrant.id,
+          summary: `Recorded ${input.schemeName} (${formatMoney(input.amount)}) for student ${input.studentId}`,
+        }),
+      };
+    });
+    notify(`Grant recorded (${input.schemeName}). Student fee share updated.`);
+  };
+
+  const updateScholarshipStatus: ErpContextValue['updateScholarshipStatus'] = (grantId, status) => {
+    setState((prev) => {
+      const target = prev.scholarships.find((g) => g.id === grantId);
+      if (!target) return prev;
+      const nextScholarships = prev.scholarships.map((g) =>
+        g.id === grantId ? { ...g, status, updatedAt: new Date().toISOString().slice(0, 10) } : g
+      );
+      const nextDues = syncStudentSponsorShare(prev.feeDues, nextScholarships, target.studentId);
+      return {
+        ...prev,
+        scholarships: nextScholarships,
+        feeDues: nextDues,
+      };
+    });
+    notify(`Grant status updated to ${status.toLowerCase()}.`);
+  };
+
+  const addOfficeMail: ErpContextValue['addOfficeMail'] = (input) => {
+    const prefix = input.direction === 'INWARD' ? 'INW' : 'OUT';
+    const seq = state.officeMail.length + 101;
+    const refNo = `${prefix}-${new Date().getFullYear()}-${seq}`;
+    const rec: OfficeMailRecord = {
+      id: uid('mail'),
+      refNo,
+      ...input,
+      status: 'OPEN',
+    };
+    setState((prev) => ({
+      ...prev,
+      officeMail: [rec, ...prev.officeMail],
+    }));
+    notify(`Office mail logged (${refNo}).`);
+  };
+
+  const updateOfficeMailStatus: ErpContextValue['updateOfficeMailStatus'] = (
+    mailId,
+    status,
+    notes
+  ) => {
+    setState((prev) => ({
+      ...prev,
+      officeMail: prev.officeMail.map((m) =>
+        m.id === mailId ? { ...m, status, notes: notes ?? m.notes } : m
+      ),
+    }));
+    notify(`Mail status updated to ${status.replace('_', ' ').toLowerCase()}.`);
+  };
+
+  const addInternship: ErpContextValue['addInternship'] = (input) => {
+    const rec: StudentInternship = {
+      id: uid('int'),
+      ...input,
+      status: 'ACTIVE',
+    };
+    setState((prev) => ({
+      ...prev,
+      internships: [rec, ...prev.internships],
+    }));
+    notify(`Internship added at ${input.organization}.`);
+  };
+
+  const updateInternship: ErpContextValue['updateInternship'] = (internshipId, patch) => {
+    setState((prev) => ({
+      ...prev,
+      internships: prev.internships.map((i) => (i.id === internshipId ? { ...i, ...patch } : i)),
+    }));
+    notify('Internship record updated.');
+  };
+
+  const addStudentProject: ErpContextValue['addStudentProject'] = (input) => {
+    const rec: StudentProject = {
+      id: uid('prj'),
+      ...input,
+    };
+    setState((prev) => ({
+      ...prev,
+      studentProjects: [rec, ...prev.studentProjects],
+    }));
+    notify(`Project "${input.title}" added.`);
+  };
+
+  const updateStudentProject: ErpContextValue['updateStudentProject'] = (projectId, patch) => {
+    setState((prev) => ({
+      ...prev,
+      studentProjects: prev.studentProjects.map((p) =>
+        p.id === projectId ? { ...p, ...patch } : p
+      ),
+    }));
+    notify('Project milestone updated.');
+  };
+
+  const addCommittee: ErpContextValue['addCommittee'] = (input) => {
+    const rec: GovernanceCommittee = {
+      id: uid('com'),
+      ...input,
+      meetings: [],
+    };
+    setState((prev) => ({
+      ...prev,
+      committees: [rec, ...prev.committees],
+    }));
+    notify(`Committee "${input.name}" created.`);
+  };
+
+  const toggleCommitteeWebsite: ErpContextValue['toggleCommitteeWebsite'] = (committeeId) => {
+    setState((prev) => ({
+      ...prev,
+      committees: prev.committees.map((c) =>
+        c.id === committeeId ? { ...c, showOnWebsite: !c.showOnWebsite } : c
+      ),
+    }));
+    notify('Updated committee website visibility.');
+  };
+
+  const addCommitteeMeeting: ErpContextValue['addCommitteeMeeting'] = (committeeId, meeting) => {
+    setState((prev) => ({
+      ...prev,
+      committees: prev.committees.map((c) =>
+        c.id === committeeId
+          ? { ...c, meetings: [{ id: uid('mtg'), ...meeting }, ...c.meetings] }
+          : c
+      ),
+    }));
+    notify('Committee meeting minutes saved.');
+  };
+
+  const addCampusEvent: ErpContextValue['addCampusEvent'] = (input) => {
+    const rec: CampusEvent = {
+      id: uid('evt'),
+      ...input,
+    };
+    setState((prev) => ({
+      ...prev,
+      campusEvents: [rec, ...prev.campusEvents],
+    }));
+    notify(`Event "${input.title}" scheduled.`);
+  };
+
+  const toggleCampusEventWebsite: ErpContextValue['toggleCampusEventWebsite'] = (eventId) => {
+    setState((prev) => ({
+      ...prev,
+      campusEvents: prev.campusEvents.map((e) =>
+        e.id === eventId ? { ...e, showOnWebsite: !e.showOnWebsite } : e
+      ),
+    }));
+    notify('Updated event website visibility.');
+  };
+
+  const bookFacility: ErpContextValue['bookFacility'] = (input) => {
+    const conflict = state.facilityBookings.find(
+      (b) =>
+        b.status === 'BOOKED' &&
+        b.facilityName.trim().toLowerCase() === input.facilityName.trim().toLowerCase() &&
+        b.date === input.date &&
+        b.timeSlot === input.timeSlot
+    );
+    if (conflict) {
+      const msg = `${input.facilityName} is already booked on ${input.date} (${input.timeSlot}) by ${conflict.bookedByName}.`;
+      notify(msg);
+      return { ok: false, error: msg };
+    }
+    const rec: FacilityBooking = {
+      id: uid('bkg'),
+      ...input,
+      status: 'BOOKED',
+    };
+    setState((prev) => ({
+      ...prev,
+      facilityBookings: [rec, ...prev.facilityBookings],
+    }));
+    notify(`Booked ${input.facilityName} on ${input.date} (${input.timeSlot}).`);
+    return { ok: true };
+  };
+
+  const updateFacilityBookingStatus: ErpContextValue['updateFacilityBookingStatus'] = (
+    bookingId,
+    status
+  ) => {
+    setState((prev) => ({
+      ...prev,
+      facilityBookings: prev.facilityBookings.map((b) =>
+        b.id === bookingId ? { ...b, status } : b
+      ),
+    }));
+    notify(`Booking marked ${status.toLowerCase()}.`);
+  };
+
+  const sendSimulatedAlert: ErpContextValue['sendSimulatedAlert'] = (input) => {
+    const rec: AlertDispatchLog = {
+      id: uid('alt'),
+      ...input,
+      sentAt: new Date().toISOString().slice(0, 16).replace('T', ' '),
+    };
+    setState((prev) => ({
+      ...prev,
+      alertLogs: [rec, ...prev.alertLogs],
+    }));
+    notify(`Simulated ${input.channel} alert sent to ${input.recipientCount} recipients.`);
+  };
+
+  const importBiometricAttendance: ErpContextValue['importBiometricAttendance'] = (kind, rows) => {
+    let matched = 0;
+    let skipped = 0;
+    if (kind === 'STUDENT') {
+      const studentByRoll = new Map(
+        state.students.map((s) => [s.pinOrRollNo.trim().toUpperCase(), s])
+      );
+      const nextRecords = [...state.attendanceRecords];
+      rows.forEach((row) => {
+        const stu = studentByRoll.get(row.codeOrRoll.trim().toUpperCase());
+        if (!stu) {
+          skipped += 1;
+          return;
+        }
+        const subj =
+          state.subjects.find(
+            (sb) => sb.departmentId === stu.departmentId && sb.semester === stu.semester
+          ) ?? state.subjects[0];
+        if (!subj) {
+          skipped += 1;
+          return;
+        }
+        const existingIdx = nextRecords.findIndex(
+          (a) =>
+            a.studentId === stu.id &&
+            a.subjectId === subj.id &&
+            a.attendanceDate === row.date &&
+            a.periodNo === 1
+        );
+        if (existingIdx >= 0) {
+          nextRecords[existingIdx] = { ...nextRecords[existingIdx], status: row.status };
+        } else {
+          nextRecords.unshift({
+            id: uid('att'),
+            studentId: stu.id,
+            subjectId: subj.id,
+            attendanceDate: row.date,
+            periodNo: 1,
+            status: row.status,
+          });
+        }
+        matched += 1;
+      });
+      setState((prev) => ({ ...prev, attendanceRecords: nextRecords }));
+    } else {
+      const empByCode = new Map(
+        state.employees.map((e) => [e.employeeCode.trim().toUpperCase(), e])
+      );
+      const nextStaff = [...state.staffAttendance];
+      rows.forEach((row) => {
+        const emp = empByCode.get(row.codeOrRoll.trim().toUpperCase());
+        if (!emp) {
+          skipped += 1;
+          return;
+        }
+        const mappedStatus: StaffAttendanceStatus =
+          row.status === 'ABSENT' ? 'ABSENT' : row.status === 'LATE' ? 'HALF_DAY' : 'PRESENT';
+        const existingIdx = nextStaff.findIndex(
+          (r) => r.employeeId === emp.id && r.date === row.date
+        );
+        if (existingIdx >= 0) {
+          nextStaff[existingIdx] = { ...nextStaff[existingIdx], status: mappedStatus };
+        } else {
+          nextStaff.unshift({
+            id: uid('satt'),
+            employeeId: emp.id,
+            date: row.date,
+            status: mappedStatus,
+          });
+        }
+        matched += 1;
+      });
+      setState((prev) => ({ ...prev, staffAttendance: nextStaff }));
+    }
+    notify(`Biometric sync imported ${matched} punch records (${skipped} skipped).`);
+    return { matched, skipped };
+  };
+
   return (
     <ErpContext.Provider
       value={{
@@ -2419,6 +4129,8 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         syncNowToCloud,
         activeStudentId,
         setActiveStudentId,
+        activeEmployeeId,
+        setActiveEmployeeId,
         setActiveTenantId,
         setActiveRole,
         updateUpiConfig,
@@ -2466,6 +4178,10 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         updateExamRoom,
         addExamRoom,
         removeExamRoom,
+        reorderExamRoom,
+        setAllRoomsSeatingPattern,
+        updateExamBoardHeader,
+        bulkImportExamSchedules,
         updateInvigilationSettings,
         toggleInvigilationDuty,
         clearInvigilationOverrides,
@@ -2486,18 +4202,82 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         toggleLibraryBookIssue,
         addHostelRoom,
         updateHostelOccupancy,
+        assignStudentToHostelRoom,
+        removeStudentFromHostelRoom,
+        markHostelRollCall,
+        requestHostelGatePass,
+        updateHostelGatePassStatus,
         addTransportRoute,
+        assignStudentToBusRoute,
+        removeStudentFromBusRoute,
+        addBusLog,
+        addVendor,
         addStoreItem,
         adjustStoreStock,
         markStoreItemStatus,
+        addMaterialIndent,
+        updateIndentStatus,
+        issueIndentFromStock,
+        createPurchaseOrder,
+        approvePurchaseOrder,
+        receivePurchaseOrderGrn,
+        payPurchaseOrder,
+        addCampusAsset,
+        updateCampusAssetStatus,
+        addRepairTicket,
+        assignRepairTicket,
+        updateRepairTicketStatus,
+        completeAmcService,
         checkInVisitor,
         checkOutVisitor,
+        addGateMaterialLog,
+        addLessonPlan,
+        toggleLessonPlanDone,
+        submitAssignmentWork,
+        gradeAssignmentSubmission,
+        addStudentLeave,
+        updateStudentLeaveStatus,
+        markStaffDailyAttendance,
+        assignStaffShift,
+        addBacklogRegistration,
+        updateBacklogStatus,
+        addExamRecheck,
+        resolveExamRecheck,
+        updateNoDuesClearance,
+        addHoliday,
+        deleteHoliday,
         publishNotice,
         addPlacementDrive,
         registerStudentForDrive,
         updatePlacementStatus,
         addGrievance,
         updateGrievance,
+        publicSiteMode,
+        setPublicSiteMode,
+        loginModalOpen,
+        setLoginModalOpen,
+        activeDemoUser,
+        signInDemoAccount,
+        signOutDemoAccount,
+        updateWebsiteConfig,
+        toggleNoticeWebsite,
+        addScholarship,
+        updateScholarshipStatus,
+        addOfficeMail,
+        updateOfficeMailStatus,
+        addInternship,
+        updateInternship,
+        addStudentProject,
+        updateStudentProject,
+        addCommittee,
+        toggleCommitteeWebsite,
+        addCommitteeMeeting,
+        addCampusEvent,
+        toggleCampusEventWebsite,
+        bookFacility,
+        updateFacilityBookingStatus,
+        sendSimulatedAlert,
+        importBiometricAttendance,
       }}
     >
       {children}

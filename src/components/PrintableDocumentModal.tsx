@@ -1,11 +1,36 @@
 import React from 'react';
 import { Printer, X } from 'lucide-react';
 import { useErp } from '../state/ErpContext';
+import { PrintableDocumentPayload } from '../types/erp';
+
+const OFFICE_LABELS: Record<PrintableDocumentPayload['kind'], string> = {
+  HALL_TICKET: 'Exam Office',
+  FEE_RECEIPT: 'Accounts Office',
+  CERTIFICATE: 'Academic Office',
+  ID_CARD: 'Campus Office',
+  PAYSLIP: 'Accounts / Payroll Office',
+  GATE_PASS: 'Main Gate / Hostel Desk',
+  BUS_PASS: 'Transport Office',
+  PURCHASE_ORDER: 'Stores / Purchase Office',
+  GRN: 'Stores Office',
+  ISSUE_SLIP: 'Stores Office',
+  OFFER_LETTER: 'Admissions Office',
+  NO_DUES: 'Academic Office',
+  RELIEVING_LETTER: 'Career / Training Office',
+  PARTICIPATION_CERT: 'Student Activities Office',
+};
 
 export const PrintableDocumentModal: React.FC = () => {
   const { printableDoc, setPrintableDoc } = useErp();
 
   if (!printableDoc) return null;
+
+  const scheduleHeading =
+    printableDoc.kind === 'HALL_TICKET'
+      ? 'Exam Schedule'
+      : printableDoc.kind === 'CERTIFICATE'
+        ? 'Term Record'
+        : 'Details';
 
   return (
     <div
@@ -61,9 +86,7 @@ export const PrintableDocumentModal: React.FC = () => {
 
           {printableDoc.scheduleRows && printableDoc.scheduleRows.length > 0 && (
             <div className="pt-2">
-              <h4 className="text-xs font-semibold text-slate-700 mb-2">
-                Examination Schedule
-              </h4>
+              <h4 className="text-xs font-semibold text-slate-700 mb-2">{scheduleHeading}</h4>
               <table className="w-full border border-slate-200 text-left text-xs">
                 <thead className="bg-slate-50 text-slate-600">
                   <tr>
@@ -98,7 +121,9 @@ export const PrintableDocumentModal: React.FC = () => {
                 </div>
               )}
               <div className="text-xs font-semibold text-slate-900">Authorized Signatory</div>
-              <div className="text-[11px] text-slate-500">Office of the Principal / Controller</div>
+              <div className="text-[11px] text-slate-500">
+                {OFFICE_LABELS[printableDoc.kind] ?? 'Campus Office'}
+              </div>
             </div>
           </div>
         </div>

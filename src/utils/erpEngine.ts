@@ -76,8 +76,11 @@ export function buildPendingFeeMap(feeDues: StudentFeeDue[]): Map<string, number
   for (let i = 0; i < feeDues.length; i++) {
     const due = feeDues[i];
     if (due.status === 'WAIVED') continue;
-    const netPayable = Math.max(0, due.amountDue - due.concessionAmount + due.fineAmount);
-    const remaining = Math.max(0, netPayable - due.amountPaid);
+    const studentShare = Math.max(
+      0,
+      due.amountDue - due.concessionAmount - (due.sponsorAmount ?? 0) + due.fineAmount
+    );
+    const remaining = Math.max(0, studentShare - due.amountPaid);
     if (remaining > 0) {
       map.set(due.studentId, (map.get(due.studentId) ?? 0) + remaining);
     }
@@ -98,6 +101,7 @@ export interface HallTicketEligibility {
 /**
  * Blueprint §6 Cross-Wing Rule #2:
  * Join student_fee_dues (Wing 4) + student_attendance (Wing 2) before generating exam_seating_allocations (Wing 3).
+ * Approved Government / Scholarship / Sponsor shares do not block a student's Hall Ticket.
  */
 export function evaluateHallTicketEligibility(
   student: Student,
@@ -117,8 +121,11 @@ export function evaluateHallTicketEligibility(
   );
   const studentDues = feeDues.filter((d) => d.studentId === student.id && d.status !== 'WAIVED');
   const pendingFeeAmount = studentDues.reduce((sum, due) => {
-    const netPayable = Math.max(0, due.amountDue - due.concessionAmount + due.fineAmount);
-    const remaining = Math.max(0, netPayable - due.amountPaid);
+    const studentShare = Math.max(
+      0,
+      due.amountDue - due.concessionAmount - (due.sponsorAmount ?? 0) + due.fineAmount
+    );
+    const remaining = Math.max(0, studentShare - due.amountPaid);
     return sum + remaining;
   }, 0);
 

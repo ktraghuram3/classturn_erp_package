@@ -1,11 +1,17 @@
 import React, { useMemo, useState } from 'react';
 import {
   Award,
+  BookOpen,
+  Building2,
+  Bus,
+  CalendarDays,
   CheckCircle2,
   ClipboardList,
+  CreditCard,
   Printer,
   ShieldAlert,
   UserCheck,
+  Users,
   Wallet,
 } from 'lucide-react';
 import { useErp } from '../state/ErpContext';
@@ -14,6 +20,7 @@ import {
   evaluateAllHallTickets,
 } from '../utils/erpEngine';
 import { calculateGlobalGrade } from '../utils/globalLocale';
+import { SimulatedOnlinePayModal } from './SimulatedOnlinePayModal';
 
 export const StudentParentPortalView: React.FC = () => {
   const {
@@ -25,11 +32,20 @@ export const StudentParentPortalView: React.FC = () => {
     activeStudentId,
     setActiveStudentId,
     setPrintableDoc,
+    requestHostelGatePass,
   } = useErp();
 
   const [portalTab, setPortalTab] = useState<
-    'FEES' | 'RECEIPTS' | 'MARKS' | 'TRANSCRIPTS' | 'NOTICES'
+    'FEES' | 'RECEIPTS' | 'MARKS' | 'TRANSCRIPTS' | 'CAMPUS' | 'NOTICES'
   >('FEES');
+  const [outLeaveDate, setOutLeaveDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [outReturnDate, setOutReturnDate] = useState(() => {
+    const d = new Date();
+    d.setDate(d.getDate() + 2);
+    return d.toISOString().slice(0, 10);
+  });
+  const [outReason, setOutReason] = useState('');
+  const [onlinePayDueId, setOnlinePayDueId] = useState<string | null>(null);
 
   const student = useMemo(
     () => state.students.find((s) => s.id === activeStudentId) ?? state.students[0] ?? null,
@@ -111,6 +127,61 @@ export const StudentParentPortalView: React.FC = () => {
     [student, state.transcriptArchive]
   );
 
+  const mentor = useMemo(
+    () =>
+      student?.mentorEmployeeId
+        ? state.employees.find((e) => e.id === student.mentorEmployeeId) ?? null
+        : null,
+    [student, state.employees]
+  );
+
+  const myLibraryBooks = useMemo(() => {
+    if (!student) return [];
+    const todayMs = new Date(new Date().toISOString().slice(0, 10)).getTime();
+    return state.libraryBooks
+      .filter((b) => b.status === 'ISSUED' && b.issuedToStudentId === student.id)
+      .map((b) => {
+        const dueMs = b.dueDate ? new Date(b.dueDate).getTime() : todayMs;
+        const overdueDays =
+          b.dueDate && todayMs > dueMs ? Math.floor((todayMs - dueMs) / 86400000) : 0;
+        return { ...b, overdueDays, fine: overdueDays * 5 };
+      });
+  }, [student, state.libraryBooks]);
+
+  const myHostelRoom = useMemo(
+    () =>
+      student
+        ? state.hostelRooms.find((r) => (r.studentIds ?? []).includes(student.id)) ?? null
+        : null,
+    [student, state.hostelRooms]
+  );
+
+  const myOutPasses = useMemo(
+    () => (student ? state.hostelGatePasses.filter((p) => p.studentId === student.id) : []),
+    [student, state.hostelGatePasses]
+  );
+
+  const myBusRoute = useMemo(
+    () =>
+      student
+        ? state.transportRoutes.find((r) => (r.riderStudentIds ?? []).includes(student.id)) ?? null
+        : null,
+    [student, state.transportRoutes]
+  );
+
+  const myNoDues = useMemo(
+    () => (student ? state.noDuesRecords.find((n) => n.studentId === student.id) ?? null : null),
+    [student, state.noDuesRecords]
+  );
+
+  const upcomingHolidays = useMemo(() => {
+    const today = new Date().toISOString().slice(0, 10);
+    return [...state.holidays]
+      .filter((h) => h.date >= today)
+      .sort((a, b) => a.date.localeCompare(b.date))
+      .slice(0, 5);
+  }, [state.holidays]);
+
   const campusNotices = useMemo(() => {
     if (!student) return [];
     const rollLower = student.pinOrRollNo.toLowerCase();
@@ -129,10 +200,14 @@ export const StudentParentPortalView: React.FC = () => {
       .slice(0, 5);
   }, [state.notices, student]);
 
+  const isParentView = state.activeRole === 'Parent';
+
   if (!student) {
     return (
       <div className="rounded-xl border border-[#dadde1] bg-white p-8 text-center">
-        <h1 className="text-lg font-semibold text-slate-900">Student / Parent Portal</h1>
+        <h1 className="text-lg font-semibold text-slate-900">
+          {isParentView ? 'Parent Portal' : 'Student Portal'}
+        </h1>
         <p className="mt-2 text-sm text-slate-600">
           No students are enrolled in {activeTenant.name} yet. Switch to Super Admin or Principal in the sidebar to enroll students first.
         </p>
@@ -142,7 +217,7 @@ export const StudentParentPortalView: React.FC = () => {
 
   const totalPendingBalance = personalDues.reduce((sum, d) => {
     const net = Math.max(0, d.amountDue - d.concessionAmount + d.fineAmount);
-    return sum + Math.max(0, net - d.amountPaid);
+    return sum + Math.max(0, net - d.amountPaid - (d.sponsorAmount ?? 0));
   }, 0);
 
   const openHallTicketPrint = () => {
@@ -260,6 +335,69 @@ export const StudentParentPortalView: React.FC = () => {
     });
   };
 
+  const openBusPassPrint = () => {
+    if (!myBusRoute) return;
+    const stopName = myBusRoute.riderStops?.[student.id] ?? 'Main Campus Stop';
+    setPrintableDoc({
+      kind: 'BUS_PASS',
+      title: 'STUDENT BUS PASS',
+      subtitle: `${activeTenant.name} · Transport Office`,
+      serialNo: `BP-${student.pinOrRollNo}`,
+      issuedDate: new Date().toISOString().slice(0, 10),
+      fields: [
+        { label: 'Student Name', value: student.fullName },
+        { label: terminology.rollNoLabel, value: student.pinOrRollNo },
+        { label: 'Bus Route', value: myBusRoute.routeName },
+        { label: 'Bus Number', value: myBusRoute.vehicleNo },
+        { label: 'Boarding Stop', value: stopName },
+        { label: 'Driver Contact', value: `${myBusRoute.driverName} (${myBusRoute.driverPhone})` },
+      ],
+      footerNote: 'Show this pass when boarding the campus bus.',
+      barcodeValue: `BP-${student.pinOrRollNo}`,
+    });
+  };
+
+  const openOutPassPrint = (passId: string) => {
+    const pass = myOutPasses.find((p) => p.id === passId);
+    if (!pass) return;
+    setPrintableDoc({
+      kind: 'GATE_PASS',
+      title: 'HOSTEL OUT PASS',
+      subtitle: `${activeTenant.name} · Hostel Office`,
+      serialNo: `OP-${pass.id.slice(-6).toUpperCase()}`,
+      issuedDate: new Date().toISOString().slice(0, 10),
+      fields: [
+        { label: 'Student Name', value: student.fullName },
+        { label: terminology.rollNoLabel, value: student.pinOrRollNo },
+        {
+          label: 'Hostel Room',
+          value: myHostelRoom
+            ? `${myHostelRoom.blockName} · Room ${myHostelRoom.roomNo}`
+            : 'Hostel',
+        },
+        { label: 'Leave Date', value: pass.outDate },
+        { label: 'Return Date', value: pass.returnDate },
+        { label: 'Reason', value: pass.reason },
+        { label: 'Status', value: pass.status },
+      ],
+      footerNote: 'Show this approved pass at the main campus gate when leaving and returning.',
+      barcodeValue: `OP-${pass.id.slice(-6).toUpperCase()}`,
+    });
+  };
+
+  const handleRequestOutPass = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!myHostelRoom || !outReason.trim()) return;
+    requestHostelGatePass({
+      studentId: student.id,
+      roomNo: myHostelRoom.roomNo,
+      outDate: outLeaveDate,
+      returnDate: outReturnDate,
+      reason: outReason.trim(),
+    });
+    setOutReason('');
+  };
+
   return (
     <div className="space-y-6">
       {/* Private Student Portal Header */}
@@ -267,7 +405,9 @@ export const StudentParentPortalView: React.FC = () => {
         <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
           <div>
             <p className="text-xs font-semibold text-[#167c73]">
-              Private Student / Parent Self-Service Portal · Scoped to Individual Record Only
+              {isParentView
+                ? `Parent Portal · Guardian: ${student.guardianName} (${student.guardianPhone})`
+                : 'Student Portal · Personal Record Only'}
             </p>
             <h1 className="mt-1 text-2xl font-semibold tracking-tight text-slate-900">
               {student.fullName}
@@ -280,7 +420,7 @@ export const StudentParentPortalView: React.FC = () => {
           </div>
           <div className="flex flex-col gap-1.5 sm:items-end">
             <label htmlFor="portal-student-switch" className="text-[11px] font-medium text-slate-500">
-              Preview Individual Student Account (Privacy Scoped)
+              {isParentView ? 'Select Ward Record' : 'Preview Student Account'}
             </label>
             <select
               id="portal-student-switch"
@@ -385,6 +525,7 @@ export const StudentParentPortalView: React.FC = () => {
             ['RECEIPTS', `Receipts (${personalPayments.length + personalRefunds.length})`],
             ['MARKS', `Marks (${personalMarks.length})`],
             ['TRANSCRIPTS', `Transcripts (${personalTranscripts.length})`],
+            ['CAMPUS', 'My Campus'],
             ['NOTICES', `Notices (${campusNotices.length})`],
           ] as const
         ).map(([key, label]) => (
@@ -421,24 +562,33 @@ export const StudentParentPortalView: React.FC = () => {
                   <th className="px-4 py-2.5">Fee Head</th>
                   <th className="px-4 py-2.5 text-right">Net Due</th>
                   <th className="px-4 py-2.5 text-right">Paid</th>
-                  <th className="px-4 py-2.5 text-right">Balance</th>
+                  <th className="px-4 py-2.5 text-right">Your Balance</th>
                   <th className="px-4 py-2.5">Status</th>
+                  <th className="px-4 py-2.5 text-right">Action</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-200">
                 {personalDues.length === 0 ? (
                   <tr>
-                    <td colSpan={5} className="px-4 py-6 text-center text-slate-500">
+                    <td colSpan={6} className="px-4 py-6 text-center text-slate-500">
                       No fee dues billed for this student yet.
                     </td>
                   </tr>
                 ) : (
                   personalDues.map((d) => {
                     const net = Math.max(0, d.amountDue - d.concessionAmount + d.fineAmount);
-                    const bal = Math.max(0, net - d.amountPaid);
+                    const sponsorShare = d.sponsorAmount ?? 0;
+                    const bal = Math.max(0, net - d.amountPaid - sponsorShare);
                     return (
                       <tr key={d.id}>
-                        <td className="px-4 py-2.5 font-medium text-slate-900">{d.categoryName}</td>
+                        <td className="px-4 py-2.5">
+                          <div className="font-medium text-slate-900">{d.categoryName}</div>
+                          {sponsorShare > 0 && (
+                            <div className="text-[11px] font-medium text-[#167c73]">
+                              Grant / Sponsor Share: {formatMoney(sponsorShare)} (Hall Ticket Protected)
+                            </div>
+                          )}
+                        </td>
                         <td className="px-4 py-2.5 text-right font-mono tabular-nums">
                           {formatMoney(net)}
                         </td>
@@ -449,6 +599,20 @@ export const StudentParentPortalView: React.FC = () => {
                           {formatMoney(bal)}
                         </td>
                         <td className="px-4 py-2.5 font-semibold text-slate-700">{d.status}</td>
+                        <td className="px-4 py-2.5 text-right">
+                          {bal > 0 ? (
+                            <button
+                              type="button"
+                              onClick={() => setOnlinePayDueId(d.id)}
+                              className="inline-flex items-center gap-1 rounded-md bg-[#167c73] px-2.5 py-1 text-xs font-medium text-white hover:bg-[#11635b] whitespace-nowrap"
+                            >
+                              <CreditCard className="h-3.5 w-3.5" aria-hidden="true" />
+                              Pay Online
+                            </button>
+                          ) : (
+                            <span className="text-xs font-medium text-emerald-700">Cleared</span>
+                          )}
+                        </td>
                       </tr>
                     );
                   })
@@ -456,6 +620,29 @@ export const StudentParentPortalView: React.FC = () => {
               </tbody>
             </table>
           </div>
+          {(() => {
+            const activePayDue = onlinePayDueId
+              ? personalDues.find((d) => d.id === onlinePayDueId) ?? null
+              : null;
+            if (!activePayDue) return null;
+            const net = Math.max(
+              0,
+              activePayDue.amountDue - activePayDue.concessionAmount + activePayDue.fineAmount
+            );
+            const bal = Math.max(
+              0,
+              net - activePayDue.amountPaid - (activePayDue.sponsorAmount ?? 0)
+            );
+            return (
+              <SimulatedOnlinePayModal
+                dueId={activePayDue.id}
+                studentName={student.fullName}
+                categoryName={activePayDue.categoryName}
+                amount={bal}
+                onClose={() => setOnlinePayDueId(null)}
+              />
+            );
+          })()}
         </section>
       )}
 
@@ -589,26 +776,301 @@ export const StudentParentPortalView: React.FC = () => {
         </section>
       )}
 
-      {/* TAB 5: CAMPUS NOTICES */}
-      {portalTab === 'NOTICES' && (
-        <section className="rounded-xl border border-[#dadde1] bg-white p-5">
-          <h2 className="text-base font-semibold text-slate-900">Campus Notices</h2>
-          {campusNotices.length === 0 ? (
-            <p className="mt-2 text-xs text-slate-500">No campus notices posted yet.</p>
-          ) : (
-            <div className="mt-3 divide-y divide-slate-200">
-              {campusNotices.map((n) => (
-                <div key={n.id} className="py-2.5">
-                  <div className="flex items-center justify-between gap-2 text-xs">
-                    <span className="font-semibold text-slate-900">{n.title}</span>
-                    <span className="font-mono text-slate-500">{n.publishedAt.slice(0, 10)}</span>
-                  </div>
-                  <p className="mt-0.5 text-xs text-slate-600">{n.body}</p>
-                </div>
-              ))}
+      {/* TAB 5: MY CAMPUS */}
+      {portalTab === 'CAMPUS' && (
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+          {/* Faculty Mentor */}
+          <section className="rounded-xl border border-[#dadde1] bg-white p-5 space-y-2">
+            <div className="flex items-center gap-2">
+              <Users className="h-4 w-4 text-[#167c73]" aria-hidden="true" />
+              <h2 className="text-base font-semibold text-slate-900">Faculty Mentor</h2>
             </div>
+            {mentor ? (
+              <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-3 text-xs space-y-1">
+                <p className="font-semibold text-slate-900">{mentor.fullName}</p>
+                <p className="text-slate-600">
+                  {mentor.designation} · {deptMap.get(mentor.departmentId)?.name ?? mentor.departmentId}
+                </p>
+                <p className="font-mono text-slate-600">{mentor.email}</p>
+                {mentor.phone && <p className="font-mono text-slate-600">{mentor.phone}</p>}
+              </div>
+            ) : (
+              <p className="text-xs text-slate-500">No faculty mentor assigned yet.</p>
+            )}
+          </section>
+
+          {/* My Library Books */}
+          <section className="rounded-xl border border-[#dadde1] bg-white p-5 space-y-2">
+            <div className="flex items-center gap-2">
+              <BookOpen className="h-4 w-4 text-[#167c73]" aria-hidden="true" />
+              <h2 className="text-base font-semibold text-slate-900">
+                My Library Books ({myLibraryBooks.length})
+              </h2>
+            </div>
+            {myLibraryBooks.length === 0 ? (
+              <p className="text-xs text-slate-500">No library books issued right now.</p>
+            ) : (
+              <div className="divide-y divide-slate-200 border-t border-slate-200 text-xs">
+                {myLibraryBooks.map((book) => (
+                  <div key={book.id} className="flex items-center justify-between gap-2 py-2">
+                    <div className="min-w-0">
+                      <p className="font-medium text-slate-900 truncate">{book.title}</p>
+                      <p className="font-mono text-[11px] text-slate-500">
+                        {book.barcode} · Due {book.dueDate ?? '—'}
+                      </p>
+                    </div>
+                    <div className="shrink-0 text-right font-mono tabular-nums">
+                      {book.fine > 0 ? (
+                        <span className="font-semibold text-red-700">
+                          Fine {formatMoney(book.fine)} ({book.overdueDays}d late)
+                        </span>
+                      ) : (
+                        <span className="font-medium text-emerald-700">On Time</span>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+
+          {/* My Hostel Room and Out Pass */}
+          <section className="rounded-xl border border-[#dadde1] bg-white p-5 space-y-3">
+            <div className="flex items-center gap-2">
+              <Building2 className="h-4 w-4 text-[#167c73]" aria-hidden="true" />
+              <h2 className="text-base font-semibold text-slate-900">Hostel Room / Out Pass</h2>
+            </div>
+            {myHostelRoom ? (
+              <>
+                <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-3 text-xs space-y-1">
+                  <p className="font-semibold text-slate-900">
+                    {myHostelRoom.blockName} · Room {myHostelRoom.roomNo}
+                  </p>
+                  <p className="text-slate-600">
+                    Warden: {myHostelRoom.wardenName} · Monthly Mess Fee:{' '}
+                    <span className="font-mono tabular-nums">
+                      {formatMoney(myHostelRoom.monthlyMessFee)}
+                    </span>
+                  </p>
+                </div>
+
+                {!isParentView && (
+                  <form
+                    onSubmit={handleRequestOutPass}
+                    className="rounded-lg border border-slate-200 bg-white p-3 space-y-2.5"
+                  >
+                    <p className="text-xs font-semibold text-slate-800">Request Out Pass</p>
+                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                      <div>
+                        <label
+                          htmlFor="portal-out-leave"
+                          className="block text-[11px] text-slate-500"
+                        >
+                          Leave Date
+                        </label>
+                        <input
+                          id="portal-out-leave"
+                          type="date"
+                          value={outLeaveDate}
+                          onChange={(e) => setOutLeaveDate(e.target.value)}
+                          required
+                          className="mt-0.5 w-full rounded-md border border-slate-300 px-2.5 py-1.5 text-xs font-mono"
+                        />
+                      </div>
+                      <div>
+                        <label
+                          htmlFor="portal-out-return"
+                          className="block text-[11px] text-slate-500"
+                        >
+                          Return Date
+                        </label>
+                        <input
+                          id="portal-out-return"
+                          type="date"
+                          value={outReturnDate}
+                          onChange={(e) => setOutReturnDate(e.target.value)}
+                          required
+                          className="mt-0.5 w-full rounded-md border border-slate-300 px-2.5 py-1.5 text-xs font-mono"
+                        />
+                      </div>
+                    </div>
+                    <div className="flex flex-col gap-2 sm:flex-row">
+                      <input
+                        type="text"
+                        value={outReason}
+                        onChange={(e) => setOutReason(e.target.value)}
+                        placeholder="Reason (e.g. Going home for weekend)"
+                        required
+                        className="flex-1 rounded-md border border-slate-300 px-2.5 py-1.5 text-xs"
+                      />
+                      <button
+                        type="submit"
+                        className="rounded-md bg-[#167c73] px-3 py-1.5 text-xs font-medium text-white hover:bg-[#11635b] whitespace-nowrap"
+                      >
+                        Send Request
+                      </button>
+                    </div>
+                  </form>
+                )}
+
+                {myOutPasses.length > 0 && (
+                  <div className="divide-y divide-slate-200 border-t border-slate-200 text-xs">
+                    {myOutPasses.map((pass) => (
+                      <div key={pass.id} className="flex items-center justify-between gap-2 py-2">
+                        <div className="min-w-0">
+                          <p className="font-mono text-slate-800 tabular-nums">
+                            {pass.outDate} to {pass.returnDate}
+                          </p>
+                          <p className="text-slate-600 truncate">{pass.reason}</p>
+                        </div>
+                        <div className="flex items-center gap-2 shrink-0">
+                          <span
+                            className={`font-semibold ${
+                              pass.status === 'APPROVED' || pass.status === 'OUT'
+                                ? 'text-emerald-700'
+                                : pass.status === 'REJECTED'
+                                  ? 'text-red-700'
+                                  : 'text-slate-700'
+                            }`}
+                          >
+                            {pass.status}
+                          </span>
+                          {(pass.status === 'APPROVED' || pass.status === 'OUT') && (
+                            <button
+                              type="button"
+                              onClick={() => openOutPassPrint(pass.id)}
+                              className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2 py-1 text-[11px] font-medium text-slate-800 hover:bg-slate-50"
+                            >
+                              <Printer className="h-3 w-3 text-[#167c73]" aria-hidden="true" />
+                              Print Pass
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </>
+            ) : (
+              <p className="text-xs text-slate-500">Day scholar (no hostel room assigned).</p>
+            )}
+          </section>
+
+          {/* My Bus Route and No Dues */}
+          <div className="space-y-4">
+            <section className="rounded-xl border border-[#dadde1] bg-white p-5 space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Bus className="h-4 w-4 text-[#167c73]" aria-hidden="true" />
+                  <h2 className="text-base font-semibold text-slate-900">My Bus Route</h2>
+                </div>
+                {myBusRoute && (
+                  <button
+                    type="button"
+                    onClick={openBusPassPrint}
+                    className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-800 hover:bg-slate-50"
+                  >
+                    <Printer className="h-3 w-3 text-[#167c73]" aria-hidden="true" />
+                    Print Bus Pass
+                  </button>
+                )}
+              </div>
+              {myBusRoute ? (
+                <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-3 text-xs space-y-1">
+                  <p className="font-semibold text-slate-900">
+                    {myBusRoute.routeName} ({myBusRoute.vehicleNo})
+                  </p>
+                  <p className="text-slate-600">
+                    Stop: {myBusRoute.riderStops?.[student.id] ?? 'Main Campus Stop'}
+                  </p>
+                  <p className="text-slate-600">
+                    Driver: {myBusRoute.driverName} ·{' '}
+                    <span className="font-mono">{myBusRoute.driverPhone}</span>
+                  </p>
+                  <p className="text-slate-600">
+                    Route Stops: {myBusRoute.stops.join(' · ')}
+                  </p>
+                </div>
+              ) : (
+                <p className="text-xs text-slate-500">No campus bus route assigned.</p>
+              )}
+            </section>
+
+            <section className="rounded-xl border border-[#dadde1] bg-white p-5 space-y-2.5">
+              <h2 className="text-base font-semibold text-slate-900">No Dues Check</h2>
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-5 text-xs">
+                {(
+                  [
+                    ['Library', myNoDues ? myNoDues.libraryOk : myLibraryBooks.length === 0],
+                    ['Hostel', myNoDues ? myNoDues.hostelOk : !myHostelRoom],
+                    ['Accounts', myNoDues ? myNoDues.accountsOk : totalPendingBalance === 0],
+                    ['Lab', myNoDues ? myNoDues.labOk : false],
+                    ['Sports', myNoDues ? myNoDues.sportsOk : false],
+                  ] as const
+                ).map(([dept, cleared]) => (
+                  <div
+                    key={dept}
+                    className="rounded-lg border border-slate-200 bg-slate-50/70 px-2.5 py-2 text-center"
+                  >
+                    <p className="text-[11px] text-slate-500">{dept}</p>
+                    <p
+                      className={`mt-0.5 font-semibold ${
+                        cleared ? 'text-emerald-700' : 'text-amber-700'
+                      }`}
+                    >
+                      {cleared ? 'Clear' : 'Pending'}
+                    </p>
+                  </div>
+                ))}
+              </div>
+            </section>
+          </div>
+        </div>
+      )}
+
+      {/* TAB 6: CAMPUS NOTICES AND HOLIDAYS */}
+      {portalTab === 'NOTICES' && (
+        <div className="space-y-4">
+          <section className="rounded-xl border border-[#dadde1] bg-white p-5">
+            <h2 className="text-base font-semibold text-slate-900">Campus Notices</h2>
+            {campusNotices.length === 0 ? (
+              <p className="mt-2 text-xs text-slate-500">No campus notices posted yet.</p>
+            ) : (
+              <div className="mt-3 divide-y divide-slate-200">
+                {campusNotices.map((n) => (
+                  <div key={n.id} className="py-2.5">
+                    <div className="flex items-center justify-between gap-2 text-xs">
+                      <span className="font-semibold text-slate-900">{n.title}</span>
+                      <span className="font-mono text-slate-500">{n.publishedAt.slice(0, 10)}</span>
+                    </div>
+                    <p className="mt-0.5 text-xs text-slate-600">{n.body}</p>
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+
+          {upcomingHolidays.length > 0 && (
+            <section className="rounded-xl border border-[#dadde1] bg-white p-5">
+              <div className="flex items-center gap-2">
+                <CalendarDays className="h-4 w-4 text-[#167c73]" aria-hidden="true" />
+                <h2 className="text-base font-semibold text-slate-900">Upcoming Campus Dates</h2>
+              </div>
+              <div className="mt-3 grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+                {upcomingHolidays.map((h) => (
+                  <div
+                    key={h.id}
+                    className="rounded-lg border border-slate-200 bg-slate-50/70 px-3 py-2 text-xs"
+                  >
+                    <p className="font-mono font-semibold text-[#167c73] tabular-nums">{h.date}</p>
+                    <p className="mt-0.5 font-semibold text-slate-900">{h.title}</p>
+                    <p className="text-[11px] text-slate-500">{h.kind}</p>
+                  </div>
+                ))}
+              </div>
+            </section>
           )}
-        </section>
+        </div>
       )}
     </div>
   );

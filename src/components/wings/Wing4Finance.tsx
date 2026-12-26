@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import QRCode from 'qrcode';
 import {
   CheckCircle2,
+  CreditCard,
   Download,
   Landmark,
   MessageCircle,
@@ -25,8 +26,10 @@ import {
 import { generateUniversalGlCsv } from '../../utils/globalLocale';
 import { triggerFileDownload } from '../../utils/downloads';
 import { PaginationBar } from '../PaginationBar';
+import { Wing4GrantsPanel } from './Wing4GrantsPanel';
+import { SimulatedOnlinePayModal } from '../SimulatedOnlinePayModal';
 
-type Wing4Tab = 'DUES' | 'RECEIPTS' | 'REFUNDS' | 'EXPENSES' | 'PAYMENT_SETUP';
+type Wing4Tab = 'DUES' | 'GRANTS' | 'RECEIPTS' | 'REFUNDS' | 'EXPENSES' | 'PAYMENT_SETUP';
 
 export const Wing4Finance: React.FC = () => {
   const {
@@ -75,6 +78,9 @@ export const Wing4Finance: React.FC = () => {
   const [customGrantAmt, setCustomGrantAmt] = useState('');
   const [installmentError, setInstallmentError] = useState<string | null>(null);
 
+  // Simulated Online Pay Modal state
+  const [onlinePayDueId, setOnlinePayDueId] = useState<string | null>(null);
+
   // Dynamic UPI QR Modal state
   const [qrModalDueId, setQrModalDueId] = useState<string | null>(null);
   const [qrDataUrl, setQrDataUrl] = useState<string>('');
@@ -104,24 +110,27 @@ export const Wing4Finance: React.FC = () => {
     [state.students]
   );
 
+  const isStudentPortal = state.activeRole === 'Student' || state.activeRole === 'Parent';
+  const scopedStudentId = isStudentPortal ? activeStudentId ?? state.students[0]?.id ?? null : null;
+
   const financialSummary = useMemo(() => {
     let totalDue = 0;
     let totalCollected = 0;
     let totalConcessions = 0;
     let totalPending = 0;
     state.feeDues.forEach((d) => {
+      if (scopedStudentId && d.studentId !== scopedStudentId) return;
       const net = Math.max(0, d.amountDue - d.concessionAmount + d.fineAmount);
       totalDue += net;
       totalCollected += d.amountPaid;
       totalConcessions += d.concessionAmount;
       totalPending += Math.max(0, net - d.amountPaid);
     });
-    const totalExpenses = state.ledgerExpenses.reduce((sum, e) => sum + e.amount, 0);
+    const totalExpenses = isStudentPortal
+      ? 0
+      : state.ledgerExpenses.reduce((sum, e) => sum + e.amount, 0);
     return { totalDue, totalCollected, totalConcessions, totalPending, totalExpenses };
-  }, [state.feeDues, state.ledgerExpenses]);
-
-  const isStudentPortal = state.activeRole === 'Student / Parent';
-  const scopedStudentId = isStudentPortal ? activeStudentId ?? state.students[0]?.id ?? null : null;
+  }, [state.feeDues, state.ledgerExpenses, scopedStudentId, isStudentPortal]);
 
   const filteredDues = useMemo(() => {
     const q = dueSearch.trim().toLowerCase();
@@ -359,15 +368,17 @@ export const Wing4Finance: React.FC = () => {
           </h1>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={handleGlobalGlCsvExport}
-            className="inline-flex items-center gap-2 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-medium text-slate-800 hover:bg-slate-50 whitespace-nowrap shrink-0"
-          >
-            <Download className="h-3.5 w-3.5" aria-hidden="true" />
-            Export Global GL CSV
-          </button>
-          {regionProfile.supportsUpiQr && (
+          {rolePermissions.canManageFinance && (
+            <button
+              type="button"
+              onClick={handleGlobalGlCsvExport}
+              className="inline-flex items-center gap-2 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-medium text-slate-800 hover:bg-slate-50 whitespace-nowrap shrink-0"
+            >
+              <Download className="h-3.5 w-3.5" aria-hidden="true" />
+              Export Global GL CSV
+            </button>
+          )}
+          {rolePermissions.canManageFinance && regionProfile.supportsUpiQr && (
             <button
               type="button"
               onClick={handleTallyExport}
@@ -385,31 +396,34 @@ export const Wing4Finance: React.FC = () => {
             {(
               [
                 ['DUES', `Fee Dues (${filteredDues.length})`],
+                ['GRANTS', `Grants (${state.scholarships.length})`],
                 ['RECEIPTS', `Receipts (${filteredPayments.length})`],
                 ['REFUNDS', `Refunds (${filteredRefunds.length})`],
-                ...(!isStudentPortal
-                  ? ([
-                      ['EXPENSES', `Cashbook (${state.ledgerExpenses.length})`],
-                      ['PAYMENT_SETUP', 'Payment Setup'],
-                    ] as const)
-                  : []),
+                ['EXPENSES', `Cashbook (${state.ledgerExpenses.length})`],
+                ['PAYMENT_SETUP', 'Payment Setup'],
               ] as const
-            ).map(([key, label]) => (
-              <button
-                key={key}
-                type="button"
-                role="tab"
-                aria-selected={tab === key}
-                onClick={() => setTab(key)}
-                className={`rounded-md px-3 py-1.5 text-xs font-medium whitespace-nowrap shrink-0 ${
-                  tab === key
-                    ? 'bg-white text-[#167c73] shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                {label}
-              </button>
-            ))}
+            )
+              .filter(([key]) =>
+                (rolePermissions.allowedSubTabs.WING_4 ?? ['DUES', 'GRANTS', 'RECEIPTS', 'REFUNDS']).includes(
+                  key
+                )
+              )
+              .map(([key, label]) => (
+                <button
+                  key={key}
+                  type="button"
+                  role="tab"
+                  aria-selected={tab === key}
+                  onClick={() => setTab(key)}
+                  className={`rounded-md px-3 py-1.5 text-xs font-medium whitespace-nowrap shrink-0 ${
+                    tab === key
+                      ? 'bg-white text-[#167c73] shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
           </div>
         </div>
       </div>
@@ -417,13 +431,17 @@ export const Wing4Finance: React.FC = () => {
       {/* KPI Strip */}
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
         <div className="rounded-xl border border-slate-200 bg-white p-4">
-          <p className="text-xs text-slate-500">Total Fee Collected</p>
+          <p className="text-xs text-slate-500">
+            {isStudentPortal ? 'Total Paid' : 'Total Fee Collected'}
+          </p>
           <p className="mt-1 font-mono text-2xl font-semibold text-emerald-700 tabular-nums">
             {formatMoney(financialSummary.totalCollected)}
           </p>
         </div>
         <div className="rounded-xl border border-slate-200 bg-white p-4">
-          <p className="text-xs text-slate-500">Pending Dues (Defaulters)</p>
+          <p className="text-xs text-slate-500">
+            {isStudentPortal ? 'Pending Balance' : 'Pending Dues (Defaulters)'}
+          </p>
           <p className="mt-1 font-mono text-2xl font-semibold text-red-700 tabular-nums">
             {formatMoney(financialSummary.totalPending)}
           </p>
@@ -435,9 +453,13 @@ export const Wing4Finance: React.FC = () => {
           </p>
         </div>
         <div className="rounded-xl border border-slate-200 bg-white p-4">
-          <p className="text-xs text-slate-500">Recorded Expenses</p>
+          <p className="text-xs text-slate-500">
+            {isStudentPortal ? 'Receipts Issued' : 'Recorded Expenses'}
+          </p>
           <p className="mt-1 font-mono text-2xl font-semibold text-slate-900 tabular-nums">
-            {formatMoney(financialSummary.totalExpenses)}
+            {isStudentPortal
+              ? filteredPayments.length
+              : formatMoney(financialSummary.totalExpenses)}
           </p>
         </div>
       </div>
@@ -522,7 +544,8 @@ export const Wing4Finance: React.FC = () => {
                     0,
                     due.amountDue - due.concessionAmount + due.fineAmount
                   );
-                  const balance = Math.max(0, netPayable - due.amountPaid);
+                  const sponsorShare = due.sponsorAmount ?? 0;
+                  const balance = Math.max(0, netPayable - due.amountPaid - sponsorShare);
                   const defaultMode: PaymentMode = regionProfile.supportsUpiQr
                     ? 'UPI'
                     : 'BANK_TRANSFER';
@@ -545,6 +568,9 @@ export const Wing4Finance: React.FC = () => {
                           {due.fineAmount > 0 ? ` · Fine ${formatMoney(due.fineAmount)}` : ''}
                           {due.concessionAmount > 0
                             ? ` · Concession -${formatMoney(due.concessionAmount)}`
+                            : ''}
+                          {sponsorShare > 0
+                            ? ` · Grant Share ${formatMoney(sponsorShare)}`
                             : ''}
                         </div>
                       </td>
@@ -660,6 +686,14 @@ export const Wing4Finance: React.FC = () => {
                                 Remind
                               </a>
                             )}
+                            <button
+                              type="button"
+                              onClick={() => setOnlinePayDueId(due.id)}
+                              className="inline-flex items-center gap-1 rounded-md border border-[#b7dcd8] bg-[#edf7f6] px-2.5 py-1.5 text-xs font-medium text-[#0d4f49] hover:bg-[#dcefeb] whitespace-nowrap"
+                            >
+                              <CreditCard className="h-3.5 w-3.5" aria-hidden="true" />
+                              Pay Online
+                            </button>
                             {rolePermissions.canManageFinance && (
                               <>
                                 <button
@@ -1624,6 +1658,27 @@ export const Wing4Finance: React.FC = () => {
             </div>
           );
         })()}
+
+      {tab === 'GRANTS' && <Wing4GrantsPanel />}
+
+      {(() => {
+        const payDue = onlinePayDueId
+          ? state.feeDues.find((d) => d.id === onlinePayDueId) ?? null
+          : null;
+        if (!payDue) return null;
+        const payStu = studentMap.get(payDue.studentId);
+        const net = Math.max(0, payDue.amountDue - payDue.concessionAmount + payDue.fineAmount);
+        const payBal = Math.max(0, net - payDue.amountPaid - (payDue.sponsorAmount ?? 0));
+        return (
+          <SimulatedOnlinePayModal
+            dueId={payDue.id}
+            studentName={payStu?.fullName ?? payDue.studentId}
+            categoryName={payDue.categoryName}
+            amount={payBal}
+            onClose={() => setOnlinePayDueId(null)}
+          />
+        );
+      })()}
     </div>
   );
 };

@@ -37,8 +37,33 @@ export type UserRoleName =
   | 'Principal'
   | 'HOD'
   | 'Faculty'
+  | 'Exam Cell'
+  | 'Admissions'
   | 'Accounts'
-  | 'Student / Parent';
+  | 'HR'
+  | 'Placement'
+  | 'Librarian'
+  | 'Warden'
+  | 'Transport'
+  | 'Security'
+  | 'Stores'
+  | 'Maintenance'
+  | 'Staff'
+  | 'Student'
+  | 'Parent';
+
+export type StaffGroup =
+  | 'Teaching'
+  | 'Labs'
+  | 'Office'
+  | 'Library'
+  | 'Hostel'
+  | 'Transport'
+  | 'Security'
+  | 'Maintenance'
+  | 'Housekeeping';
+
+export type EmploymentType = 'Permanent' | 'Contract' | 'Outsourced' | 'Visiting';
 
 export interface Tenant {
   id: string;
@@ -140,7 +165,18 @@ export interface Student {
   email: string;
   cgpa: number;
   backlogs: number;
+  mentorEmployeeId?: string;
   status: StudentStatus;
+}
+
+export interface NoDuesClearance {
+  studentId: string;
+  libraryOk: boolean;
+  hostelOk: boolean;
+  accountsOk: boolean;
+  labOk: boolean;
+  sportsOk: boolean;
+  updatedAt: string;
 }
 
 export type CertificateType = 'BONAFIDE' | 'STUDY' | 'CONDUCT' | 'TC' | 'MIGRATION';
@@ -205,6 +241,40 @@ export interface Assignment {
   totalStudents: number;
 }
 
+export interface LessonPlan {
+  id: string;
+  subjectId: string;
+  unitTitle: string;
+  notes: string;
+  linkUrl?: string;
+  plannedDate: string;
+  status: 'PLANNED' | 'DONE';
+}
+
+export interface AssignmentSubmission {
+  id: string;
+  assignmentId: string;
+  studentId: string;
+  answerText: string;
+  linkUrl?: string;
+  submittedAt: string;
+  marks?: number;
+  remarks?: string;
+  status: 'SUBMITTED' | 'GRADED';
+}
+
+export interface StudentLeave {
+  id: string;
+  studentId: string;
+  leaveType: 'LEAVE' | 'MEDICAL' | 'ON_DUTY';
+  startDate: string;
+  endDate: string;
+  reason: string;
+  status: 'PENDING' | 'APPROVED' | 'REJECTED';
+  approvedBy?: string;
+  createdAt: string;
+}
+
 // WING 3: EXAMINATION, GRADEBOOK & OBE
 export interface Exam {
   id: string;
@@ -256,6 +326,28 @@ export interface OnlineQuestion {
   coCode: string;
 }
 
+export interface BacklogRegistration {
+  id: string;
+  studentId: string;
+  subjectId: string;
+  examName: string;
+  feePaid: boolean;
+  status: 'APPLIED' | 'APPROVED' | 'CLEARED';
+  createdAt: string;
+}
+
+export interface ExamRecheckRequest {
+  id: string;
+  studentId: string;
+  subjectId: string;
+  kind: 'RECHECK' | 'MALPRACTICE';
+  oldMarks: number;
+  newMarks?: number;
+  notes: string;
+  status: 'OPEN' | 'DONE';
+  createdAt: string;
+}
+
 // WING 4: FINANCE, FEES & ACCOUNTING
 export interface FeeStructure {
   id: string;
@@ -276,9 +368,22 @@ export interface StudentFeeDue {
   amountDue: number;
   amountPaid: number;
   concessionAmount: number;
+  sponsorAmount?: number; // Govt grant / scholarship / sponsor share protected from Hall Ticket hold
   fineAmount: number;
   dueDate: string;
   status: FeeDueStatus;
+}
+
+export interface ScholarshipGrant {
+  id: string;
+  studentId: string;
+  schemeName: string;
+  grantType: 'GOVT_AID' | 'MERIT' | 'NEED_BURSARY' | 'SPONSOR';
+  applicationNo: string;
+  amount: number;
+  status: 'APPLIED' | 'APPROVED' | 'DISBURSED' | 'REJECTED';
+  academicYear: string;
+  updatedAt: string;
 }
 
 export type PaymentMode =
@@ -319,6 +424,8 @@ export interface Employee {
   employeeCode: string;
   fullName: string;
   departmentId: string;
+  staffGroup?: StaffGroup;
+  employmentType?: EmploymentType;
   designation: string;
   joiningDate: string;
   qualification: string;
@@ -358,6 +465,23 @@ export interface PayrollRun {
   status: 'PROCESSED' | 'DISBURSED';
 }
 
+export type StaffAttendanceStatus = 'PRESENT' | 'ABSENT' | 'HALF_DAY' | 'LEAVE';
+
+export interface StaffAttendanceRecord {
+  id: string;
+  employeeId: string;
+  date: string;
+  status: StaffAttendanceStatus;
+}
+
+export interface StaffShift {
+  id: string;
+  employeeId: string;
+  shiftName: 'Morning' | 'Evening' | 'Night';
+  dutyPost: string;
+  effectiveDate: string;
+}
+
 // WING 6: CAMPUS OPERATIONS
 export interface LibraryBook {
   id: string;
@@ -368,6 +492,7 @@ export interface LibraryBook {
   rackLocation: string;
   status: 'AVAILABLE' | 'ISSUED' | 'RESERVED';
   issuedToStudentId?: string;
+  issuedToEmployeeId?: string;
   dueDate?: string;
 }
 
@@ -377,8 +502,31 @@ export interface HostelRoom {
   roomNo: string;
   capacity: number;
   occupiedCount: number;
+  studentIds?: string[];
   wardenName: string;
   monthlyMessFee: number;
+}
+
+export interface HostelRollCall {
+  id: string;
+  date: string;
+  roomId: string;
+  studentId: string;
+  status: 'IN_ROOM' | 'OUT' | 'HOME';
+}
+
+export interface HostelGatePass {
+  id: string;
+  passNo: string;
+  studentId: string;
+  roomNo: string;
+  reason: string;
+  outDate: string;
+  returnDate: string;
+  status: 'PENDING' | 'APPROVED' | 'REJECTED' | 'OUT' | 'RETURNED';
+  approvedBy?: string;
+  outTime?: string;
+  inTime?: string;
 }
 
 export interface TransportRoute {
@@ -389,28 +537,205 @@ export interface TransportRoute {
   driverPhone: string;
   capacity: number;
   assignedSeats: number;
+  riderStudentIds?: string[];
+  riderStops?: Record<string, string>;
+  insuranceExpiry?: string;
+  fitnessExpiry?: string;
+  permitExpiry?: string;
   stops: string[];
+}
+
+export interface BusLog {
+  id: string;
+  routeId: string;
+  date: string;
+  kind: 'FUEL' | 'SERVICE';
+  liters?: number;
+  cost: number;
+  odometerKm: number;
+  notes: string;
+}
+
+export interface VendorRecord {
+  id: string;
+  name: string;
+  category: string;
+  phone: string;
+  taxId?: string;
+  city: string;
 }
 
 export interface StoreInventoryItem {
   id: string;
   itemCode: string;
   name: string;
-  category: 'Lab Consumables' | 'Electronics' | 'Furniture' | 'Stationery';
+  category:
+    | 'Lab Consumables'
+    | 'Electronics'
+    | 'Furniture'
+    | 'Stationery'
+    | 'Cleaning'
+    | 'Medical'
+    | 'Sports'
+    | 'Maintenance Spares';
   quantityInStock: number;
   reorderLevel: number;
   unitPrice: number;
   status: 'ACTIVE' | 'CONDEMNED' | 'EWASTE_DISPOSED';
 }
 
+export type IndentStatus =
+  | 'PENDING'
+  | 'HOD_APPROVED'
+  | 'APPROVED'
+  | 'ISSUED'
+  | 'PO_RAISED'
+  | 'COMPLETED'
+  | 'REJECTED';
+
+export interface MaterialIndent {
+  id: string;
+  indentNo: string;
+  requestedByEmployeeId?: string;
+  requestedByName: string;
+  departmentId: string;
+  category:
+    | 'Stationery'
+    | 'Lab Consumables'
+    | 'Equipment'
+    | 'IT Spares'
+    | 'Cleaning'
+    | 'Medical'
+    | 'Maintenance Spares'
+    | 'Event';
+  itemName: string;
+  storeItemId?: string;
+  quantity: number;
+  unit: string;
+  urgency: 'LOW' | 'NORMAL' | 'URGENT';
+  purpose: string;
+  linkedTicketId?: string;
+  status: IndentStatus;
+  approvedBy?: string;
+  issuedAt?: string;
+  createdAt: string;
+}
+
+export type PurchaseOrderStatus = 'QUOTATION' | 'PO_APPROVED' | 'RECEIVED_GRN' | 'PAID';
+
+export interface PurchaseOrder {
+  id: string;
+  poNo: string;
+  indentId?: string;
+  vendorName: string;
+  vendorPhone: string;
+  itemName: string;
+  category: StoreInventoryItem['category'] | 'Equipment';
+  isAssetEquipment?: boolean;
+  quantity: number;
+  unitPrice: number;
+  totalAmount: number;
+  quoteCount: number;
+  status: PurchaseOrderStatus;
+  grnNo?: string;
+  receivedDate?: string;
+  inspectedBy?: string;
+  invoiceNo?: string;
+  voucherNo?: string;
+  createdAt: string;
+}
+
+export interface CampusAsset {
+  id: string;
+  assetTag: string;
+  name: string;
+  category:
+    | 'Computer / IT'
+    | 'Projector / AV'
+    | 'Lab Equipment'
+    | 'Furniture'
+    | 'Electrical / UPS'
+    | 'Vehicle'
+    | 'Security / CCTV';
+  location: string;
+  departmentId: string;
+  custodianEmployeeId?: string;
+  purchaseDate: string;
+  purchaseCost: number;
+  warrantyUntil: string;
+  amcVendor?: string;
+  status: 'WORKING' | 'UNDER_REPAIR' | 'CONDEMNED' | 'DISPOSED';
+  lastServiceDate?: string;
+}
+
+export type RepairTicketStatus = 'OPEN' | 'ASSIGNED' | 'WAITING_PARTS' | 'FIXED' | 'CLOSED';
+
+export interface RepairTicket {
+  id: string;
+  ticketNo: string;
+  reportedByName: string;
+  reportedByRole: string;
+  category:
+    | 'Electrical'
+    | 'Plumbing'
+    | 'IT / Network'
+    | 'Lab Equipment'
+    | 'Furniture / Civil'
+    | 'Vehicle'
+    | 'AC / Cooling';
+  location: string;
+  assetId?: string;
+  issueSummary: string;
+  urgency: 'LOW' | 'NORMAL' | 'URGENT';
+  assignedToName?: string;
+  assignedType?: 'INTERNAL' | 'VENDOR';
+  linkedIndentId?: string;
+  repairNotes?: string;
+  repairCost?: number;
+  status: RepairTicketStatus;
+  createdAt: string;
+  closedAt?: string;
+}
+
+export interface AmcSchedule {
+  id: string;
+  title: string;
+  category: string;
+  vendorName: string;
+  frequency: 'Monthly' | 'Quarterly' | 'Half-Yearly' | 'Yearly';
+  lastDoneDate: string;
+  nextDueDate: string;
+  estimatedCost: number;
+  status: 'OK' | 'DUE_SOON' | 'OVERDUE';
+}
+
 export interface GateVisitor {
   id: string;
   visitorName: string;
   phone: string;
+  idProofNo?: string;
+  vehicleNo?: string;
   purpose: string;
   hostEmployeeId: string;
   checkInAt: string;
   checkOutAt?: string;
+}
+
+export interface GateMaterialLog {
+  id: string;
+  direction: 'IN' | 'OUT';
+  itemName: string;
+  quantity: string;
+  partyName: string;
+  vehicleOrBillNo: string;
+  loggedAt: string;
+}
+
+export interface CampusHoliday {
+  id: string;
+  date: string;
+  title: string;
+  kind: 'HOLIDAY' | 'EXAM' | 'EVENT';
 }
 
 // WING 7: COMMUNICATION, PLACEMENT, ALUMNI & GOVERNANCE
@@ -421,7 +746,123 @@ export interface NoticeCircular {
   category: 'Circular' | 'Attendance Alert' | 'Exam Notice' | 'Event';
   targetRoles: string[];
   channel: 'Portal + SMS' | 'Portal + Email' | 'WhatsApp + SMS' | 'Portal';
+  showOnWebsite?: boolean;
   publishedAt: string;
+}
+
+export interface OfficeMailRecord {
+  id: string;
+  refNo: string;
+  direction: 'INWARD' | 'OUTWARD';
+  date: string;
+  organization: string;
+  subject: string;
+  assignedDesk: string;
+  replyDueDate?: string;
+  status: 'OPEN' | 'IN_PROGRESS' | 'REPLIED' | 'CLOSED';
+  notes?: string;
+}
+
+export interface StudentInternship {
+  id: string;
+  studentId: string;
+  organization: string;
+  roleTitle: string;
+  startDate: string;
+  endDate: string;
+  industryMentor: string;
+  facultyGuideId: string;
+  visitNotes?: string;
+  evaluationGrade?: string;
+  status: 'ACTIVE' | 'COMPLETED' | 'EVALUATED';
+}
+
+export interface StudentProject {
+  id: string;
+  title: string;
+  departmentId: string;
+  studentIds: string[];
+  facultyGuideId: string;
+  milestone: 'PROPOSED' | 'IN_REVIEW' | 'MID_EVAL' | 'FINAL_DONE';
+  abstract: string;
+  score?: number;
+}
+
+export interface GovernanceCommittee {
+  id: string;
+  name: string;
+  category: 'SAFETY' | 'ETHICS' | 'QUALITY' | 'WELFARE' | 'INCLUSION';
+  chairName: string;
+  members: string[];
+  showOnWebsite: boolean;
+  meetings: Array<{
+    id: string;
+    date: string;
+    summary: string;
+    actionTaken: string;
+  }>;
+}
+
+export interface CampusEvent {
+  id: string;
+  title: string;
+  category: 'CLUB' | 'WORKSHOP' | 'SERVICE' | 'SPORTS' | 'CULTURAL';
+  date: string;
+  coordinator: string;
+  budget: number;
+  participantStudentIds: string[];
+  showOnWebsite: boolean;
+  notes?: string;
+}
+
+export interface FacilityBooking {
+  id: string;
+  facilityName: string;
+  date: string;
+  timeSlot: string;
+  bookedByName: string;
+  bookedByRole: UserRoleName;
+  purpose: string;
+  equipmentNeeded: string[];
+  status: 'BOOKED' | 'COMPLETED' | 'CANCELLED';
+}
+
+export interface AlertDispatchLog {
+  id: string;
+  channel: 'SMS' | 'EMAIL' | 'WHATSAPP';
+  audience: string;
+  recipientCount: number;
+  message: string;
+  sentAt: string;
+}
+
+export type WebsiteTheme = 'CLASSIC_TEAL' | 'ROYAL_NAVY' | 'SLATE_ACADEMIC' | 'WARM_HERITAGE';
+
+export interface WebsiteConfig {
+  published: boolean;
+  customDomain?: string;
+  theme: WebsiteTheme;
+  tagline: string;
+  aboutText: string;
+  contactEmail: string;
+  contactPhone: string;
+  address: string;
+  admissionsOpen: boolean;
+  showPlacements: boolean;
+  showFeeSummary: boolean;
+  showPublicTenders: boolean;
+  heroBannerStyle: 'CAMPUS' | 'LAB';
+}
+
+export interface DemoUserAccount {
+  id: string;
+  fullName: string;
+  email: string;
+  password: string;
+  role: UserRoleName;
+  departmentOrUnit: string;
+  linkedStudentId?: string;
+  linkedEmployeeId?: string;
 }
 
 export interface PlacementDrive {
@@ -479,7 +920,21 @@ export interface AuditLog {
 export type ActiveNavSection = 'DASHBOARD' | WingCode;
 
 export interface PrintableDocumentPayload {
-  kind: 'CERTIFICATE' | 'ID_CARD' | 'FEE_RECEIPT' | 'HALL_TICKET' | 'PAYSLIP';
+  kind:
+    | 'CERTIFICATE'
+    | 'ID_CARD'
+    | 'FEE_RECEIPT'
+    | 'HALL_TICKET'
+    | 'PAYSLIP'
+    | 'PURCHASE_ORDER'
+    | 'GRN'
+    | 'ISSUE_SLIP'
+    | 'GATE_PASS'
+    | 'BUS_PASS'
+    | 'OFFER_LETTER'
+    | 'NO_DUES'
+    | 'RELIEVING_LETTER'
+    | 'PARTICIPATION_CERT';
   title: string;
   subtitle: string;
   serialNo: string;
@@ -528,13 +983,33 @@ export interface TimetableViolation {
   message: string;
 }
 
+export type SeatingPattern =
+  | 'PHASESHIFT'
+  | 'AAAA'
+  | 'ABAB'
+  | 'ABCD'
+  | 'ROWWISE'
+  | 'SNAKE'
+  | 'CHECKER'
+  | 'DIAGONAL'
+  | 'RANDOM';
+
+export interface ExamBoardHeaderConfig {
+  collegeCode: string;
+  principalPhone: string;
+  bnplAccount: string;
+  bundleToAddress: string;
+  boardName: string;
+}
+
 export interface ExamRoomConfig {
   id: string;
   name: string;
   rows: number;
   cols: number;
-  benchSeats: number; // typically 2
-  perBenchMode: 'auto' | '1' | '2';
+  benchSeats: number; // 1..6 (typically 2)
+  perBenchMode: 'auto' | '1' | '2' | '3' | '4' | '5' | '6';
+  seatingPattern?: SeatingPattern;
   isActive: boolean;
 }
 
@@ -549,6 +1024,7 @@ export interface ExamSeatCell {
   departmentCode?: string;
   subjectCode?: string;
   subjectName?: string;
+  hasCollision?: boolean;
 }
 
 export interface RoomSeatingPlan {
@@ -558,6 +1034,7 @@ export interface RoomSeatingPlan {
   cols: number;
   benchSeats: number;
   perBench: number;
+  pattern?: SeatingPattern;
   occupiedCount: number;
   capacity: number;
   cells: ExamSeatCell[];
@@ -626,31 +1103,60 @@ export interface ErpState {
   facultyWeeklyTargets: Record<string, number>; // optional per-employee prescribed hours override
   attendanceRecords: AttendanceRecord[];
   assignments: Assignment[];
+  lessonPlans: LessonPlan[];
+  assignmentSubmissions: AssignmentSubmission[];
+  studentLeaves: StudentLeave[];
   exams: Exam[];
   examSchedules: ExamSchedule[];
   examMarks: ExamMark[];
   examRooms: ExamRoomConfig[];
+  examBoardHeader?: ExamBoardHeaderConfig;
   invigilationRatio: number; // default 24
   invigilationBuffer: number; // default 1
   invigilationOverrides: Record<string, boolean>; // key: "empId|date|session"
   savedSeatingSessions: Record<string, SavedSeatingSession>; // key: "date|session"
   obeOutcomes: ObeCourseOutcome[];
   onlineQuestions: OnlineQuestion[];
+  backlogRegistrations: BacklogRegistration[];
+  examRechecks: ExamRecheckRequest[];
   transcriptArchive: ArchivedTermRecord[];
   feeStructures: FeeStructure[];
   feeDues: StudentFeeDue[];
   feePayments: FeePayment[];
   feeRefunds: FeeRefund[];
   ledgerExpenses: LedgerExpense[];
+  scholarships: ScholarshipGrant[];
   employees: Employee[];
   employeeLeaves: EmployeeLeave[];
+  staffAttendance: StaffAttendanceRecord[];
+  staffShifts: StaffShift[];
   payrollRuns: PayrollRun[];
   libraryBooks: LibraryBook[];
   hostelRooms: HostelRoom[];
+  hostelRollCalls: HostelRollCall[];
+  hostelGatePasses: HostelGatePass[];
   transportRoutes: TransportRoute[];
+  busLogs: BusLog[];
   storeItems: StoreInventoryItem[];
+  vendors: VendorRecord[];
+  materialIndents: MaterialIndent[];
+  purchaseOrders: PurchaseOrder[];
+  campusAssets: CampusAsset[];
+  repairTickets: RepairTicket[];
+  amcSchedules: AmcSchedule[];
   gateVisitors: GateVisitor[];
+  gateMaterials: GateMaterialLog[];
+  facilityBookings: FacilityBooking[];
+  noDuesRecords: NoDuesClearance[];
+  holidays: CampusHoliday[];
+  websiteConfig: WebsiteConfig;
   notices: NoticeCircular[];
+  officeMail: OfficeMailRecord[];
+  internships: StudentInternship[];
+  studentProjects: StudentProject[];
+  committees: GovernanceCommittee[];
+  campusEvents: CampusEvent[];
+  alertLogs: AlertDispatchLog[];
   placementDrives: PlacementDrive[];
   placementApplications: PlacementApplication[];
   alumni: AlumniRecord[];

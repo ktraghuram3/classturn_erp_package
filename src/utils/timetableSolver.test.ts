@@ -1,9 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import * as XLSX from 'xlsx';
 import { createInitialSeedState } from '../data/seedData';
 import {
   auditTimetableConstraints,
   buildFreeStaffMatrix,
+  buildMasterTimetableExcelBuffer,
   buildStaffPersonalTimetable,
   computePeriodClockLabels,
   DEFAULT_TIMETABLE_CONFIG,
@@ -123,4 +125,35 @@ test('buildStaffPersonalTimetable and buildFreeStaffMatrix stay mutually exclusi
   });
   assert.equal(audit.facultyClashes, 0);
   assert.ok(audit.workloadRows.length > 20);
+});
+
+test('buildMasterTimetableExcelBuffer exports Master Time Table, per-branch sheets, Staff Time Table, and Free Staff', () => {
+  const seed = createInitialSeedState();
+  const solved = solveMultiBranchTimetable({
+    departments: seed.departments,
+    subjects: seed.subjects,
+    employees: seed.employees,
+    employeeLeaves: seed.employeeLeaves,
+    config: DEFAULT_TIMETABLE_CONFIG,
+    unavailableKeys: seed.facultyUnavailableKeys,
+    locks: {},
+  });
+
+  const buf = buildMasterTimetableExcelBuffer({
+    instituteName: seed.tenants[0].name,
+    departments: seed.departments,
+    subjects: seed.subjects,
+    employees: seed.employees,
+    employeeLeaves: seed.employeeLeaves,
+    slots: solved.slots,
+    config: DEFAULT_TIMETABLE_CONFIG,
+    unavailableKeys: seed.facultyUnavailableKeys,
+  });
+
+  assert.ok(buf.byteLength > 5000);
+  const wb = XLSX.read(buf, { type: 'array' });
+  assert.ok(wb.SheetNames.includes('Master Time Table'));
+  assert.ok(wb.SheetNames.includes('Staff Time Table'));
+  assert.ok(wb.SheetNames.includes('Free Staff'));
+  assert.ok(wb.SheetNames.some((n) => n.startsWith('CSE')));
 });

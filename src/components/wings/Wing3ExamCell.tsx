@@ -1,6 +1,8 @@
 import React, { useMemo, useState } from 'react';
 import {
+  ArrowDown,
   ArrowLeftRight,
+  ArrowUp,
   FileArchive,
   FileSpreadsheet,
   Plus,
@@ -8,15 +10,20 @@ import {
   RefreshCw,
   RotateCcw,
   Trash2,
+  Upload,
+  X,
 } from 'lucide-react';
 import { useErp } from '../../state/ErpContext';
-import { RoomSeatingPlan } from '../../types/erp';
+import { RoomSeatingPlan, SeatingPattern } from '../../types/erp';
 import {
   buildDayWiseExamSessions,
   buildExamCellOutputs,
   buildMasterExamZipBlob,
   buildSessionExcelBuffer,
+  DEFAULT_EXAM_BOARD_HEADER,
   getRoomMaxCapacity,
+  parseExamTimetableCsv,
+  SEATING_PATTERN_OPTIONS,
   solveInvigilationDutyMatrix,
   solveSessionRoomSeating,
   swapExamSeats,
@@ -41,11 +48,17 @@ export const Wing3ExamCell: React.FC<Wing3ExamCellProps> = ({ mode }) => {
     updateExamRoom,
     addExamRoom,
     removeExamRoom,
+    reorderExamRoom,
+    setAllRoomsSeatingPattern,
+    updateExamBoardHeader,
+    bulkImportExamSchedules,
     updateInvigilationSettings,
     toggleInvigilationDuty,
     clearInvigilationOverrides,
     saveSeatingSession,
   } = useErp();
+
+  const boardHeader = state.examBoardHeader ?? DEFAULT_EXAM_BOARD_HEADER;
 
   const activeExam = state.exams[0];
   const [includeHeldStudents, setIncludeHeldStudents] = useState(false);
@@ -152,10 +165,26 @@ export const Wing3ExamCell: React.FC<Wing3ExamCellProps> = ({ mode }) => {
 
   // Seating sub-tab for mode === 'SEATING'
   const [seatingSubTab, setSeatingSubTab] = useState<'PLAN' | 'ROOMS' | 'STRENGTH'>('PLAN');
+  const [showPrintAllModal, setShowPrintAllModal] = useState(false);
+
+  // Standalone Exam Timetable CSV Import State
+  const [showCsvImport, setShowCsvImport] = useState(false);
+  const [csvRawText, setCsvRawText] = useState('');
+  const [csvErrors, setCsvErrors] = useState<string[]>([]);
+  const [csvSuccessMsg, setCsvSuccessMsg] = useState('');
+
+  // Official Bundle Slip / Board Header Settings Drawer
+  const [showBoardHeaderForm, setShowBoardHeaderForm] = useState(false);
 
   // Printout Sub-Tab for mode === 'INVIGILATION_PRINTS'
   const [printTab, setPrintTab] = useState<
-    'INVIGILATION' | 'DISPLAY_BOARD' | 'ROOM_LISTS' | 'DUTY_SHEET' | 'BUNDLES' | 'ABSENTEES'
+    | 'INVIGILATION'
+    | 'DISPLAY_BOARD'
+    | 'DOOR_SHEETS'
+    | 'ROOM_LISTS'
+    | 'DUTY_SHEET'
+    | 'BUNDLES'
+    | 'ABSENTEES'
   >('INVIGILATION');
   const [selectedPinRoom, setSelectedPinRoom] = useState<string>('');
   const [zipBusy, setZipBusy] = useState(false);
@@ -226,8 +255,9 @@ export const Wing3ExamCell: React.FC<Wing3ExamCellProps> = ({ mode }) => {
       name: newRoomName.trim(),
       rows: Math.max(2, Math.min(12, newRoomRows)),
       cols: Math.max(2, Math.min(8, newRoomCols)),
-      benchSeats: Math.max(1, Math.min(3, newRoomBenchSeats)),
+      benchSeats: Math.max(1, Math.min(6, newRoomBenchSeats)),
       perBenchMode: 'auto',
+      seatingPattern: 'PHASESHIFT',
       isActive: true,
     });
     setNewRoomName('');
@@ -242,6 +272,7 @@ export const Wing3ExamCell: React.FC<Wing3ExamCellProps> = ({ mode }) => {
       session: activeSession,
       rooms: computedSeating.roomPlans,
       outputs,
+      boardHeader,
     });
     const blob = new Blob([buf as unknown as BlobPart], {
       type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
@@ -254,6 +285,46 @@ export const Wing3ExamCell: React.FC<Wing3ExamCellProps> = ({ mode }) => {
     a.click();
     document.body.removeChild(a);
     URL.revokeObjectURL(url);
+  };
+
+  const handleLoadSampleCsv = () => {
+    const sampleSubs = state.subjects.slice(0, 3);
+    const sampleDate = activeSession?.examDate ?? '2026-12-28';
+    const lines = [
+      'ExamDate,Session,SubjectCode,RoomNo,MaxMarks',
+      ...sampleSubs.map((s, i) => `${sampleDate},${i % 2 === 0 ? 'FN' : 'AN'},${s.code},EH-10${i + 1},100`),
+    ];
+    setCsvRawText(lines.join('\n'));
+    setCsvErrors([]);
+    setCsvSuccessMsg('');
+  };
+
+  const handleImportExamCsv = () => {
+    const parsed = parseExamTimetableCsv(csvRawText, state.subjects);
+    setCsvErrors(parsed.errors);
+    if (parsed.validRows.length === 0) {
+      setCsvSuccessMsg('');
+      return;
+    }
+    const targetExamId = activeExam?.id ?? 'exam_default';
+    const importedCount = bulkImportExamSchedules(targetExamId, parsed.validRows);
+    setCsvSuccessMsg(`Imported ${importedCount} exam schedule row(s) into ${activeExam?.name ?? 'Active Exam'}.`);
+    setCsvRawText('');
+  };
+
+  const handleCsvFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string') {
+        setCsvRawText(reader.result);
+        setCsvErrors([]);
+        setCsvSuccessMsg('');
+      }
+    };
+    reader.readAsText(file);
+    e.target.value = '';
   };
 
   const handleDownloadMasterZip = async () => {
@@ -431,183 +502,421 @@ export const Wing3ExamCell: React.FC<Wing3ExamCellProps> = ({ mode }) => {
         </div>
 
         {/* SUB-TAB 1: VISUAL ANTI-MALPRACTICE ROOM SEATING PLAN */}
-        {seatingSubTab === 'PLAN' && (
-        <section className="rounded-xl border border-slate-200 bg-white overflow-hidden">
-          <div className="flex flex-col gap-3 border-b border-slate-200 px-5 py-4 lg:flex-row lg:items-center lg:justify-between">
-            <div className="min-w-0">
-              <h2 className="text-base font-semibold text-slate-900">
-                Room Seating Plan
-              </h2>
-              <p className="text-xs text-slate-500">
-                Left and right bench slots interleave distinct branches automatically. Click any two desks to swap students live.
-              </p>
-            </div>
-            <div className="flex flex-wrap items-center gap-2 shrink-0">
-              <select
-                aria-label="Select exam room seating preview"
-                value={activeRoomPlan?.roomId ?? ''}
-                onChange={(e) => setSelectedRoomId(e.target.value)}
-                className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-900"
-              >
-                {computedSeating.roomPlans.map((r) => (
-                  <option key={r.roomId} value={r.roomId}>
-                    {r.roomName} ({r.occupiedCount}/{r.capacity} · {r.perBench}/bench)
-                  </option>
-                ))}
-              </select>
-              <button
-                type="button"
-                onClick={handleRegenerateSeating}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-[#11635b] px-3 py-1.5 text-xs font-medium text-white hover:bg-[#0d4f49] whitespace-nowrap shrink-0"
-              >
-                <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
-                Generate Seating
-              </button>
-              <button
-                type="button"
-                onClick={() => window.print()}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap shrink-0"
-              >
-                <Printer className="h-3.5 w-3.5" aria-hidden="true" />
-                Print Plan
-              </button>
+        {seatingSubTab === 'PLAN' && (() => {
+          const activePattern: SeatingPattern =
+            activeRoomPlan?.pattern ??
+            state.examRooms.find((r) => r.isActive)?.seatingPattern ??
+            'PHASESHIFT';
+          const activePatternMeta =
+            SEATING_PATTERN_OPTIONS.find((p) => p.value === activePattern) ??
+            SEATING_PATTERN_OPTIONS[0];
+          const collisionCount = (activeRoomPlan?.cells ?? []).filter((c) => c.hasCollision).length;
+
+          return (
+            <section className="rounded-xl border border-slate-200 bg-white overflow-hidden">
+              <div className="flex flex-col gap-3 border-b border-slate-200 px-5 py-4 lg:flex-row lg:items-center lg:justify-between">
+                <div className="min-w-0">
+                  <h2 className="text-base font-semibold text-slate-900">
+                    Room Seating Plan
+                  </h2>
+                  <p className="text-xs text-slate-500">
+                    Pattern: <span className="font-medium text-slate-700">{activePatternMeta.label}</span> — {activePatternMeta.description} Click any two desks to swap seats live.
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  <select
+                    aria-label="Seating pattern across halls"
+                    value={activePattern}
+                    onChange={(e) => setAllRoomsSeatingPattern(e.target.value as SeatingPattern)}
+                    className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-900"
+                  >
+                    {SEATING_PATTERN_OPTIONS.map((opt) => (
+                      <option key={opt.value} value={opt.value}>
+                        Pattern: {opt.label}
+                      </option>
+                    ))}
+                  </select>
+                  <select
+                    aria-label="Select exam room seating preview"
+                    value={activeRoomPlan?.roomId ?? ''}
+                    onChange={(e) => setSelectedRoomId(e.target.value)}
+                    className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-900"
+                  >
+                    {computedSeating.roomPlans.map((r) => (
+                      <option key={r.roomId} value={r.roomId}>
+                        {r.roomName} ({r.occupiedCount}/{r.capacity} · {r.perBench}/bench)
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    type="button"
+                    onClick={handleRegenerateSeating}
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-[#11635b] px-3 py-1.5 text-xs font-medium text-white hover:bg-[#0d4f49] whitespace-nowrap shrink-0"
+                  >
+                    <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+                    Generate Seating
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowPrintAllModal(true)}
+                    disabled={computedSeating.roomPlans.length === 0}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50 whitespace-nowrap shrink-0"
+                  >
+                    <Printer className="h-3.5 w-3.5" aria-hidden="true" />
+                    Print All Rooms ({computedSeating.roomPlans.length})
+                  </button>
+                </div>
+              </div>
+
+              {swapSource && (
+                <div className="flex items-center justify-between border-b border-[#b7dcd8] bg-[#edf7f6] px-5 py-2.5 text-xs text-[#0d4f49]">
+                  <span className="inline-flex items-center gap-2 font-medium">
+                    <ArrowLeftRight className="h-3.5 w-3.5 text-[#167c73]" aria-hidden="true" />
+                    Seat Swap Active: Selected {swapSource.label}. Click any other desk to swap seats.
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setSwapSource(null)}
+                    className="font-semibold text-[#167c73] hover:underline"
+                  >
+                    Cancel Swap
+                  </button>
+                </div>
+              )}
+
+              {activeRoomPlan ? (
+                <div className="p-5 overflow-x-auto">
+                  <div className="mb-3 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600">
+                    <div className="font-semibold text-slate-900">
+                      {activeRoomPlan.roomName} · {activeRoomPlan.rows} Rows × {activeRoomPlan.cols}{' '}
+                      Columns · {activeRoomPlan.perBench} Student(s)/Bench ·{' '}
+                      <span className="font-mono tabular-nums">
+                        {activeRoomPlan.occupiedCount}/{activeRoomPlan.capacity} Occupied
+                      </span>
+                      {collisionCount > 0 ? (
+                        <span className="ml-2 font-medium text-red-700">
+                          · {collisionCount} adjacent same-branch seat(s) flagged
+                        </span>
+                      ) : (
+                        <span className="ml-2 font-medium text-emerald-700">
+                          · 0 same-branch adjacent collisions
+                        </span>
+                      )}
+                    </div>
+                    <div className="flex flex-wrap items-center gap-3 text-[11px]">
+                      <span className="font-medium text-blue-800">CSE (Blue)</span>
+                      <span className="text-slate-300">·</span>
+                      <span className="font-medium text-emerald-800">ECE (Green)</span>
+                      <span className="text-slate-300">·</span>
+                      <span className="font-medium text-amber-800">MECH (Amber)</span>
+                      <span className="text-slate-300">·</span>
+                      <span className="font-medium text-violet-800">CIVIL (Violet)</span>
+                      <span className="text-slate-300">·</span>
+                      <span className="font-medium text-rose-800">EEE (Rose)</span>
+                    </div>
+                  </div>
+
+                  <div className="mb-3 rounded-lg border border-slate-200 bg-slate-50 py-1.5 text-center text-[11px] font-semibold tracking-wider text-slate-500">
+                    BLACKBOARD / INVIGILATOR DESK (FRONT OF EXAM HALL)
+                  </div>
+
+                  <table className="w-full border-separate border-spacing-2 text-left text-xs">
+                    <thead>
+                      <tr className="text-slate-500">
+                        <th className="w-12 px-1 text-[11px] font-medium">Row</th>
+                        {Array.from({ length: activeRoomPlan.cols }, (_, colIdx) => (
+                          <th key={colIdx} className="px-1 text-center text-[11px] font-medium">
+                            Bench Column {colIdx + 1}
+                          </th>
+                        ))}
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {Array.from({ length: activeRoomPlan.rows }, (_, rowIdx) => (
+                        <tr key={rowIdx}>
+                          <td className="px-1 font-mono text-[11px] font-semibold text-slate-500">
+                            R{rowIdx + 1}
+                          </td>
+                          {Array.from({ length: activeRoomPlan.cols }, (_, colIdx) => {
+                            const benchColsCls =
+                              activeRoomPlan.perBench === 1
+                                ? 'grid-cols-1'
+                                : activeRoomPlan.perBench === 2
+                                  ? 'grid-cols-2'
+                                  : 'grid-cols-3';
+                            return (
+                              <td key={colIdx} className="align-top">
+                                <div
+                                  className={`grid gap-1.5 rounded-lg border border-slate-200 bg-slate-50/70 p-1.5 ${benchColsCls}`}
+                                >
+                                  {Array.from({ length: activeRoomPlan.perBench }, (_, slotIdx) => {
+                                    const cell = cellGridMap.get(`${rowIdx}|${colIdx}|${slotIdx}`);
+                                    if (!cell) return null;
+                                    const isSelected =
+                                      swapSource?.roomId === activeRoomPlan.roomId &&
+                                      swapSource?.seatNo === cell.seatNo;
+                                    const branchCls = cell.departmentCode
+                                      ? BRANCH_CELL_STYLE[cell.departmentCode] ??
+                                        'bg-white border-slate-200 text-slate-900'
+                                      : 'bg-white border-dashed border-slate-300 text-slate-400';
+
+                                    return (
+                                      <button
+                                        key={slotIdx}
+                                        type="button"
+                                        aria-label={`Seat #${cell.seatNo} ${cell.pinOrRollNo ?? 'Empty Desk'}`}
+                                        onClick={() =>
+                                          handleSeatClick(
+                                            activeRoomPlan.roomId,
+                                            cell.seatNo,
+                                            cell.pinOrRollNo
+                                          )
+                                        }
+                                        className={`rounded-md border px-2 py-1.5 text-left transition-colors ${branchCls} ${
+                                          isSelected
+                                            ? 'ring-2 ring-[#167c73]'
+                                            : cell.hasCollision
+                                              ? 'ring-1 ring-red-500'
+                                              : 'hover:brightness-95'
+                                        }`}
+                                      >
+                                        <div className="flex items-center justify-between gap-1 font-mono text-[10px] opacity-75">
+                                          <span>#{cell.seatNo}</span>
+                                          <span>{cell.departmentCode ?? 'Vacant'}</span>
+                                        </div>
+                                        <div className="mt-0.5 font-mono text-[11px] font-semibold truncate">
+                                          {cell.pinOrRollNo ?? '—'}
+                                        </div>
+                                        <div className="text-[10px] opacity-80 truncate">
+                                          {cell.studentName ?? 'Empty Desk'}
+                                        </div>
+                                      </button>
+                                    );
+                                  })}
+                                </div>
+                              </td>
+                            );
+                          })}
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              ) : (
+                <div className="p-8 text-center text-sm text-slate-500">
+                  No active exam halls available. Enable or add exam halls in the Exam Rooms tab.
+                </div>
+              )}
+            </section>
+          );
+        })()}
+
+        {/* PRINT ALL ROOMS IN-PAGE MODAL (A4 Landscape, 1 Room Per Page) */}
+        {showPrintAllModal && (
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Print all exam hall seating plans"
+            className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 print:static print:bg-white print:p-0"
+          >
+            <div className="flex max-h-[90vh] w-full max-w-5xl flex-col rounded-xl bg-white shadow-xl print:max-h-none print:max-w-none print:shadow-none">
+              <div className="flex items-center justify-between border-b border-slate-200 px-5 py-3.5 print:hidden">
+                <div>
+                  <h3 className="text-sm font-semibold text-slate-900">
+                    All Exam Halls Seating Preview ({computedSeating.roomPlans.length} Rooms)
+                  </h3>
+                  <p className="text-xs text-slate-500">
+                    Formatted for A4 Landscape printing with automatic page breaks between halls.
+                  </p>
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => window.print()}
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-[#11635b] px-3 py-1.5 text-xs font-medium text-white hover:bg-[#0d4f49]"
+                  >
+                    <Printer className="h-3.5 w-3.5" aria-hidden="true" />
+                    Print / Save PDF
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="Close print preview"
+                    onClick={() => setShowPrintAllModal(false)}
+                    className="rounded-lg border border-slate-300 p-1.5 text-slate-600 hover:bg-slate-50"
+                  >
+                    <X className="h-4 w-4" aria-hidden="true" />
+                  </button>
+                </div>
+              </div>
+              <div className="overflow-y-auto p-5 space-y-6 print:overflow-visible print:p-0">
+                {computedSeating.roomPlans.map((roomPlan, roomIdx) => {
+                  const map = new Map(
+                    roomPlan.cells.map((c) => [`${c.row}|${c.col}|${c.slot}`, c])
+                  );
+                  const benchCols =
+                    roomPlan.perBench === 1
+                      ? 'grid-cols-1'
+                      : roomPlan.perBench === 2
+                        ? 'grid-cols-2'
+                        : 'grid-cols-3';
+                  return (
+                    <div
+                      key={roomPlan.roomId}
+                      className={`rounded-lg border border-slate-200 p-4 ${
+                        roomIdx < computedSeating.roomPlans.length - 1 ? 'break-after-page' : ''
+                      }`}
+                    >
+                      <div className="mb-3 flex items-center justify-between border-b border-slate-200 pb-2">
+                        <div>
+                          <h4 className="text-sm font-bold text-slate-900">
+                            {activeTenant.name} — {roomPlan.roomName}
+                          </h4>
+                          <p className="text-xs text-slate-600">
+                            {activeExam?.name} · {activeSession?.examDate} ({activeSession?.session}) · Pattern:{' '}
+                            {roomPlan.pattern ?? 'PHASESHIFT'}
+                          </p>
+                        </div>
+                        <div className="font-mono text-xs font-semibold text-slate-900 tabular-nums">
+                          {roomPlan.occupiedCount}/{roomPlan.capacity} Seated ({roomPlan.perBench}/bench)
+                        </div>
+                      </div>
+                      <table className="w-full border-separate border-spacing-1.5 text-left text-[11px]">
+                        <thead>
+                          <tr className="text-slate-500">
+                            <th className="w-8">Row</th>
+                            {Array.from({ length: roomPlan.cols }, (_, ci) => (
+                              <th key={ci} className="text-center font-medium">
+                                Col {ci + 1}
+                              </th>
+                            ))}
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {Array.from({ length: roomPlan.rows }, (_, ri) => (
+                            <tr key={ri}>
+                              <td className="font-mono text-[10px] font-semibold text-slate-500">
+                                R{ri + 1}
+                              </td>
+                              {Array.from({ length: roomPlan.cols }, (_, ci) => (
+                                <td key={ci} className="align-top">
+                                  <div className={`grid gap-1 rounded border border-slate-200 p-1 ${benchCols}`}>
+                                    {Array.from({ length: roomPlan.perBench }, (_, si) => {
+                                      const cell = map.get(`${ri}|${ci}|${si}`);
+                                      if (!cell) return null;
+                                      return (
+                                        <div
+                                          key={si}
+                                          className="rounded border border-slate-200 bg-slate-50 px-1.5 py-1"
+                                        >
+                                          <div className="flex justify-between font-mono text-[9px] text-slate-500">
+                                            <span>#{cell.seatNo}</span>
+                                            <span>{cell.departmentCode ?? ''}</span>
+                                          </div>
+                                          <div className="font-mono text-[10px] font-semibold text-slate-900 truncate">
+                                            {cell.pinOrRollNo ?? '—'}
+                                          </div>
+                                        </div>
+                                      );
+                                    })}
+                                  </div>
+                                </td>
+                              ))}
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  );
+                })}
+              </div>
             </div>
           </div>
-
-          {swapSource && (
-            <div className="flex items-center justify-between border-b border-[#b7dcd8] bg-[#edf7f6] px-5 py-2.5 text-xs text-[#0d4f49]">
-              <span className="inline-flex items-center gap-2 font-medium">
-                <ArrowLeftRight className="h-3.5 w-3.5 text-[#167c73]" aria-hidden="true" />
-                Seat Swap Active: Selected {swapSource.label}. Click any other desk to swap seats.
-              </span>
-              <button
-                type="button"
-                onClick={() => setSwapSource(null)}
-                className="font-semibold text-[#167c73] hover:underline"
-              >
-                Cancel Swap
-              </button>
-            </div>
-          )}
-
-          {activeRoomPlan ? (
-            <div className="p-5 overflow-x-auto">
-              <div className="mb-3 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600">
-                <div className="font-semibold text-slate-900">
-                  {activeRoomPlan.roomName} · {activeRoomPlan.rows} Rows × {activeRoomPlan.cols}{' '}
-                  Columns · {activeRoomPlan.perBench} Student(s)/Bench ·{' '}
-                  <span className="font-mono tabular-nums">
-                    {activeRoomPlan.occupiedCount}/{activeRoomPlan.capacity} Occupied
-                  </span>
-                </div>
-                <div className="flex flex-wrap items-center gap-3 text-[11px]">
-                  <span className="font-medium text-blue-800">CSE (Blue)</span>
-                  <span className="text-slate-300">·</span>
-                  <span className="font-medium text-emerald-800">ECE (Green)</span>
-                  <span className="text-slate-300">·</span>
-                  <span className="font-medium text-amber-800">MECH (Amber)</span>
-                  <span className="text-slate-300">·</span>
-                  <span className="font-medium text-violet-800">CIVIL (Violet)</span>
-                  <span className="text-slate-300">·</span>
-                  <span className="font-medium text-rose-800">EEE (Rose)</span>
-                </div>
-              </div>
-
-              <div className="mb-3 rounded-lg border border-slate-200 bg-slate-50 py-1.5 text-center text-[11px] font-semibold tracking-wider text-slate-500">
-                BLACKBOARD / INVIGILATOR DESK (FRONT OF EXAM HALL)
-              </div>
-
-              <table className="w-full border-separate border-spacing-2 text-left text-xs">
-                <thead>
-                  <tr className="text-slate-500">
-                    <th className="w-12 px-1 text-[11px] font-medium">Row</th>
-                    {Array.from({ length: activeRoomPlan.cols }, (_, colIdx) => (
-                      <th key={colIdx} className="px-1 text-center text-[11px] font-medium">
-                        Bench Column {colIdx + 1}
-                      </th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody>
-                  {Array.from({ length: activeRoomPlan.rows }, (_, rowIdx) => (
-                    <tr key={rowIdx}>
-                      <td className="px-1 font-mono text-[11px] font-semibold text-slate-500">
-                        R{rowIdx + 1}
-                      </td>
-                      {Array.from({ length: activeRoomPlan.cols }, (_, colIdx) => (
-                        <td key={colIdx} className="align-top">
-                          <div
-                            className={`grid gap-1.5 rounded-lg border border-slate-200 bg-slate-50/70 p-1.5 ${
-                              activeRoomPlan.perBench === 2 ? 'grid-cols-2' : 'grid-cols-1'
-                            }`}
-                          >
-                            {Array.from({ length: activeRoomPlan.perBench }, (_, slotIdx) => {
-                              const cell = cellGridMap.get(`${rowIdx}|${colIdx}|${slotIdx}`);
-                              if (!cell) return null;
-                              const isSelected =
-                                swapSource?.roomId === activeRoomPlan.roomId &&
-                                swapSource?.seatNo === cell.seatNo;
-                              const branchCls = cell.departmentCode
-                                ? BRANCH_CELL_STYLE[cell.departmentCode] ??
-                                  'bg-white border-slate-200 text-slate-900'
-                                : 'bg-white border-dashed border-slate-300 text-slate-400';
-
-                              return (
-                                <button
-                                  key={slotIdx}
-                                  type="button"
-                                  aria-label={`Seat #${cell.seatNo} ${cell.pinOrRollNo ?? 'Empty Desk'}`}
-                                  onClick={() =>
-                                    handleSeatClick(
-                                      activeRoomPlan.roomId,
-                                      cell.seatNo,
-                                      cell.pinOrRollNo
-                                    )
-                                  }
-                                  className={`rounded-md border px-2 py-1.5 text-left transition-colors ${branchCls} ${
-                                    isSelected ? 'ring-2 ring-[#167c73]' : 'hover:brightness-95'
-                                  }`}
-                                >
-                                  <div className="flex items-center justify-between gap-1 font-mono text-[10px] opacity-75">
-                                    <span>#{cell.seatNo}</span>
-                                    <span>{cell.departmentCode ?? 'Vacant'}</span>
-                                  </div>
-                                  <div className="mt-0.5 font-mono text-[11px] font-semibold truncate">
-                                    {cell.pinOrRollNo ?? '—'}
-                                  </div>
-                                  <div className="text-[10px] opacity-80 truncate">
-                                    {cell.studentName ?? 'Empty Desk'}
-                                  </div>
-                                </button>
-                              );
-                            })}
-                          </div>
-                        </td>
-                      ))}
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          ) : (
-            <div className="p-8 text-center text-sm text-slate-500">
-              No active exam halls available. Enable or add exam halls in the Exam Rooms tab.
-            </div>
-          )}
-        </section>
         )}
 
-        {/* SUB-TAB 3: DAY-WISE EXAMINATION STRENGTH */}
+        {/* SUB-TAB 3: DAY-WISE EXAMINATION STRENGTH + STANDALONE CSV IMPORT */}
         {seatingSubTab === 'STRENGTH' && (
           <section className="rounded-xl border border-slate-200 bg-white overflow-hidden">
-            <div className="border-b border-slate-200 px-5 py-4">
-              <h2 className="text-base font-semibold text-slate-900">
-                Day-Wise Examination Strength ({activeSession?.examDate} · {activeSession?.session})
-              </h2>
-              <p className="text-xs text-slate-500">
-                Live Roll No ranges matched from Student Directory and Hall Tickets.
-              </p>
+            <div className="flex flex-col gap-3 border-b border-slate-200 px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
+              <div>
+                <h2 className="text-base font-semibold text-slate-900">
+                  Day-Wise Examination Strength ({activeSession?.examDate} · {activeSession?.session})
+                </h2>
+                <p className="text-xs text-slate-500">
+                  Live Roll No ranges matched from Student Directory and Hall Tickets.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowCsvImport((v) => !v)}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-800 hover:bg-slate-50 whitespace-nowrap shrink-0"
+              >
+                <Upload className="h-3.5 w-3.5 text-[#167c73]" aria-hidden="true" />
+                {showCsvImport ? 'Hide Timetable CSV Import' : 'Import Exam Timetable (CSV)'}
+              </button>
             </div>
+
+            {showCsvImport && (
+              <div className="border-b border-slate-200 bg-slate-50 p-5 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h3 className="text-xs font-semibold text-slate-900">
+                      Bulk Import Exam Schedule via CSV
+                    </h3>
+                    <p className="text-[11px] text-slate-500">
+                      Columns: <span className="font-mono">ExamDate,Session,SubjectCode,RoomNo,MaxMarks</span> (Session: FN or AN).
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={handleLoadSampleCsv}
+                      className="rounded-md border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                    >
+                      Load Example CSV
+                    </button>
+                    <label className="cursor-pointer rounded-md border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50">
+                      Upload .csv File
+                      <input
+                        type="file"
+                        accept=".csv,text/csv"
+                        onChange={handleCsvFileUpload}
+                        className="sr-only"
+                      />
+                    </label>
+                  </div>
+                </div>
+                <textarea
+                  rows={4}
+                  value={csvRawText}
+                  onChange={(e) => setCsvRawText(e.target.value)}
+                  placeholder="ExamDate,Session,SubjectCode,RoomNo,MaxMarks&#10;2026-12-28,FN,CS501,EH-101,100"
+                  aria-label="Exam timetable CSV rows"
+                  className="w-full rounded-lg border border-slate-300 bg-white p-2.5 font-mono text-xs text-slate-900"
+                />
+                {csvErrors.length > 0 && (
+                  <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-800 space-y-0.5">
+                    {csvErrors.map((err, i) => (
+                      <div key={i}>{err}</div>
+                    ))}
+                  </div>
+                )}
+                {csvSuccessMsg && (
+                  <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-800">
+                    {csvSuccessMsg}
+                  </div>
+                )}
+                <div className="flex justify-end">
+                  <button
+                    type="button"
+                    onClick={handleImportExamCsv}
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-[#167c73] px-3.5 py-1.5 text-xs font-medium text-white hover:bg-[#11635b]"
+                  >
+                    Import Schedule Rows
+                  </button>
+                </div>
+              </div>
+            )}
+
             <div className="overflow-x-auto">
               <table className="w-full text-left text-xs">
                 <thead className="border-b border-slate-200 bg-slate-50 text-slate-600">
@@ -650,32 +959,52 @@ export const Wing3ExamCell: React.FC<Wing3ExamCellProps> = ({ mode }) => {
           </section>
         )}
 
-        {/* SUB-TAB 2: PHYSICAL EXAM ROOM MASTER */}
+        {/* SUB-TAB 2: PHYSICAL EXAM ROOM MASTER (WITH PICKING ORDER + 9 PATTERNS + 1-6 PER BENCH) */}
         {seatingSubTab === 'ROOMS' && (
           <section className="rounded-xl border border-slate-200 bg-white overflow-hidden">
-            <div className="flex items-center justify-between border-b border-slate-200 px-5 py-4">
+            <div className="flex flex-col gap-3 border-b border-slate-200 px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
               <div>
                 <h2 className="text-base font-semibold text-slate-900">
                   Exam Rooms ({state.examRooms.length})
                 </h2>
                 <p className="text-xs text-slate-500">
-                  Configure Rows × Columns × Seats/Bench. Auto switches 1 or 2 per bench based on strength.
+                  Set room picking order, Rows × Columns, 1–6 students per bench, and per-room seating pattern.
                 </p>
               </div>
-              <button
-                type="button"
-                onClick={() => setShowAddRoom((v) => !v)}
-                className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-800 hover:bg-slate-50 whitespace-nowrap shrink-0"
-              >
-                <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-                Add Hall
-              </button>
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <select
+                  aria-label="Apply seating pattern to all rooms"
+                  defaultValue=""
+                  onChange={(e) => {
+                    if (e.target.value) {
+                      setAllRoomsSeatingPattern(e.target.value as SeatingPattern);
+                      e.target.value = '';
+                    }
+                  }}
+                  className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-800"
+                >
+                  <option value="">Apply Pattern to All Rooms...</option>
+                  {SEATING_PATTERN_OPTIONS.map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+                <button
+                  type="button"
+                  onClick={() => setShowAddRoom((v) => !v)}
+                  className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-800 hover:bg-slate-50 whitespace-nowrap shrink-0"
+                >
+                  <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                  Add Hall
+                </button>
+              </div>
             </div>
 
             {showAddRoom && (
               <form
                 onSubmit={handleAddRoomSubmit}
-                className="grid grid-cols-2 gap-2 border-b border-slate-200 bg-slate-50 p-4 sm:grid-cols-5"
+                className="grid grid-cols-2 gap-2 border-b border-slate-200 bg-slate-50 p-4 sm:grid-cols-6"
               >
                 <input
                   type="text"
@@ -705,6 +1034,16 @@ export const Wing3ExamCell: React.FC<Wing3ExamCellProps> = ({ mode }) => {
                   placeholder="Cols"
                   className="rounded-md border border-slate-300 bg-white px-2 py-1.5 font-mono text-xs"
                 />
+                <input
+                  type="number"
+                  min={1}
+                  max={6}
+                  value={newRoomBenchSeats}
+                  onChange={(e) => setNewRoomBenchSeats(Number(e.target.value))}
+                  aria-label="New hall bench seats"
+                  placeholder="Seats/Bench"
+                  className="rounded-md border border-slate-300 bg-white px-2 py-1.5 font-mono text-xs"
+                />
                 <button
                   type="submit"
                   className="rounded-md bg-[#167c73] px-3 py-1.5 text-xs font-medium text-white hover:bg-[#11635b]"
@@ -714,22 +1053,47 @@ export const Wing3ExamCell: React.FC<Wing3ExamCellProps> = ({ mode }) => {
               </form>
             )}
 
-            <div className="max-h-72 overflow-y-auto">
+            <div className="max-h-96 overflow-y-auto overflow-x-auto">
               <table className="w-full text-left text-xs">
                 <thead className="sticky top-0 border-b border-slate-200 bg-slate-50 text-slate-600">
                   <tr>
-                    <th className="px-3 py-2 font-medium">Use</th>
+                    <th className="px-3 py-2 font-medium">Order</th>
+                    <th className="px-2 py-2 font-medium">Use</th>
                     <th className="px-3 py-2 font-medium">Hall Name</th>
                     <th className="px-2 py-2 font-medium">R × C</th>
-                    <th className="px-2 py-2 font-medium">Mode</th>
+                    <th className="px-2 py-2 font-medium">Per Bench</th>
+                    <th className="px-2 py-2 font-medium">Seating Pattern</th>
                     <th className="px-3 py-2 font-medium text-right">Cap</th>
                     <th className="px-2 py-2"></th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-200">
-                  {state.examRooms.map((room) => (
+                  {state.examRooms.map((room, idx) => (
                     <tr key={room.id} className="hover:bg-slate-50">
-                      <td className="px-3 py-2">
+                      <td className="px-3 py-2 whitespace-nowrap">
+                        <div className="inline-flex items-center gap-1">
+                          <span className="w-5 font-mono text-[11px] text-slate-500">#{idx + 1}</span>
+                          <button
+                            type="button"
+                            disabled={idx === 0}
+                            aria-label={`Move ${room.name} up`}
+                            onClick={() => reorderExamRoom(room.id, 'UP')}
+                            className="rounded border border-slate-200 p-0.5 text-slate-600 hover:bg-slate-100 disabled:opacity-30"
+                          >
+                            <ArrowUp className="h-3 w-3" aria-hidden="true" />
+                          </button>
+                          <button
+                            type="button"
+                            disabled={idx === state.examRooms.length - 1}
+                            aria-label={`Move ${room.name} down`}
+                            onClick={() => reorderExamRoom(room.id, 'DOWN')}
+                            className="rounded border border-slate-200 p-0.5 text-slate-600 hover:bg-slate-100 disabled:opacity-30"
+                          >
+                            <ArrowDown className="h-3 w-3" aria-hidden="true" />
+                          </button>
+                        </div>
+                      </td>
+                      <td className="px-2 py-2">
                         <input
                           type="checkbox"
                           checked={room.isActive}
@@ -738,7 +1102,9 @@ export const Wing3ExamCell: React.FC<Wing3ExamCellProps> = ({ mode }) => {
                           className="h-3.5 w-3.5 accent-[#167c73]"
                         />
                       </td>
-                      <td className="px-3 py-2 font-medium text-slate-900">{room.name}</td>
+                      <td className="px-3 py-2 font-medium text-slate-900 whitespace-nowrap">
+                        {room.name}
+                      </td>
                       <td className="px-2 py-2 font-mono text-slate-700 whitespace-nowrap">
                         <input
                           type="number"
@@ -770,7 +1136,7 @@ export const Wing3ExamCell: React.FC<Wing3ExamCellProps> = ({ mode }) => {
                           value={room.perBenchMode}
                           onChange={(e) =>
                             updateExamRoom(room.id, {
-                              perBenchMode: e.target.value as 'auto' | '1' | '2',
+                              perBenchMode: e.target.value as 'auto' | '1' | '2' | '3' | '4' | '5' | '6',
                             })
                           }
                           className="rounded border border-slate-300 bg-white px-1.5 py-0.5 text-[11px]"
@@ -778,6 +1144,28 @@ export const Wing3ExamCell: React.FC<Wing3ExamCellProps> = ({ mode }) => {
                           <option value="auto">Auto</option>
                           <option value="1">1 / bench</option>
                           <option value="2">2 / bench</option>
+                          <option value="3">3 / bench</option>
+                          <option value="4">4 / bench</option>
+                          <option value="5">5 / bench</option>
+                          <option value="6">6 / bench</option>
+                        </select>
+                      </td>
+                      <td className="px-2 py-2">
+                        <select
+                          aria-label={`${room.name} seating pattern`}
+                          value={room.seatingPattern ?? 'PHASESHIFT'}
+                          onChange={(e) =>
+                            updateExamRoom(room.id, {
+                              seatingPattern: e.target.value as SeatingPattern,
+                            })
+                          }
+                          className="rounded border border-slate-300 bg-white px-1.5 py-0.5 text-[11px]"
+                        >
+                          {SEATING_PATTERN_OPTIONS.map((opt) => (
+                            <option key={opt.value} value={opt.value}>
+                              {opt.label}
+                            </option>
+                          ))}
                         </select>
                       </td>
                       <td className="px-3 py-2 text-right font-mono font-semibold text-slate-900 tabular-nums">
@@ -815,14 +1203,15 @@ export const Wing3ExamCell: React.FC<Wing3ExamCellProps> = ({ mode }) => {
     <div className="space-y-5">
       {sessionSelectorBar}
 
-      {/* Sub-navigation across Invigilation Matrix & Official Indian Exam Cell Printables */}
-      <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-        <div className="inline-flex max-w-full items-center gap-1 overflow-x-auto rounded-lg bg-slate-100 p-1">
+      {/* Sub-navigation across Invigilation Matrix and Official Exam Cell Printables */}
+      <div className="flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between">
+        <div className="inline-flex flex-wrap items-center gap-1 rounded-lg bg-slate-100 p-1">
           {(
             [
               ['INVIGILATION', `Invigilation Matrix (${invMatrix.staffRows.length})`],
               ['DISPLAY_BOARD', `Display Board (${outputs.displayBoard.length})`],
-              ['ROOM_LISTS', `Room-Wise PIN Lists (${roomNamesWithPins.length})`],
+              ['DOOR_SHEETS', `Door Sheets (${roomNamesWithPins.length})`],
+              ['ROOM_LISTS', `Attendance Sheets (${roomNamesWithPins.length})`],
               ['DUTY_SHEET', `Room Duty Sheet (${outputs.roomWiseDutySheet.length})`],
               ['BUNDLES', `Bundle Slips (${outputs.bundleSlips.length})`],
               ['ABSENTEES', 'Absentees Statement'],
@@ -832,7 +1221,7 @@ export const Wing3ExamCell: React.FC<Wing3ExamCellProps> = ({ mode }) => {
               key={key}
               type="button"
               onClick={() => setPrintTab(key)}
-              className={`rounded-md px-3 py-1.5 text-xs font-medium whitespace-nowrap shrink-0 ${
+              className={`rounded-md px-2.5 py-1.5 text-xs font-medium whitespace-nowrap shrink-0 ${
                 printTab === key
                   ? 'bg-white text-[#167c73] shadow-xs'
                   : 'text-slate-600 hover:text-slate-900'
@@ -1030,21 +1419,81 @@ export const Wing3ExamCell: React.FC<Wing3ExamCellProps> = ({ mode }) => {
         </section>
       )}
 
-      {/* 3. ROOM-WISE PIN LIST */}
+      {/* 2B. HALL DOOR SHEETS (1 POSTER PER ROOM FOR PASTING OUTSIDE DOORS) */}
+      {printTab === 'DOOR_SHEETS' && (
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+          {roomNamesWithPins.map((rName) => {
+            const list = outputs.roomWiseLists[rName] ?? [];
+            const branchMap = new Map<string, string[]>();
+            list.forEach((item) => {
+              const key = `${item.departmentCode} (${item.subjectCode})`;
+              const arr = branchMap.get(key) ?? [];
+              arr.push(item.pinOrRollNo);
+              branchMap.set(key, arr);
+            });
+            return (
+              <article
+                key={rName}
+                className="rounded-xl border border-slate-300 bg-white p-5 space-y-3 break-inside-avoid"
+              >
+                <div className="border-b border-slate-200 pb-2 text-center">
+                  <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+                    {activeTenant.name}
+                  </p>
+                  <h3 className="text-lg font-bold text-slate-900">EXAM HALL: {rName}</h3>
+                  <p className="font-mono text-xs text-slate-600">
+                    {activeSession?.examDate} · {activeSession?.session} ({activeSession?.timeWindow}) ·{' '}
+                    {list.length} Candidates
+                  </p>
+                </div>
+
+                <div className="rounded-lg bg-slate-50 px-3 py-2 text-xs space-y-1">
+                  {Array.from(branchMap.entries()).map(([label, pins]) => {
+                    const sorted = [...pins].sort();
+                    return (
+                      <div key={label} className="flex items-center justify-between gap-2">
+                        <span className="font-semibold text-slate-900">{label}</span>
+                        <span className="font-mono text-slate-700 tabular-nums">
+                          {sorted[0]} – {sorted[sorted.length - 1]} ({sorted.length})
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                <div className="grid grid-cols-2 gap-x-4 gap-y-1 text-xs font-mono">
+                  {list.map((row) => (
+                    <div
+                      key={row.pinOrRollNo}
+                      className="flex items-center justify-between border-b border-slate-100 py-0.5"
+                    >
+                      <span className="text-slate-500">#{row.seatNo}</span>
+                      <span className="font-semibold text-slate-900">{row.pinOrRollNo}</span>
+                      <span className="text-[10px] text-slate-500">{row.departmentCode}</span>
+                    </div>
+                  ))}
+                </div>
+              </article>
+            );
+          })}
+        </div>
+      )}
+
+      {/* 3. ROOM-WISE ATTENDANCE SHEET (WITH BOOKLET NO AND CANDIDATE SIGNATURE) */}
       {printTab === 'ROOM_LISTS' && (
         <section className="rounded-xl border border-slate-200 bg-white overflow-hidden">
           <div className="flex flex-col gap-3 border-b border-slate-200 px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
             <div>
               <h2 className="text-base font-semibold text-slate-900">
-                Room-Wise Candidate PIN List — {activePinRoom}
+                Room Attendance Sheet — {activePinRoom}
               </h2>
               <p className="text-xs text-slate-500">
                 {activeSession?.examDate} · {activeSession?.session} ·{' '}
-                {(outputs.roomWiseLists[activePinRoom] ?? []).length} candidates assigned
+                {(outputs.roomWiseLists[activePinRoom] ?? []).length} candidates assigned · Includes Answer Booklet No and Signature columns
               </p>
             </div>
             <select
-              aria-label="Select hall for PIN list"
+              aria-label="Select hall for attendance sheet"
               value={activePinRoom}
               onChange={(e) => setSelectedPinRoom(e.target.value)}
               className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-900"
@@ -1060,35 +1509,43 @@ export const Wing3ExamCell: React.FC<Wing3ExamCellProps> = ({ mode }) => {
             <table className="w-full text-left text-sm">
               <thead className="border-b border-slate-200 bg-slate-50 text-xs text-slate-600">
                 <tr>
-                  <th className="px-5 py-2.5 font-medium">S.No</th>
-                  <th className="px-4 py-2.5 font-medium">Seat #</th>
+                  <th className="px-4 py-2.5 font-medium">S.No</th>
+                  <th className="px-3 py-2.5 font-medium">Seat #</th>
                   <th className="px-4 py-2.5 font-medium">PIN / Roll No</th>
                   <th className="px-4 py-2.5 font-medium">Candidate Name</th>
-                  <th className="px-4 py-2.5 font-medium">Branch / Paper</th>
-                  <th className="px-5 py-2.5 font-medium text-right">Candidate Signature</th>
+                  <th className="px-3 py-2.5 font-medium">Branch / Paper</th>
+                  <th className="px-4 py-2.5 font-medium">Booklet No</th>
+                  <th className="px-4 py-2.5 font-medium text-right">Candidate Signature</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-200">
                 {(outputs.roomWiseLists[activePinRoom] ?? []).map((row) => (
                   <tr key={row.pinOrRollNo}>
-                    <td className="px-5 py-2 font-mono text-xs text-slate-500">{row.sno}</td>
-                    <td className="px-4 py-2 font-mono text-xs font-semibold text-slate-900">
+                    <td className="px-4 py-2 font-mono text-xs text-slate-500">{row.sno}</td>
+                    <td className="px-3 py-2 font-mono text-xs font-semibold text-slate-900">
                       #{row.seatNo}
                     </td>
                     <td className="px-4 py-2 font-mono text-xs font-semibold text-slate-900">
                       {row.pinOrRollNo}
                     </td>
                     <td className="px-4 py-2 text-slate-800">{row.studentName}</td>
-                    <td className="px-4 py-2 font-mono text-xs text-slate-600">
+                    <td className="px-3 py-2 font-mono text-xs text-slate-600">
                       {row.departmentCode} · {row.subjectCode}
                     </td>
-                    <td className="px-5 py-2 text-right text-xs text-slate-300">
+                    <td className="px-4 py-2 font-mono text-xs text-slate-300">
+                      ______________
+                    </td>
+                    <td className="px-4 py-2 text-right text-xs text-slate-300">
                       ______________________
                     </td>
                   </tr>
                 ))}
               </tbody>
             </table>
+          </div>
+          <div className="flex items-center justify-between border-t border-slate-200 px-5 py-4 text-xs text-slate-600">
+            <span>Total Present: ________ · Total Absent: ________</span>
+            <span>Invigilator Signature</span>
           </div>
         </section>
       )}
@@ -1135,63 +1592,148 @@ export const Wing3ExamCell: React.FC<Wing3ExamCellProps> = ({ mode }) => {
         </section>
       )}
 
-      {/* 5. BUNDLE SLIPS */}
+      {/* 5. BUNDLE SLIPS WITH OFFICIAL BOARD / SPEED POST HEADER */}
       {printTab === 'BUNDLES' && (
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-          {outputs.bundleSlips.map((b) => (
-            <article
-              key={`${b.branchCode}-${b.subjectCode}`}
-              className="rounded-xl border border-slate-300 bg-white p-5 space-y-3"
-            >
-              <div className="border-b border-slate-200 pb-2 text-center">
-                <p className="text-xs font-semibold text-slate-500">{activeTenant.name}</p>
-                <h3 className="text-sm font-bold text-slate-900">ANSWER SCRIPT BUNDLE SLIP</h3>
-                <p className="font-mono text-xs text-slate-600">
-                  {activeSession?.examDate} · {activeSession?.session} ({activeSession?.timeWindow})
+        <div className="space-y-4">
+          <section className="rounded-xl border border-slate-200 bg-white overflow-hidden print:hidden">
+            <div className="flex items-center justify-between px-5 py-3">
+              <div>
+                <h3 className="text-xs font-semibold text-slate-900">
+                  Official Exam Board Header and Speed Post Bundle Details
+                </h3>
+                <p className="text-[11px] text-slate-500">
+                  College Code: <span className="font-mono font-medium text-slate-700">{boardHeader.collegeCode}</span> ·
+                  BNPL A/C: <span className="font-mono font-medium text-slate-700">{boardHeader.bnplAccount}</span> ·
+                  Phone: <span className="font-mono font-medium text-slate-700">{boardHeader.principalPhone}</span>
                 </p>
               </div>
-              <dl className="grid grid-cols-2 gap-2 text-xs">
-                <div>
-                  <dt className="text-slate-500">Branch / Paper</dt>
-                  <dd className="font-mono font-semibold text-slate-900">
-                    {b.branchCode} · {b.subjectCode}
-                  </dd>
-                </div>
-                <div>
-                  <dt className="text-slate-500">Subject Title</dt>
-                  <dd className="font-medium text-slate-900">{b.subjectName}</dd>
-                </div>
-                <div>
-                  <dt className="text-slate-500">PIN Range</dt>
-                  <dd className="font-mono text-slate-800">
-                    {b.fromPin} – {b.toPin}
-                  </dd>
-                </div>
-                <div>
-                  <dt className="text-slate-500">Registered Strength</dt>
-                  <dd className="font-mono font-bold text-slate-900 tabular-nums">
-                    {b.totalStudents}
-                  </dd>
-                </div>
-                <div className="col-span-2">
-                  <dt className="text-slate-500">Exam Halls Covered</dt>
-                  <dd className="text-slate-800">{b.halls}</dd>
-                </div>
-                <div>
-                  <dt className="text-slate-500">No. of Scripts Enclosed</dt>
-                  <dd className="mt-1 border-b border-slate-400 h-5"></dd>
-                </div>
-                <div>
-                  <dt className="text-slate-500">No. of Absentees</dt>
-                  <dd className="mt-1 border-b border-slate-400 h-5"></dd>
-                </div>
-              </dl>
-              <div className="flex items-center justify-between pt-3 text-[11px] text-slate-500">
-                <span>Chief Superintendent Sign</span>
-                <span>Observer / Exam Cell Seal</span>
+              <button
+                type="button"
+                onClick={() => setShowBoardHeaderForm((v) => !v)}
+                className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-800 hover:bg-slate-50"
+              >
+                {showBoardHeaderForm ? 'Close Settings' : 'Edit Header Details'}
+              </button>
+            </div>
+            {showBoardHeaderForm && (
+              <div className="grid grid-cols-1 gap-3 border-t border-slate-200 bg-slate-50 p-4 sm:grid-cols-2 lg:grid-cols-4 text-xs">
+                <label className="space-y-1">
+                  <span className="block font-medium text-slate-700">Board / University Name</span>
+                  <input
+                    type="text"
+                    value={boardHeader.boardName}
+                    onChange={(e) => updateExamBoardHeader({ boardName: e.target.value })}
+                    className="w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900"
+                  />
+                </label>
+                <label className="space-y-1">
+                  <span className="block font-medium text-slate-700">College / Center Code</span>
+                  <input
+                    type="text"
+                    value={boardHeader.collegeCode}
+                    onChange={(e) => updateExamBoardHeader({ collegeCode: e.target.value })}
+                    className="w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 font-mono text-xs text-slate-900"
+                  />
+                </label>
+                <label className="space-y-1">
+                  <span className="block font-medium text-slate-700">Principal / CS Phone</span>
+                  <input
+                    type="text"
+                    value={boardHeader.principalPhone}
+                    onChange={(e) => updateExamBoardHeader({ principalPhone: e.target.value })}
+                    className="w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 font-mono text-xs text-slate-900"
+                  />
+                </label>
+                <label className="space-y-1">
+                  <span className="block font-medium text-slate-700">Speed Post BNPL A/C No</span>
+                  <input
+                    type="text"
+                    value={boardHeader.bnplAccount}
+                    onChange={(e) => updateExamBoardHeader({ bnplAccount: e.target.value })}
+                    className="w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 font-mono text-xs text-slate-900"
+                  />
+                </label>
+                <label className="sm:col-span-2 lg:col-span-4 space-y-1">
+                  <span className="block font-medium text-slate-700">Speed Post TO Address (Controller of Examinations)</span>
+                  <input
+                    type="text"
+                    value={boardHeader.bundleToAddress}
+                    onChange={(e) => updateExamBoardHeader({ bundleToAddress: e.target.value })}
+                    className="w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900"
+                  />
+                </label>
               </div>
-            </article>
-          ))}
+            )}
+          </section>
+
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+            {outputs.bundleSlips.map((b) => (
+              <article
+                key={`${b.branchCode}-${b.subjectCode}`}
+                className="rounded-xl border border-slate-300 bg-white p-5 space-y-3 break-inside-avoid"
+              >
+                <div className="border-b border-slate-200 pb-2 text-center">
+                  <p className="text-[11px] font-semibold text-slate-600">{boardHeader.boardName}</p>
+                  <p className="text-xs font-semibold text-slate-900">
+                    {activeTenant.name} (Code: {boardHeader.collegeCode})
+                  </p>
+                  <h3 className="text-sm font-bold text-slate-900">ANSWER SCRIPT BUNDLE SLIP</h3>
+                  <p className="font-mono text-xs text-slate-600">
+                    {activeSession?.examDate} · {activeSession?.session} ({activeSession?.timeWindow})
+                  </p>
+                </div>
+                <div className="rounded-lg bg-slate-50 px-3 py-2 text-[11px] text-slate-700 space-y-0.5">
+                  <div>
+                    <span className="font-semibold text-slate-900">TO:</span> {boardHeader.bundleToAddress}
+                  </div>
+                  <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-[10px] text-slate-600">
+                    <span>BNPL A/C: {boardHeader.bnplAccount}</span>
+                    <span>CS Phone: {boardHeader.principalPhone}</span>
+                  </div>
+                </div>
+                <dl className="grid grid-cols-2 gap-2 text-xs">
+                  <div>
+                    <dt className="text-slate-500">Branch / Paper</dt>
+                    <dd className="font-mono font-semibold text-slate-900">
+                      {b.branchCode} · {b.subjectCode}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-slate-500">Subject Title</dt>
+                    <dd className="font-medium text-slate-900">{b.subjectName}</dd>
+                  </div>
+                  <div>
+                    <dt className="text-slate-500">PIN Range</dt>
+                    <dd className="font-mono text-slate-800">
+                      {b.fromPin} – {b.toPin}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-slate-500">Registered Strength</dt>
+                    <dd className="font-mono font-bold text-slate-900 tabular-nums">
+                      {b.totalStudents}
+                    </dd>
+                  </div>
+                  <div className="col-span-2">
+                    <dt className="text-slate-500">Exam Halls Covered</dt>
+                    <dd className="text-slate-800">{b.halls}</dd>
+                  </div>
+                  <div>
+                    <dt className="text-slate-500">No. of Scripts Enclosed</dt>
+                    <dd className="mt-1 border-b border-slate-400 h-5"></dd>
+                  </div>
+                  <div>
+                    <dt className="text-slate-500">No. of Absentees</dt>
+                    <dd className="mt-1 border-b border-slate-400 h-5"></dd>
+                  </div>
+                </dl>
+                <div className="flex items-center justify-between pt-3 text-[11px] text-slate-500">
+                  <span>Chief Superintendent Sign</span>
+                  <span>Observer / Exam Cell Seal</span>
+                </div>
+              </article>
+            ))}
+          </div>
         </div>
       )}
 

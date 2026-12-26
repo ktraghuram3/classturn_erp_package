@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   CheckCircle2,
   Cloud,
@@ -7,6 +7,7 @@ import {
   FileSpreadsheet,
   FolderUp,
   HardDrive,
+  History,
   Loader2,
   RotateCcw,
   ShieldCheck,
@@ -25,6 +26,12 @@ import {
   DriveUploadResult,
   saveCampusBackupToGoogleDrive,
 } from '../../utils/googleDriveExport';
+import {
+  listVaultCheckpoints,
+  loadCheckpointState,
+  saveCheckpointToVault,
+  VaultCheckpointMeta,
+} from '../../utils/localVault';
 
 export interface Wing8DataSafetyVaultProps {
   mode?: 'BACKUP' | 'RESTORE' | 'ALL';
@@ -57,6 +64,36 @@ export const Wing8DataSafetyVault: React.FC<Wing8DataSafetyVaultProps> = ({ mode
   const [driveUploading, setDriveUploading] = useState(false);
   const [driveError, setDriveError] = useState<string | null>(null);
   const [driveResult, setDriveResult] = useState<DriveUploadResult | null>(null);
+  const [checkpoints, setCheckpoints] = useState<VaultCheckpointMeta[]>([]);
+
+  useEffect(() => {
+    void listVaultCheckpoints().then(setCheckpoints);
+  }, [state.auditLogs.length]);
+
+  const handleCreateManualCheckpoint = async () => {
+    await saveCheckpointToVault(state, 'Manual Safe Point');
+    const updated = await listVaultCheckpoints();
+    setCheckpoints(updated);
+    setRestoreFeedback({
+      ok: true,
+      message: 'Local crash-proof checkpoint saved to browser IndexedDB vault.',
+    });
+  };
+
+  const handleRestoreCheckpoint = async (chk: VaultCheckpointMeta) => {
+    const raw = await loadCheckpointState(chk.id);
+    if (!raw) {
+      setRestoreFeedback({ ok: false, message: 'Checkpoint data could not be read.' });
+      return;
+    }
+    const res = importWorkspaceJson(raw);
+    setRestoreFeedback({
+      ok: res.ok,
+      message: res.ok
+        ? `Restored local checkpoint (${chk.savedAt.slice(0, 16).replace('T', ' ')}) successfully.`
+        : res.error ?? 'Failed to restore checkpoint.',
+    });
+  };
 
   const manifest = useMemo(
     () => buildDisasterRecoveryManifest(state, activeTenant),
@@ -356,6 +393,69 @@ export const Wing8DataSafetyVault: React.FC<Wing8DataSafetyVaultProps> = ({ mode
       )}
 
       {/* MANDATORY GOOGLE DRIVE WRITE CONFIRMATION MODAL */}
+      {/* Local Crash-Proof Auto-Checkpoints (IndexedDB) */}
+      <div className="rounded-xl border border-slate-200 bg-white p-5 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <History className="h-4 w-4 text-[#167c73]" aria-hidden="true" />
+            <div>
+              <h3 className="text-sm font-semibold text-slate-900">
+                Crash-Proof Local Auto-Checkpoints (IndexedDB Vault)
+              </h3>
+              <p className="text-xs text-slate-500">
+                Rolling verified copies stored safely in this device&apos;s high-capacity vault.
+                Survives browser crashes, offline outages, and storage limits.
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => void handleCreateManualCheckpoint()}
+            className="rounded-lg border border-[#b7dcd8] bg-[#edf7f6] px-3 py-1.5 text-xs font-semibold text-[#0d4f49] hover:bg-[#dcefeb] whitespace-nowrap"
+          >
+            Save Checkpoint Now
+          </button>
+        </div>
+
+        {checkpoints.length === 0 ? (
+          <p className="text-xs text-slate-500">
+            First automatic checkpoint saves after your next edit, or click Save Checkpoint Now.
+          </p>
+        ) : (
+          <div className="divide-y divide-slate-200 rounded-lg border border-slate-200">
+            {checkpoints.map((chk) => (
+              <div
+                key={chk.id}
+                className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 text-xs"
+              >
+                <div>
+                  <span className="font-semibold text-slate-900">{chk.label}</span>
+                  <span className="mx-1.5 text-slate-300">·</span>
+                  <span className="font-mono text-slate-600 tabular-nums">
+                    {chk.savedAt.slice(0, 16).replace('T', ' ')}
+                  </span>
+                  <span className="mx-1.5 text-slate-300">·</span>
+                  <span className="text-slate-600">
+                    {chk.tenantName} ({chk.studentCount} students)
+                  </span>
+                  <span className="ml-2 font-mono text-[10px] text-slate-400">
+                    {chk.checksum}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => void handleRestoreCheckpoint(chk)}
+                  className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+                >
+                  <RotateCcw className="h-3 w-3" aria-hidden="true" />
+                  Restore
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
       {showDriveConfirm && (
         <div
           role="dialog"

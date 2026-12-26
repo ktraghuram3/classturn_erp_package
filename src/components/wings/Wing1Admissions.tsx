@@ -36,31 +36,44 @@ export const Wing1Admissions: React.FC = () => {
     deleteStudent,
     bulkImportStudents,
     issueCertificate,
+    updateNoDuesClearance,
     setPrintableDoc,
     activeSubTab,
     setActiveSubTab,
   } = useErp();
 
-  const validTabs: Wing1Tab[] = ['ENQUIRIES', 'ADMISSIONS', 'SIS', 'CERTIFICATES'];
+  const allowedTabs = useMemo<Wing1Tab[]>(() => {
+    const allowed = rolePermissions.allowedSubTabs.WING_1;
+    const all: Wing1Tab[] = ['ENQUIRIES', 'ADMISSIONS', 'SIS', 'CERTIFICATES'];
+    if (!allowed || allowed.length === 0) return all;
+    const filtered = all.filter((t) => allowed.includes(t));
+    return filtered.length > 0 ? filtered : ['SIS'];
+  }, [rolePermissions.allowedSubTabs.WING_1]);
+
   const [tab, setTabState] = useState<Wing1Tab>(() =>
-    activeSubTab && validTabs.includes(activeSubTab as Wing1Tab)
+    activeSubTab && allowedTabs.includes(activeSubTab as Wing1Tab)
       ? (activeSubTab as Wing1Tab)
-      : 'ADMISSIONS'
+      : allowedTabs[0]
   );
 
   useEffect(() => {
-    if (activeSubTab && validTabs.includes(activeSubTab as Wing1Tab) && activeSubTab !== tab) {
+    if (activeSubTab && allowedTabs.includes(activeSubTab as Wing1Tab) && activeSubTab !== tab) {
       setTabState(activeSubTab as Wing1Tab);
+    } else if (!allowedTabs.includes(tab)) {
+      setTabState(allowedTabs[0]);
     }
-  }, [activeSubTab]);
+  }, [activeSubTab, allowedTabs, tab]);
 
   const setTab = (next: Wing1Tab) => {
     setTabState(next);
     setActiveSubTab(next);
   };
   const [search, setSearch] = useState('');
-  const [deptFilter, setDeptFilter] = useState('ALL');
+  const [deptFilter, setDeptFilter] = useState(() =>
+    state.activeRole === 'HOD' ? state.departments[0]?.id ?? 'ALL' : 'ALL'
+  );
   const [semFilter, setSemFilter] = useState('ALL');
+  const [sortByMerit, setSortByMerit] = useState(false);
   const [enqPage, setEnqPage] = useState(1);
   const [admPage, setAdmPage] = useState(1);
   const [sisPage, setSisPage] = useState(1);
@@ -98,6 +111,15 @@ export const Wing1Admissions: React.FC = () => {
     [state.students]
   );
 
+  const facultyMentors = useMemo(
+    () =>
+      state.employees.filter(
+        (e) =>
+          !e.staffGroup || e.staffGroup === 'Teaching' || e.staffGroup === 'Labs'
+      ),
+    [state.employees]
+  );
+
   const attSummaryMap = useMemo(
     () => buildAttendanceSummaryMap(state.attendanceRecords, 75),
     [state.attendanceRecords]
@@ -133,9 +155,14 @@ export const Wing1Admissions: React.FC = () => {
     return list.slice(0, 60);
   }, [state.students, certStudentQuery]);
 
+  const sortedAdmissions = useMemo(() => {
+    if (!sortByMerit) return state.admissions;
+    return [...state.admissions].sort((a, b) => b.previousScorePct - a.previousScorePct);
+  }, [sortByMerit, state.admissions]);
+
   const PAGE_SIZE = 25;
   const pagedEnquiries = state.enquiries.slice((enqPage - 1) * PAGE_SIZE, enqPage * PAGE_SIZE);
-  const pagedAdmissions = state.admissions.slice((admPage - 1) * PAGE_SIZE, admPage * PAGE_SIZE);
+  const pagedAdmissions = sortedAdmissions.slice((admPage - 1) * PAGE_SIZE, admPage * PAGE_SIZE);
   const pagedStudents = filteredStudents.slice((sisPage - 1) * PAGE_SIZE, sisPage * PAGE_SIZE);
 
   const studentCsvPreview = useMemo(() => {
@@ -300,35 +327,39 @@ export const Wing1Admissions: React.FC = () => {
                   : 'Certificates'}
           </h1>
         </div>
-        <div
-          role="tablist"
-          aria-label="Admissions and SIS modules"
-          className="inline-flex max-w-full items-center gap-1 overflow-x-auto rounded-lg bg-slate-100 p-1"
-        >
-          {(
-            [
-              ['ENQUIRIES', `Enquiries (${state.enquiries.length})`],
-              ['ADMISSIONS', `Admissions (${state.admissions.length})`],
-              ['SIS', `Students (${state.students.length})`],
-              ['CERTIFICATES', `Certificates (${state.certificates.length})`],
-            ] as const
-          ).map(([key, label]) => (
-            <button
-              key={key}
-              type="button"
-              role="tab"
-              aria-selected={tab === key}
-              onClick={() => setTab(key)}
-              className={`rounded-md px-3 py-1.5 text-xs font-medium whitespace-nowrap shrink-0 ${
-                tab === key
-                  ? 'bg-white text-[#167c73] shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
+        {allowedTabs.length > 1 && (
+          <div
+            role="tablist"
+            aria-label="Admissions and SIS modules"
+            className="inline-flex max-w-full items-center gap-1 overflow-x-auto rounded-lg bg-slate-100 p-1"
+          >
+            {(
+              [
+                ['ENQUIRIES', `Enquiries (${state.enquiries.length})`],
+                ['ADMISSIONS', `Admissions (${state.admissions.length})`],
+                ['SIS', `Students (${state.students.length})`],
+                ['CERTIFICATES', `Certificates (${state.certificates.length})`],
+              ] as const
+            )
+              .filter(([key]) => allowedTabs.includes(key))
+              .map(([key, label]) => (
+                <button
+                  key={key}
+                  type="button"
+                  role="tab"
+                  aria-selected={tab === key}
+                  onClick={() => setTab(key)}
+                  className={`rounded-md px-3 py-1.5 text-xs font-medium whitespace-nowrap shrink-0 ${
+                    tab === key
+                      ? 'bg-white text-[#167c73] shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+          </div>
+        )}
       </div>
 
       {/* TAB 1: ENQUIRY CRM */}
@@ -567,99 +598,171 @@ export const Wing1Admissions: React.FC = () => {
 
       {/* TAB 2: ADMISSIONS & ONE-CLICK ENROLLMENT */}
       {tab === 'ADMISSIONS' && (
-        <section className="rounded-xl border border-slate-200 bg-white overflow-hidden">
-          <div className="flex flex-col gap-2 border-b border-slate-200 px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
-            <div>
-              <h2 className="text-base font-semibold text-slate-900">
-                Admission Applications
-              </h2>
-              <p className="text-xs text-slate-500">
-                Auto-generates Roll No, {regionProfile.studentIdLabel}, and Fee Due.
-              </p>
+        <div className="space-y-4">
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+            {state.departments.map((d) => {
+              const filled = state.students.filter((s) => s.departmentId === d.id).length;
+              const intake = Math.max(1, d.intake || 60);
+              const pct = Math.min(100, Math.round((filled / intake) * 100));
+              return (
+                <div key={d.id} className="rounded-xl border border-slate-200 bg-white p-3.5">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="font-semibold text-slate-900">{d.code} Seats</span>
+                    <span className="font-mono text-slate-600 tabular-nums">
+                      {filled}/{intake}
+                    </span>
+                  </div>
+                  <div className="mt-2 h-1.5 w-full rounded-full bg-slate-100 overflow-hidden">
+                    <div className="h-full bg-[#167c73]" style={{ width: `${pct}%` }} />
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          <section className="rounded-xl border border-slate-200 bg-white overflow-hidden">
+            <div className="flex flex-col gap-2 border-b border-slate-200 px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
+              <div>
+                <h2 className="text-base font-semibold text-slate-900">
+                  Admission Applications
+                </h2>
+                <p className="text-xs text-slate-500">
+                  Auto-generates Roll No, {regionProfile.studentIdLabel}, and Fee Due.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setSortByMerit((v) => !v);
+                  setAdmPage(1);
+                }}
+                className={`rounded-lg px-3 py-1.5 text-xs font-medium whitespace-nowrap self-start sm:self-auto ${
+                  sortByMerit
+                    ? 'bg-[#167c73] text-white'
+                    : 'border border-slate-300 bg-white text-slate-800 hover:bg-slate-50'
+                }`}
+              >
+                {sortByMerit ? 'Merit Order (High to Low)' : 'Sort by Marks'}
+              </button>
             </div>
-          </div>
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-sm">
-              <thead className="border-b border-slate-200 bg-slate-50 text-xs font-medium text-slate-600">
-                <tr>
-                  <th className="px-4 py-3">Application No</th>
-                  <th className="px-4 py-3">Applicant / Guardian</th>
-                  <th className="px-4 py-3">Department</th>
-                  <th className="px-4 py-3 text-right">Qualifying %</th>
-                  <th className="px-4 py-3">Verified Documents</th>
-                  <th className="px-4 py-3">Status</th>
-                  <th className="px-4 py-3 text-right">Enrollment</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-200">
-                {pagedAdmissions.map((adm) => (
-                  <tr key={adm.id} className="hover:bg-slate-50/70">
-                    <td className="px-4 py-3 font-mono text-xs font-medium text-slate-900 tabular-nums">
-                      {adm.applicationNo}
-                    </td>
-                    <td className="px-4 py-3">
-                      <div className="font-medium text-slate-900">{adm.applicantName}</div>
-                      <div className="text-xs text-slate-500">
-                        {adm.guardianName} · {adm.phone}
-                      </div>
-                    </td>
-                    <td className="px-4 py-3 text-slate-800">
-                      {deptMap.get(adm.departmentId)?.code}
-                    </td>
-                    <td className="px-4 py-3 text-right font-mono tabular-nums text-slate-900">
-                      {adm.previousScorePct.toFixed(1)}%
-                    </td>
-                    <td className="px-4 py-3 text-xs text-slate-600">
-                      {adm.documents.join(' · ')}
-                    </td>
-                    <td className="px-4 py-3">
-                      <span
-                        className={`text-xs font-semibold ${
-                          adm.status === 'ENROLLED'
-                            ? 'text-emerald-700'
-                            : adm.status === 'ALLOTTED'
-                              ? 'text-[#167c73]'
-                              : 'text-amber-700'
-                        }`}
-                      >
-                        {adm.status}
-                      </span>
-                    </td>
-                    <td className="px-4 py-3 text-right">
-                      {adm.status === 'ENROLLED' ? (
-                        <button
-                          type="button"
-                          onClick={() => setTab('SIS')}
-                          className="text-xs font-medium text-[#167c73] hover:underline whitespace-nowrap"
-                        >
-                          View in SIS
-                        </button>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            enrollApplicantAsStudent(adm.id);
-                            setTab('SIS');
-                          }}
-                          className="rounded-md bg-[#167c73] px-3 py-1.5 text-xs font-medium text-white hover:bg-[#11635b] whitespace-nowrap"
-                        >
-                          Enroll Student
-                        </button>
-                      )}
-                    </td>
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-sm">
+                <thead className="border-b border-slate-200 bg-slate-50 text-xs font-medium text-slate-600">
+                  <tr>
+                    <th className="px-4 py-3">Application No</th>
+                    <th className="px-4 py-3">Applicant / Guardian</th>
+                    <th className="px-4 py-3">Department</th>
+                    <th className="px-4 py-3 text-right">Marks %</th>
+                    <th className="px-4 py-3">Documents</th>
+                    <th className="px-4 py-3">Status</th>
+                    <th className="px-4 py-3 text-right">Actions</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-          <PaginationBar
-            totalItems={state.admissions.length}
-            pageSize={PAGE_SIZE}
-            currentPage={admPage}
-            onPageChange={setAdmPage}
-            itemLabel="applications"
-          />
-        </section>
+                </thead>
+                <tbody className="divide-y divide-slate-200">
+                  {pagedAdmissions.map((adm) => (
+                    <tr key={adm.id} className="hover:bg-slate-50/70">
+                      <td className="px-4 py-3 font-mono text-xs font-medium text-slate-900 tabular-nums">
+                        {adm.applicationNo}
+                      </td>
+                      <td className="px-4 py-3">
+                        <div className="font-medium text-slate-900">{adm.applicantName}</div>
+                        <div className="text-xs text-slate-500">
+                          {adm.guardianName} · {adm.phone}
+                        </div>
+                      </td>
+                      <td className="px-4 py-3 text-slate-800">
+                        {deptMap.get(adm.departmentId)?.code}
+                      </td>
+                      <td className="px-4 py-3 text-right font-mono tabular-nums text-slate-900">
+                        {adm.previousScorePct.toFixed(1)}%
+                      </td>
+                      <td className="px-4 py-3 text-xs text-slate-600">
+                        {adm.documents.join(' · ')}
+                      </td>
+                      <td className="px-4 py-3">
+                        <span
+                          className={`text-xs font-semibold ${
+                            adm.status === 'ENROLLED'
+                              ? 'text-emerald-700'
+                              : adm.status === 'ALLOTTED'
+                                ? 'text-[#167c73]'
+                                : 'text-amber-700'
+                          }`}
+                        >
+                          {adm.status}
+                        </span>
+                      </td>
+                      <td className="px-4 py-3 text-right">
+                        <div className="inline-flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setPrintableDoc({
+                                kind: 'OFFER_LETTER',
+                                title: 'ADMISSION OFFER LETTER',
+                                subtitle: `${activeTenant.name} · Academic Year ${activeTenant.academicYear}`,
+                                serialNo: adm.applicationNo,
+                                issuedDate: new Date().toISOString().slice(0, 10),
+                                fields: [
+                                  { label: 'Applicant Name', value: adm.applicantName },
+                                  { label: 'Application No', value: adm.applicationNo },
+                                  {
+                                    label: 'Allotted Branch',
+                                    value: deptMap.get(adm.departmentId)?.name ?? adm.departmentId,
+                                  },
+                                  {
+                                    label: 'Qualifying Marks',
+                                    value: `${adm.previousScorePct.toFixed(1)}%`,
+                                  },
+                                  { label: 'Guardian', value: `${adm.guardianName} (${adm.guardianPhone})` },
+                                  { label: 'Seat Status', value: adm.status },
+                                ],
+                                footerNote:
+                                  'Please report to the Admissions Office with original certificates to confirm your seat.',
+                                barcodeValue: adm.applicationNo,
+                              })
+                            }
+                            className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+                          >
+                            <Printer className="h-3 w-3" aria-hidden="true" />
+                            Offer
+                          </button>
+                          {adm.status === 'ENROLLED' ? (
+                            <button
+                              type="button"
+                              onClick={() => setTab('SIS')}
+                              className="text-xs font-medium text-[#167c73] hover:underline whitespace-nowrap"
+                            >
+                              View Student
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                enrollApplicantAsStudent(adm.id);
+                                setTab('SIS');
+                              }}
+                              className="rounded-md bg-[#167c73] px-3 py-1 text-xs font-medium text-white hover:bg-[#11635b] whitespace-nowrap"
+                            >
+                              Enroll
+                            </button>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <PaginationBar
+              totalItems={sortedAdmissions.length}
+              pageSize={PAGE_SIZE}
+              currentPage={admPage}
+              onPageChange={setAdmPage}
+              itemLabel="applications"
+            />
+          </section>
+        </div>
       )}
 
       {/* TAB 3: STUDENT SIS DIRECTORY */}
@@ -718,14 +821,16 @@ export const Wing1Admissions: React.FC = () => {
               </select>
             </div>
             <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                onClick={() => setShowBulkCsv((v) => !v)}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-[#167c73] px-3.5 py-1.5 text-xs font-medium text-white hover:bg-[#11635b] whitespace-nowrap shrink-0"
-              >
-                <Upload className="h-3.5 w-3.5" aria-hidden="true" />
-                {showBulkCsv ? 'Close Bulk CSV' : 'Bulk CSV Import'}
-              </button>
+              {rolePermissions.canManageAdmissions && (
+                <button
+                  type="button"
+                  onClick={() => setShowBulkCsv((v) => !v)}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-[#167c73] px-3.5 py-1.5 text-xs font-medium text-white hover:bg-[#11635b] whitespace-nowrap shrink-0"
+                >
+                  <Upload className="h-3.5 w-3.5" aria-hidden="true" />
+                  {showBulkCsv ? 'Close Bulk CSV' : 'Bulk CSV Import'}
+                </button>
+              )}
               <button
                 type="button"
                 onClick={handleExportStudentsCsv}
@@ -737,7 +842,7 @@ export const Wing1Admissions: React.FC = () => {
             </div>
           </div>
 
-          {showBulkCsv && (
+          {rolePermissions.canManageAdmissions && showBulkCsv && (
             <div className="border-b border-slate-200 bg-slate-50/80 px-5 py-4 space-y-4">
               <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
                 <div>
@@ -847,6 +952,7 @@ export const Wing1Admissions: React.FC = () => {
                   <th className="px-4 py-3">Student / Guardian</th>
                   <th className="px-4 py-3">{regionProfile.studentIdLabel}</th>
                   <th className="px-4 py-3">{terminology.unitShort}</th>
+                  <th className="px-4 py-3">Mentor</th>
                   <th className="px-4 py-3 text-right">Attendance</th>
                   <th className="px-4 py-3 text-right">CGPA</th>
                   <th className="px-4 py-3 text-right">Actions</th>
@@ -855,7 +961,7 @@ export const Wing1Admissions: React.FC = () => {
               <tbody className="divide-y divide-slate-200">
                 {pagedStudents.length === 0 ? (
                   <tr>
-                    <td colSpan={7} className="px-4 py-8 text-center text-sm text-slate-500">
+                    <td colSpan={8} className="px-4 py-8 text-center text-sm text-slate-500">
                       {state.students.length === 0
                         ? 'No students enrolled yet. Use Bulk CSV Import above or enroll applicants from the Enquiries tab.'
                         : 'No students match the current filter.'}
@@ -869,6 +975,9 @@ export const Wing1Admissions: React.FC = () => {
                       percentage: 100,
                       isShortage: false,
                     };
+                    const canAssignMentor =
+                      rolePermissions.canManageAdmissions || state.activeRole === 'HOD';
+                    const mentor = facultyMentors.find((m) => m.id === stu.mentorEmployeeId);
                     return (
                       <tr key={stu.id} className="hover:bg-slate-50/70">
                         <td className="px-4 py-3 font-mono text-xs font-semibold text-slate-900 tabular-nums">
@@ -886,6 +995,29 @@ export const Wing1Admissions: React.FC = () => {
                         </td>
                         <td className="px-4 py-3 text-xs text-slate-700">
                           {deptMap.get(stu.departmentId)?.code} · Sem {stu.semester}-{stu.section}
+                        </td>
+                        <td className="px-4 py-3 text-xs">
+                          {canAssignMentor ? (
+                            <select
+                              aria-label={`Mentor for ${stu.fullName}`}
+                              value={stu.mentorEmployeeId ?? ''}
+                              onChange={(e) =>
+                                updateStudent(stu.id, {
+                                  mentorEmployeeId: e.target.value || undefined,
+                                })
+                              }
+                              className="w-32 rounded-md border border-slate-300 bg-white px-2 py-1 text-xs"
+                            >
+                              <option value="">Not Set</option>
+                              {facultyMentors.slice(0, 30).map((f) => (
+                                <option key={f.id} value={f.id}>
+                                  {f.fullName}
+                                </option>
+                              ))}
+                            </select>
+                          ) : (
+                            <span className="text-slate-700">{mentor?.fullName ?? 'Not Set'}</span>
+                          )}
                         </td>
                         <td
                           className={`px-4 py-3 text-right font-mono text-xs font-semibold tabular-nums ${
@@ -1217,6 +1349,108 @@ export const Wing1Admissions: React.FC = () => {
                 Issue Certificate
               </button>
             </div>
+
+            {/* No Dues Check for selected student */}
+            {certStudentId &&
+              (() => {
+                const stu = studentMap.get(certStudentId);
+                if (!stu) return null;
+                const rec = state.noDuesRecords.find((r) => r.studentId === certStudentId) ?? {
+                  studentId: certStudentId,
+                  libraryOk: false,
+                  hostelOk: false,
+                  accountsOk: false,
+                  labOk: false,
+                  sportsOk: false,
+                  updatedAt: '',
+                };
+                const openBooks = state.libraryBooks.filter(
+                  (b) => b.status === 'ISSUED' && b.issuedToStudentId === certStudentId
+                ).length;
+                const pendingFee = state.feeDues
+                  .filter((d) => d.studentId === certStudentId)
+                  .reduce(
+                    (sum, d) =>
+                      sum + Math.max(0, d.amountDue + d.fineAmount - d.concessionAmount - d.amountPaid),
+                    0
+                  );
+                const allCleared =
+                  rec.libraryOk && rec.hostelOk && rec.accountsOk && rec.labOk && rec.sportsOk;
+
+                return (
+                  <div className="mt-5 border-t border-slate-200 pt-4 space-y-3">
+                    <div className="flex items-center justify-between">
+                      <h3 className="text-sm font-semibold text-slate-900">
+                        No Dues Check · {stu.pinOrRollNo}
+                      </h3>
+                      <span
+                        className={`text-xs font-semibold ${
+                          allCleared ? 'text-emerald-700' : 'text-amber-700'
+                        }`}
+                      >
+                        {allCleared ? 'All Clear' : 'Pending'}
+                      </span>
+                    </div>
+                    <p className="text-xs text-slate-500">
+                      Auto-check: {openBooks} book(s) out · Fee due {pendingFee > 0 ? pendingFee : '0'}
+                    </p>
+                    <div className="grid grid-cols-2 gap-2 text-xs">
+                      {(
+                        [
+                          ['libraryOk', 'Library'],
+                          ['hostelOk', 'Hostel'],
+                          ['accountsOk', 'Accounts'],
+                          ['labOk', 'Lab'],
+                          ['sportsOk', 'Sports'],
+                        ] as const
+                      ).map(([field, label]) => (
+                        <label
+                          key={field}
+                          className="flex items-center justify-between rounded-lg border border-slate-200 px-2.5 py-1.5 cursor-pointer hover:bg-slate-50"
+                        >
+                          <span className="font-medium text-slate-800">{label}</span>
+                          <input
+                            type="checkbox"
+                            checked={rec[field]}
+                            onChange={(e) =>
+                              updateNoDuesClearance(certStudentId, { [field]: e.target.checked })
+                            }
+                          />
+                        </label>
+                      ))}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setPrintableDoc({
+                          kind: 'NO_DUES',
+                          title: 'NO DUES CLEARANCE SLIP',
+                          subtitle: `${activeTenant.name} · Academic Office`,
+                          serialNo: `ND-${stu.pinOrRollNo}`,
+                          issuedDate: new Date().toISOString().slice(0, 10),
+                          fields: [
+                            { label: 'Student Name', value: stu.fullName },
+                            { label: terminology.rollNoLabel, value: stu.pinOrRollNo },
+                            { label: 'Library', value: rec.libraryOk ? 'Cleared' : 'Pending' },
+                            { label: 'Hostel', value: rec.hostelOk ? 'Cleared' : 'Pending' },
+                            { label: 'Accounts', value: rec.accountsOk ? 'Cleared' : 'Pending' },
+                            { label: 'Lab', value: rec.labOk ? 'Cleared' : 'Pending' },
+                            { label: 'Sports', value: rec.sportsOk ? 'Cleared' : 'Pending' },
+                            { label: 'Overall Status', value: allCleared ? 'ALL CLEARED' : 'PENDING' },
+                          ],
+                          footerNote:
+                            'Required before issuing Transfer Certificate (TC) or Final Degree.',
+                          barcodeValue: `ND-${stu.pinOrRollNo}`,
+                        })
+                      }
+                      className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-800 hover:bg-slate-50"
+                    >
+                      <Printer className="h-3.5 w-3.5" aria-hidden="true" />
+                      Print No Dues Slip
+                    </button>
+                  </div>
+                );
+              })()}
           </section>
 
           <section className="lg:col-span-7 rounded-xl border border-slate-200 bg-white overflow-hidden">

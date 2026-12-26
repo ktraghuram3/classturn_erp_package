@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { CalendarPlus, Download, Plus, Printer, Search, Trash2, Upload } from 'lucide-react';
 import { useErp } from '../../state/ErpContext';
 import { Exam } from '../../types/erp';
@@ -23,7 +23,8 @@ type Wing3Tab =
   | 'GRADEBOOK'
   | 'TRANSCRIPTS'
   | 'OBE'
-  | 'ONLINE_EXAM';
+  | 'ONLINE_EXAM'
+  | 'BACKLOGS';
 
 export const Wing3ExamsObe: React.FC = () => {
   const {
@@ -43,9 +44,51 @@ export const Wing3ExamsObe: React.FC = () => {
     updateExamMark,
     bulkImportExamMarks,
     updateObeAttainmentValues,
+    addBacklogRegistration,
+    updateBacklogStatus,
+    addExamRecheck,
+    resolveExamRecheck,
+    activeSubTab,
+    setActiveSubTab,
   } = useErp();
 
-  const [tab, setTab] = useState<Wing3Tab>('HALL_TICKETS');
+  const allowedTabs = useMemo<Wing3Tab[]>(() => {
+    const allowed = rolePermissions.allowedSubTabs.WING_3;
+    const all: Wing3Tab[] = [
+      'HALL_TICKETS',
+      'EXAMS_LIST',
+      'SCHEDULES',
+      'SEATING',
+      'INVIGILATION_PRINTS',
+      'GRADEBOOK',
+      'TRANSCRIPTS',
+      'OBE',
+      'ONLINE_EXAM',
+      'BACKLOGS',
+    ];
+    if (!allowed || allowed.length === 0) return all;
+    const filtered = all.filter((t) => allowed.includes(t));
+    return filtered.length > 0 ? filtered : ['HALL_TICKETS'];
+  }, [rolePermissions.allowedSubTabs.WING_3]);
+
+  const [tab, setTabState] = useState<Wing3Tab>(() =>
+    activeSubTab && allowedTabs.includes(activeSubTab as Wing3Tab)
+      ? (activeSubTab as Wing3Tab)
+      : allowedTabs[0]
+  );
+
+  useEffect(() => {
+    if (activeSubTab && allowedTabs.includes(activeSubTab as Wing3Tab) && activeSubTab !== tab) {
+      setTabState(activeSubTab as Wing3Tab);
+    } else if (!allowedTabs.includes(tab)) {
+      setTabState(allowedTabs[0]);
+    }
+  }, [activeSubTab, allowedTabs, tab]);
+
+  const setTab = (next: Wing3Tab) => {
+    setTabState(next);
+    setActiveSubTab(next);
+  };
   const [trSearch, setTrSearch] = useState('');
   const [selectedScheduleId, setSelectedScheduleId] = useState(
     state.examSchedules[0]?.id ?? 'sch-1'
@@ -86,14 +129,29 @@ export const Wing3ExamsObe: React.FC = () => {
   const [mcqAnswers, setMcqAnswers] = useState<Record<string, number>>({});
   const [mcqSubmitted, setMcqSubmitted] = useState(false);
 
+  // Backlogs & Recheck form state
+  const [blStudentId, setBlStudentId] = useState(state.students[0]?.id ?? '');
+  const [blSubjectId, setBlSubjectId] = useState(state.subjects[0]?.id ?? '');
+  const [blExamName, setBlExamName] = useState('Supplementary Exam');
+  const [rcStudentId, setRcStudentId] = useState(state.students[0]?.id ?? '');
+  const [rcSubjectId, setRcSubjectId] = useState(state.subjects[0]?.id ?? '');
+  const [rcKind, setRcKind] = useState<'RECHECK' | 'MALPRACTICE'>('RECHECK');
+  const [rcOldMarks, setRcOldMarks] = useState('34');
+  const [rcNotes, setRcNotes] = useState('');
+  const [rcNewMarksDraft, setRcNewMarksDraft] = useState<Record<string, string>>({});
+
   const activeExam = state.exams[0];
   const deptMap = useMemo(
     () => new Map(state.departments.map((d) => [d.id, d])),
     [state.departments]
   );
   const subjectMap = useMemo(() => new Map(state.subjects.map((s) => [s.id, s])), [state.subjects]);
+  const studentMap = useMemo(
+    () => new Map(state.students.map((s) => [s.id, s])),
+    [state.students]
+  );
 
-  const isStudentPortal = state.activeRole === 'Student / Parent';
+  const isStudentPortal = state.activeRole === 'Student' || state.activeRole === 'Parent';
   const scopedStudentId = isStudentPortal ? activeStudentId ?? state.students[0]?.id ?? null : null;
 
   const visibleStudents = useMemo(
@@ -350,35 +408,34 @@ export const Wing3ExamsObe: React.FC = () => {
           {(
             [
               ['HALL_TICKETS', `Hall Tickets (${eligibleCount}/${eligibilityRows.length})`],
-              ...(!isStudentPortal
-                ? ([
-                    ['EXAMS_LIST', `Exams (${state.exams.length})`],
-                    ['SCHEDULES', `Schedules (${state.examSchedules.length})`],
-                    ['SEATING', 'Seating'],
-                    ['INVIGILATION_PRINTS', 'Invigilation'],
-                  ] as const)
-                : []),
+              ['EXAMS_LIST', `Exams (${state.exams.length})`],
+              ['SCHEDULES', `Schedules (${state.examSchedules.length})`],
+              ['SEATING', 'Seating'],
+              ['INVIGILATION_PRINTS', 'Invigilation'],
               ['GRADEBOOK', 'Marks'],
               ['TRANSCRIPTS', `Transcripts (${filteredTranscripts.length})`],
-              ...(!isStudentPortal ? ([['OBE', regionProfile.accreditationShort]] as const) : []),
+              ['OBE', regionProfile.accreditationShort],
               ['ONLINE_EXAM', 'Online Test'],
+              ['BACKLOGS', `Backlogs (${state.backlogRegistrations.length})`],
             ] as const
-          ).map(([key, label]) => (
-            <button
-              key={key}
-              type="button"
-              role="tab"
-              aria-selected={tab === key}
-              onClick={() => setTab(key)}
-              className={`rounded-md px-3 py-1.5 text-xs font-medium whitespace-nowrap shrink-0 ${
-                tab === key
-                  ? 'bg-white text-[#167c73] shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              {label}
-            </button>
-          ))}
+          )
+            .filter(([key]) => allowedTabs.includes(key))
+            .map(([key, label]) => (
+              <button
+                key={key}
+                type="button"
+                role="tab"
+                aria-selected={tab === key}
+                onClick={() => setTab(key)}
+                className={`rounded-md px-3 py-1.5 text-xs font-medium whitespace-nowrap shrink-0 ${
+                  tab === key
+                    ? 'bg-white text-[#167c73] shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                {label}
+              </button>
+            ))}
         </div>
       </div>
 
@@ -1516,6 +1573,283 @@ export const Wing3ExamsObe: React.FC = () => {
             )}
           </div>
         </section>
+      )}
+
+      {/* TAB: BACKLOGS / RE-EXAM & RECHECK */}
+      {tab === 'BACKLOGS' && (
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+          <section className="lg:col-span-6 rounded-xl border border-slate-200 bg-white overflow-hidden">
+            <div className="border-b border-slate-200 px-5 py-4">
+              <h2 className="text-base font-semibold text-slate-900">Re-Exam / Backlog Form</h2>
+              <p className="text-xs text-slate-500">
+                Register subjects for supplementary or re-exam and track clearance.
+              </p>
+            </div>
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                const targetStu = scopedStudentId ?? blStudentId;
+                if (!targetStu || !blSubjectId) return;
+                addBacklogRegistration({
+                  studentId: targetStu,
+                  subjectId: blSubjectId,
+                  examName: blExamName.trim() || 'Supplementary Exam',
+                  feePaid: false,
+                });
+              }}
+              className="flex flex-wrap items-center gap-2 border-b border-slate-200 bg-slate-50/70 px-5 py-3"
+            >
+              {!isStudentPortal && (
+                <select
+                  aria-label="Backlog student"
+                  value={blStudentId}
+                  onChange={(e) => setBlStudentId(e.target.value)}
+                  className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs max-w-[180px]"
+                >
+                  {state.students.slice(0, 60).map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.pinOrRollNo} — {s.fullName}
+                    </option>
+                  ))}
+                </select>
+              )}
+              <select
+                aria-label="Backlog subject"
+                value={blSubjectId}
+                onChange={(e) => setBlSubjectId(e.target.value)}
+                className="flex-1 min-w-[160px] rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+              >
+                {state.subjects.map((sub) => (
+                  <option key={sub.id} value={sub.id}>
+                    {sub.code} — {sub.name}
+                  </option>
+                ))}
+              </select>
+              <input
+                type="text"
+                aria-label="Re-exam name"
+                value={blExamName}
+                onChange={(e) => setBlExamName(e.target.value)}
+                placeholder="Exam session"
+                className="w-36 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+              />
+              <button
+                type="submit"
+                className="inline-flex items-center gap-1 rounded-lg bg-[#167c73] px-3 py-1.5 text-xs font-medium text-white hover:bg-[#11635b] whitespace-nowrap"
+              >
+                <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                Apply Re-Exam
+              </button>
+            </form>
+            <div className="divide-y divide-slate-200">
+              {state.backlogRegistrations
+                .filter((b) => !scopedStudentId || b.studentId === scopedStudentId)
+                .map((b) => {
+                  const stu = studentMap.get(b.studentId);
+                  const sub = subjectMap.get(b.subjectId);
+                  return (
+                    <div
+                      key={b.id}
+                      className="flex flex-wrap items-center justify-between gap-2 px-5 py-3 text-xs"
+                    >
+                      <div>
+                        <div className="font-semibold text-slate-900">
+                          {stu?.fullName ?? b.studentId} · {sub?.code} ({sub?.name})
+                        </div>
+                        <div className="text-slate-500">
+                          {b.examName} · Fee: {b.feePaid ? 'Paid' : 'Unpaid'} ·{' '}
+                          <span
+                            className={`font-semibold ${
+                              b.status === 'CLEARED'
+                                ? 'text-emerald-700'
+                                : b.status === 'APPROVED'
+                                  ? 'text-[#167c73]'
+                                  : 'text-amber-700'
+                            }`}
+                          >
+                            {b.status}
+                          </span>
+                        </div>
+                      </div>
+                      {rolePermissions.canManageExams && b.status !== 'CLEARED' && (
+                        <div className="inline-flex items-center gap-1.5">
+                          {!b.feePaid && (
+                            <button
+                              type="button"
+                              onClick={() => updateBacklogStatus(b.id, b.status, true)}
+                              className="rounded-md border border-slate-300 bg-white px-2 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-50"
+                            >
+                              Mark Paid
+                            </button>
+                          )}
+                          {b.status === 'APPLIED' && (
+                            <button
+                              type="button"
+                              onClick={() => updateBacklogStatus(b.id, 'APPROVED', true)}
+                              className="rounded-md bg-[#167c73] px-2.5 py-1 text-[11px] font-medium text-white hover:bg-[#11635b]"
+                            >
+                              Approve
+                            </button>
+                          )}
+                          {b.status === 'APPROVED' && (
+                            <button
+                              type="button"
+                              onClick={() => updateBacklogStatus(b.id, 'CLEARED', true)}
+                              className="rounded-md bg-emerald-700 px-2.5 py-1 text-[11px] font-medium text-white hover:bg-emerald-800"
+                            >
+                              Cleared
+                            </button>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+            </div>
+          </section>
+
+          <section className="lg:col-span-6 rounded-xl border border-slate-200 bg-white overflow-hidden">
+            <div className="border-b border-slate-200 px-5 py-4">
+              <h2 className="text-base font-semibold text-slate-900">
+                Paper Recheck / Exam Report
+              </h2>
+              <p className="text-xs text-slate-500">
+                Log paper recheck requests or exam hall reports and record final marks.
+              </p>
+            </div>
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                const targetStu = scopedStudentId ?? rcStudentId;
+                if (!targetStu || !rcSubjectId || !rcNotes.trim()) return;
+                addExamRecheck({
+                  studentId: targetStu,
+                  subjectId: rcSubjectId,
+                  kind: isStudentPortal ? 'RECHECK' : rcKind,
+                  oldMarks: Math.max(0, Number(rcOldMarks) || 0),
+                  notes: rcNotes.trim(),
+                });
+                setRcNotes('');
+              }}
+              className="grid grid-cols-1 gap-2 border-b border-slate-200 bg-slate-50/70 px-5 py-3 sm:grid-cols-12"
+            >
+              {!isStudentPortal && (
+                <select
+                  aria-label="Recheck student"
+                  value={rcStudentId}
+                  onChange={(e) => setRcStudentId(e.target.value)}
+                  className="sm:col-span-4 rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs"
+                >
+                  {state.students.slice(0, 60).map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.pinOrRollNo} — {s.fullName}
+                    </option>
+                  ))}
+                </select>
+              )}
+              <select
+                aria-label="Recheck subject"
+                value={rcSubjectId}
+                onChange={(e) => setRcSubjectId(e.target.value)}
+                className="sm:col-span-4 rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs"
+              >
+                {state.subjects.map((sub) => (
+                  <option key={sub.id} value={sub.id}>
+                    {sub.code} — {sub.name}
+                  </option>
+                ))}
+              </select>
+              {!isStudentPortal && (
+                <select
+                  aria-label="Case type"
+                  value={rcKind}
+                  onChange={(e) => setRcKind(e.target.value as 'RECHECK' | 'MALPRACTICE')}
+                  className="sm:col-span-4 rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs"
+                >
+                  <option value="RECHECK">Paper Recheck</option>
+                  <option value="MALPRACTICE">Exam Report (Unfair Means)</option>
+                </select>
+              )}
+              <input
+                type="number"
+                min={0}
+                max={100}
+                aria-label="Current marks"
+                value={rcOldMarks}
+                onChange={(e) => setRcOldMarks(e.target.value)}
+                placeholder="Marks"
+                className="sm:col-span-3 rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs font-mono"
+              />
+              <input
+                type="text"
+                aria-label="Recheck reason"
+                value={rcNotes}
+                onChange={(e) => setRcNotes(e.target.value)}
+                placeholder="Short note (e.g., Recount Q3 marks) *"
+                className="sm:col-span-6 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+              />
+              <button
+                type="submit"
+                className="sm:col-span-3 rounded-lg bg-[#167c73] px-3 py-1.5 text-xs font-medium text-white hover:bg-[#11635b] whitespace-nowrap"
+              >
+                Save Request
+              </button>
+            </form>
+            <div className="divide-y divide-slate-200">
+              {state.examRechecks
+                .filter((r) => !scopedStudentId || r.studentId === scopedStudentId)
+                .map((r) => {
+                  const stu = studentMap.get(r.studentId);
+                  const sub = subjectMap.get(r.subjectId);
+                  const draftVal = rcNewMarksDraft[r.id] ?? String(r.newMarks ?? r.oldMarks);
+                  return (
+                    <div key={r.id} className="px-5 py-3 text-xs space-y-1.5">
+                      <div className="flex items-center justify-between">
+                        <span className="font-semibold text-slate-900">
+                          {r.kind === 'MALPRACTICE' ? 'Exam Report' : 'Recheck'} ·{' '}
+                          {stu?.fullName ?? r.studentId} ({sub?.code})
+                        </span>
+                        <span
+                          className={`font-semibold ${
+                            r.status === 'DONE' ? 'text-emerald-700' : 'text-amber-700'
+                          }`}
+                        >
+                          {r.status === 'DONE'
+                            ? `Done (${r.oldMarks} -> ${r.newMarks ?? r.oldMarks})`
+                            : `Open (${r.oldMarks} marks)`}
+                        </span>
+                      </div>
+                      <p className="text-slate-600">{r.notes}</p>
+                      {rolePermissions.canManageExams && r.status === 'OPEN' && (
+                        <div className="flex items-center gap-2 pt-1">
+                          <input
+                            type="number"
+                            min={0}
+                            max={100}
+                            aria-label={`Updated marks for ${stu?.fullName}`}
+                            value={draftVal}
+                            onChange={(e) =>
+                              setRcNewMarksDraft((prev) => ({ ...prev, [r.id]: e.target.value }))
+                            }
+                            className="w-20 rounded-md border border-slate-300 bg-white px-2 py-1 text-xs font-mono"
+                          />
+                          <button
+                            type="button"
+                            onClick={() =>
+                              resolveExamRecheck(r.id, Math.max(0, Number(draftVal) || 0))
+                            }
+                            className="rounded-md bg-[#167c73] px-2.5 py-1 text-[11px] font-medium text-white hover:bg-[#11635b]"
+                          >
+                            Save Final Marks
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+            </div>
+          </section>
+        </div>
       )}
     </div>
   );

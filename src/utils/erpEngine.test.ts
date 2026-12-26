@@ -91,6 +91,18 @@ test('evaluateHallTicketEligibility holds ticket on pending fees and unlocks whe
   assert.equal(cleared.pendingFeeAmount, 0);
   assert.equal(cleared.assignedRoom, 'Block-A Hall 101');
   assert.equal(cleared.assignedSeat, 'R1-B1');
+
+  const grantProtectedDues: StudentFeeDue[] = [
+    { ...unpaidDues[0], amountPaid: 20500, sponsorAmount: 25000, status: 'PARTIAL' },
+  ];
+  const protectedResult = evaluateHallTicketEligibility(
+    sampleStudent,
+    attendance,
+    grantProtectedDues,
+    { minAttendancePct: 75, requireFeeClearance: true, seatIndex: 0 }
+  );
+  assert.equal(protectedResult.eligible, true);
+  assert.equal(protectedResult.pendingFeeAmount, 0);
 });
 
 test('calculateGradeAndPoint handles distinction, pass, fail, and absent', () => {
@@ -284,7 +296,7 @@ test('evaluateAllHallTickets matches evaluateHallTicketEligibility across 560 st
   const seed = createInitialSeedState();
   assert.equal(seed.students.length, 560);
   assert.equal(seed.departments.length, 5);
-  assert.equal(seed.employees.length, 42);
+  assert.equal(seed.employees.length, 59);
   assert.equal(seed.feeDues.length, 560);
   assert.equal(seed.timetableSlots.length, 150);
 
