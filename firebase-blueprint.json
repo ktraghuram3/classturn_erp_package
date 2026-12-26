@@ -9,6 +9,7 @@
         "displayName": { "type": "string", "maxLength": 120 },
         "email": { "type": "string", "format": "email", "maxLength": 160 },
         "activeTenantId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "activeInstituteId": { "type": "string", "maxLength": 128 },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -32,7 +33,31 @@
       "properties": {
         "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "activeTenantId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
-        "activeRole": { "type": "string", "maxLength": 40 },
+        "activeRole": {
+          "type": "string",
+          "maxLength": 40,
+          "enum": [
+            "Super Admin",
+            "Principal",
+            "HOD",
+            "Faculty",
+            "Exam Cell",
+            "Admissions",
+            "Accounts",
+            "HR",
+            "Placement",
+            "Librarian",
+            "Warden",
+            "Transport",
+            "Security",
+            "Stores",
+            "Maintenance",
+            "Staff",
+            "Student",
+            "Parent",
+            "Student / Parent"
+          ]
+        },
         "academicYear": { "type": "string", "maxLength": 20 },
         "upiVpa": { "type": "string", "maxLength": 100 },
         "upiPayeeName": { "type": "string", "maxLength": 120 },
@@ -66,27 +91,128 @@
         "academicYear": { "type": "string", "maxLength": 20 },
         "roleLockEnabled": { "type": "boolean" },
         "schemaVersion": { "type": "number" },
+        "activeTenantId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "upiVpa": { "type": "string", "maxLength": 100 },
+        "upiPayeeName": { "type": "string", "maxLength": 120 },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["instituteId", "ownerId", "name", "shortCode", "academicYear", "roleLockEnabled", "schemaVersion", "createdAt", "updatedAt"]
     },
+    "InstituteModule": {
+      "title": "InstituteModule",
+      "description": "Shared multi-user per-wing state document inside an institute, readable by active members and writable by active staff.",
+      "type": "object",
+      "properties": {
+        "instituteId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "moduleKey": { "type": "string", "enum": ["core", "wing1", "wing2", "wing3", "wing4", "wing5", "wing6", "wing7"], "maxLength": 16 },
+        "updatedByUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "data": { "type": "object" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["instituteId", "moduleKey", "updatedByUid", "data", "createdAt", "updatedAt"]
+    },
     "InstituteMemberDoc": {
       "title": "InstituteMemberDoc",
-      "description": "Per-user server-enforced role membership for multi-user simultaneous access across 300k+ users.",
+      "description": "Per-user server-enforced role membership for multi-user simultaneous access across devices.",
       "type": "object",
       "properties": {
         "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "instituteId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "email": { "type": "string", "format": "email", "maxLength": 160 },
         "displayName": { "type": "string", "maxLength": 120 },
-        "role": { "type": "string", "maxLength": 40 },
+        "role": {
+          "type": "string",
+          "maxLength": 40,
+          "enum": [
+            "Super Admin",
+            "Principal",
+            "HOD",
+            "Faculty",
+            "Exam Cell",
+            "Admissions",
+            "Accounts",
+            "HR",
+            "Placement",
+            "Librarian",
+            "Warden",
+            "Transport",
+            "Security",
+            "Stores",
+            "Maintenance",
+            "Staff",
+            "Student",
+            "Parent",
+            "Student / Parent"
+          ]
+        },
         "isActive": { "type": "boolean" },
         "addedBy": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "inviteId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["uid", "instituteId", "email", "displayName", "role", "isActive", "addedBy", "createdAt", "updatedAt"]
+    },
+    "MemberInviteDoc": {
+      "title": "MemberInviteDoc",
+      "description": "Email-bound, single-use cloud invite allowing invited staff, faculty, or students to join a shared institute from any device.",
+      "type": "object",
+      "properties": {
+        "inviteId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "instituteId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "instituteName": { "type": "string", "maxLength": 160 },
+        "shortCode": { "type": "string", "maxLength": 24 },
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "emailLower": { "type": "string", "format": "email", "maxLength": 160 },
+        "displayName": { "type": "string", "maxLength": 120 },
+        "role": {
+          "type": "string",
+          "maxLength": 40,
+          "enum": [
+            "Super Admin",
+            "Principal",
+            "HOD",
+            "Faculty",
+            "Exam Cell",
+            "Admissions",
+            "Accounts",
+            "HR",
+            "Placement",
+            "Librarian",
+            "Warden",
+            "Transport",
+            "Security",
+            "Stores",
+            "Maintenance",
+            "Staff",
+            "Student",
+            "Parent",
+            "Student / Parent"
+          ]
+        },
+        "status": { "type": "string", "enum": ["PENDING", "ACCEPTED", "REVOKED"], "maxLength": 16 },
+        "invitedByUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "claimedByUid": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "inviteId",
+        "instituteId",
+        "instituteName",
+        "shortCode",
+        "ownerId",
+        "emailLower",
+        "displayName",
+        "role",
+        "status",
+        "invitedByUid",
+        "claimedByUid",
+        "createdAt",
+        "updatedAt"
+      ]
     },
     "InstituteRecord": {
       "title": "InstituteRecord",
@@ -161,11 +287,15 @@
   "firestore": {
     "/users/{userId}": {
       "schema": { "$ref": "#/entities/UserProfile" },
-      "description": "Private user profiles with strict owner/admin PII isolation."
+      "description": "Private user profiles with strict owner/admin PII isolation and activeInstituteId pointer."
     },
     "/admins/{userId}": {
       "schema": { "$ref": "#/entities/AdminRegistry" },
       "description": "Trusted platform admin role registry."
+    },
+    "/memberInvites/{inviteId}": {
+      "schema": { "$ref": "#/entities/MemberInviteDoc" },
+      "description": "Email-bound, single-use cloud invites for multi-device staff, faculty, student, and parent onboarding."
     },
     "/workspaces/{workspaceId}": {
       "schema": { "$ref": "#/entities/Workspace" },
@@ -182,6 +312,10 @@
     "/institutes/{instituteId}": {
       "schema": { "$ref": "#/entities/Institute" },
       "description": "Scalable multi-user institute root config."
+    },
+    "/institutes/{instituteId}/modules/{moduleId}": {
+      "schema": { "$ref": "#/entities/InstituteModule" },
+      "description": "Shared multi-user per-wing state maps readable by active institute members and writable by active staff."
     },
     "/institutes/{instituteId}/members/{memberUid}": {
       "schema": { "$ref": "#/entities/InstituteMemberDoc" },

@@ -1,19 +1,26 @@
 import React, { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  createUserWithEmailAndPassword,
   GoogleAuthProvider,
   onAuthStateChanged,
+  sendEmailVerification,
+  signInWithEmailAndPassword,
   signInWithPopup,
   signOut,
+  updateProfile,
   type User,
 } from 'firebase/auth';
 import { auth, getGoogleAccessToken, googleProvider, setGoogleAccessToken } from '../firebase';
 import {
-  ensureScalableInstitute,
-  ensureUserProfile,
-  loadCloudWorkspace,
+  CloudMemberInvite,
+  createCloudMemberInvite,
+  listOwnerInstituteInvites,
+  loadSharedInstituteWorkspace,
   ModuleKey,
   recordAutomatedCloudSnapshot,
-  saveWorkspaceToCloud,
+  resolveUserCloudInstitute,
+  revokeCloudMemberInvite,
+  saveInstituteModulesToCloud,
   syncInstituteMemberToCloud,
   syncSupportTicketToCloud,
   upsertInstituteRecordAtomic,
@@ -194,15 +201,58 @@ interface ErpContextValue {
   // Cloud Auth & Sync
   authUser: User | null;
   authReady: boolean;
+  pendingEmailVerification: boolean;
   driveAccessToken: string | null;
   clearDriveAccessToken: () => void;
   cloudSyncStatus: CloudSyncStatus;
   cloudSyncError: string | null;
   lastCloudSyncAt: string | null;
   cloudInstituteId: string | null;
+  cloudServerRole: UserRoleName | null;
+  cloudInvites: CloudMemberInvite[];
   signInWithGoogle: () => Promise<string | null>;
+  registerInstituteWithGoogle: (input: {
+    instituteName: string;
+    shortCode: string;
+    instituteType: InstituteType;
+    regionCode: RegionCode;
+    city: string;
+    academicYear: string;
+    adminName?: string;
+  }) => Promise<string | null>;
+  signInWithEmailCloud: (
+    email: string,
+    password: string
+  ) => Promise<{
+    ok: boolean;
+    error?: string;
+    needsVerification?: boolean;
+    providerDisabled?: boolean;
+  }>;
+  registerWithEmailCloud: (input: {
+    email: string;
+    password: string;
+    displayName: string;
+    instituteSetup?: {
+      instituteName: string;
+      shortCode: string;
+      instituteType: InstituteType;
+      regionCode: RegionCode;
+      city: string;
+      academicYear: string;
+    };
+  }) => Promise<{
+    ok: boolean;
+    error?: string;
+    needsVerification?: boolean;
+    providerDisabled?: boolean;
+  }>;
+  resendVerificationEmail: () => Promise<{ ok: boolean; message: string }>;
+  refreshEmailVerification: () => Promise<{ verified: boolean; message: string }>;
   signOutGoogle: () => Promise<void>;
   syncNowToCloud: () => Promise<void>;
+  refreshFromCloud: () => Promise<void>;
+  revokeCloudInvite: (inviteId: string) => Promise<void>;
   triggerCloudSnapshot: (
     kind?: 'AUTO_DAILY' | 'MANUAL' | 'ROLLOVER'
   ) => Promise<{ snapshotId: string; checksum: string; recordCount: number }>;
@@ -763,10 +813,15 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [cloudSyncError, setCloudSyncError] = useState<string | null>(null);
   const [lastCloudSyncAt, setLastCloudSyncAt] = useState<string | null>(null);
   const [cloudInstituteId, setCloudInstituteId] = useState<string | null>(null);
+  const [cloudServerRole, setCloudServerRole] = useState<UserRoleName | null>(null);
+  const [cloudInvites, setCloudInvites] = useState<CloudMemberInvite[]>([]);
 
   const cloudInstituteIdRef = useRef<string | null>(null);
-  const cloudWorkspaceExistsRef = useRef(false);
+  const cloudOwnerIdRef = useRef<string | null>(null);
+  const cloudServerRoleRef = useRef<UserRoleName | null>(null);
+  const isStaffWritableRef = useRef(true);
   const existingModulesRef = useRef<Set<ModuleKey>>(new Set());
+  const moduleHashesRef = useRef<Record<ModuleKey, string>>({} as Record<ModuleKey, string>);
   const syncedAuditIdsRef = useRef<Set<string>>(new Set());
   const skipNextCloudWriteRef = useRef(false);
   const latestStateRef = useRef(state);
@@ -815,108 +870,147 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return () => window.clearTimeout(timer);
   }, [state]);
 
-  // Listen to Firebase Auth state and hydrate from Cloud Firestore once authenticated
+  const hydrateVerifiedCloudUser = async (user: User) => {
+    setCloudSyncStatus('syncing');
+    setCloudSyncError(null);
+    try {
+      const current = latestStateRef.current;
+      const resolved = await resolveUserCloudInstitute(
+        user,
+        current,
+        createProductionBlankState()
+      );
+      cloudInstituteIdRef.current = resolved.instituteId;
+      cloudOwnerIdRef.current = resolved.ownerId;
+      cloudServerRoleRef.current = resolved.serverRole;
+      isStaffWritableRef.current = resolved.isStaffWritable;
+      existingModulesRef.current = resolved.existingModules;
+      moduleHashesRef.current = resolved.moduleHashes;
+      syncedAuditIdsRef.current = resolved.syncedAuditIds;
+
+      setCloudInstituteId(resolved.instituteId);
+      setCloudServerRole(resolved.serverRole);
+
+      const normalizedRole = normalizeUserRole(resolved.serverRole);
+      const effectiveState: ErpState = {
+        ...resolved.state,
+        activeRole: normalizedRole,
+      };
+
+      skipNextCloudWriteRef.current = true;
+      setState(effectiveState);
+
+      const landing = getDefaultLandingForRole(normalizedRole);
+      setActiveNavState(landing.nav);
+      setActiveSubTab(landing.subTab);
+      setPublicSiteMode(false);
+      setLoginModalOpen(false);
+
+      setCloudSyncStatus('synced');
+      setLastCloudSyncAt(new Date().toISOString());
+
+      if (resolved.joinedViaInvite) {
+        setBannerNotice(
+          `Welcome! Joined ${resolved.instituteName} (${resolved.shortCode}) as ${normalizedRole}. Your workspace is synced across devices.`
+        );
+      }
+
+      // Load live cloud invites for owners/admins so Delegated Campus Accounts stays current
+      if (resolved.ownerId === user.uid) {
+        void listOwnerInstituteInvites(resolved.ownerId, resolved.instituteId)
+          .then((invites) => {
+            setCloudInvites(invites);
+          })
+          .catch(() => {});
+      } else {
+        setCloudInvites([]);
+      }
+
+      // Automated daily cloud snapshot check (College Admins / Owners only)
+      const isCollegeAdmin = normalizedRole === 'Super Admin' || normalizedRole === 'Principal';
+      const todayIso = new Date().toISOString().slice(0, 10);
+      if (
+        isCollegeAdmin &&
+        (!effectiveState.lastAutoCloudSnapshotAt ||
+          !effectiveState.lastAutoCloudSnapshotAt.startsWith(todayIso))
+      ) {
+        void recordAutomatedCloudSnapshot({
+          instituteId: resolved.instituteId,
+          ownerId: resolved.ownerId,
+          actorUid: user.uid,
+          state: effectiveState,
+          triggerKind: 'AUTO_DAILY',
+        })
+          .then(() => {
+            setState((prev) => ({ ...prev, lastAutoCloudSnapshotAt: new Date().toISOString() }));
+          })
+          .catch(() => {
+            // Non-blocking background snapshot
+          });
+      }
+    } catch (err) {
+      setCloudSyncStatus('error');
+      setCloudSyncError(err instanceof Error ? err.message : 'Cloud sync failed');
+    }
+  };
+
+  // Listen to Firebase Auth state and hydrate shared multi-user institute from Cloud Firestore
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, async (user) => {
       setAuthUser(user);
       setAuthReady(true);
 
       if (!user || !user.emailVerified) {
-        setGoogleAccessToken(null);
-        setDriveAccessToken(null);
-        cloudWorkspaceExistsRef.current = false;
+        if (!user) {
+          setGoogleAccessToken(null);
+          setDriveAccessToken(null);
+        }
         cloudInstituteIdRef.current = null;
+        cloudOwnerIdRef.current = null;
+        cloudServerRoleRef.current = null;
+        isStaffWritableRef.current = true;
         setCloudInstituteId(null);
+        setCloudServerRole(null);
+        setCloudInvites([]);
         existingModulesRef.current = new Set();
+        moduleHashesRef.current = {} as Record<ModuleKey, string>;
         syncedAuditIdsRef.current = new Set();
         setCloudSyncStatus('local');
         setCloudSyncError(null);
         return;
       }
 
-      setCloudSyncStatus('syncing');
-      setCloudSyncError(null);
-      try {
-        const current = latestStateRef.current;
-        await ensureUserProfile(user, current.activeTenantId);
-        const scalable = await ensureScalableInstitute(user, current);
-        cloudInstituteIdRef.current = scalable.instituteId;
-        setCloudInstituteId(scalable.instituteId);
-        const loaded = await loadCloudWorkspace(user.uid, createProductionBlankState());
-        const effectiveState = loaded
-          ? {
-              ...loaded.state,
-              activeRole: normalizeUserRole(
-                loaded.state.roleLockEnabled && scalable.serverRole
-                  ? scalable.serverRole
-                  : loaded.state.activeRole
-              ),
-            }
-          : current;
-        if (loaded) {
-          cloudWorkspaceExistsRef.current = true;
-          existingModulesRef.current = loaded.existingModules;
-          syncedAuditIdsRef.current = loaded.syncedAuditIds;
-          skipNextCloudWriteRef.current = true;
-          setState(effectiveState);
-          setCloudSyncStatus('synced');
-          setLastCloudSyncAt(new Date().toISOString());
-        } else {
-          await saveWorkspaceToCloud(
-            user.uid,
-            current,
-            false,
-            existingModulesRef.current,
-            syncedAuditIdsRef.current
-          );
-          cloudWorkspaceExistsRef.current = true;
-          setCloudSyncStatus('synced');
-          setLastCloudSyncAt(new Date().toISOString());
-        }
-        // Automated daily cloud snapshot check (hands-off disaster recovery)
-        const todayIso = new Date().toISOString().slice(0, 10);
-        if (!effectiveState.lastAutoCloudSnapshotAt || !effectiveState.lastAutoCloudSnapshotAt.startsWith(todayIso)) {
-          void recordAutomatedCloudSnapshot({
-            instituteId: scalable.instituteId,
-            ownerId: user.uid,
-            actorUid: user.uid,
-            state: effectiveState,
-            triggerKind: 'AUTO_DAILY',
-          })
-            .then(() => {
-              setState((prev) => ({ ...prev, lastAutoCloudSnapshotAt: new Date().toISOString() }));
-            })
-            .catch(() => {
-              // Non-blocking background snapshot
-            });
-        }
-      } catch (err) {
-        setCloudSyncStatus('error');
-        setCloudSyncError(err instanceof Error ? err.message : 'Cloud sync failed');
-      }
+      await hydrateVerifiedCloudUser(user);
     });
     return () => unsubscribe();
   }, []);
 
-  // Debounced cloud sync on state changes when signed in
+  // Debounced differential cloud sync on state changes when signed in as staff/admin
   useEffect(() => {
     if (!authReady || !authUser || !authUser.emailVerified) return;
+    if (!cloudInstituteIdRef.current || !isStaffWritableRef.current) return;
     if (skipNextCloudWriteRef.current) {
       skipNextCloudWriteRef.current = false;
       return;
     }
 
     const timer = window.setTimeout(async () => {
+      const instId = cloudInstituteIdRef.current;
+      if (!instId || !isStaffWritableRef.current) return;
+      const roleNow = cloudServerRoleRef.current ?? latestStateRef.current.activeRole;
+      const isCollegeAdmin = roleNow === 'Super Admin' || roleNow === 'Principal';
       setCloudSyncStatus('syncing');
       try {
-        await saveWorkspaceToCloud(
-          authUser.uid,
-          latestStateRef.current,
-          cloudWorkspaceExistsRef.current,
-          existingModulesRef.current,
-          syncedAuditIdsRef.current
-        );
-        cloudWorkspaceExistsRef.current = true;
+        const { nextHashes } = await saveInstituteModulesToCloud({
+          instituteId: instId,
+          actorUid: authUser.uid,
+          state: latestStateRef.current,
+          existingModules: existingModulesRef.current,
+          previousHashes: moduleHashesRef.current,
+          syncedAuditIds: syncedAuditIdsRef.current,
+          isCollegeAdmin,
+        });
+        moduleHashesRef.current = nextHashes;
         setCloudSyncStatus('synced');
         setCloudSyncError(null);
         setLastCloudSyncAt(new Date().toISOString());
@@ -942,23 +1036,12 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const token = credential?.accessToken ?? null;
       setGoogleAccessToken(token);
       setDriveAccessToken(token);
-      const email = result.user.email?.toLowerCase() ?? '';
-      const matchedMember = (latestStateRef.current.instituteMembers ?? []).find(
-        (m) => m.email.toLowerCase() === email && m.isActive
-      );
-      const resolvedRole: UserRoleName = matchedMember
-        ? normalizeUserRole(matchedMember.role)
-        : 'Super Admin';
-      const landing = getDefaultLandingForRole(resolvedRole);
-      setState((prev) => ({ ...prev, activeRole: resolvedRole }));
-      setActiveNavState(landing.nav);
-      setActiveSubTab(landing.subTab);
       setPublicSiteMode(false);
       setLoginModalOpen(false);
       setBannerNotice(
         token
-          ? `Signed in with Google as ${resolvedRole}. Cloud Firestore sync and Google Drive export are ready.`
-          : `Signed in with Google as ${resolvedRole}. Syncing workspace with Cloud Firestore.`
+          ? 'Signed in with Google. Syncing your shared institute workspace and Drive backup access.'
+          : 'Signed in with Google. Syncing your shared institute workspace with Cloud Firestore.'
       );
       return token;
     } catch (err) {
@@ -966,6 +1049,200 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setCloudSyncError(msg);
       setBannerNotice(`Sign-in note: ${msg}`);
       return null;
+    }
+  };
+
+  const registerInstituteWithGoogle: ErpContextValue['registerInstituteWithGoogle'] = async (
+    input
+  ) => {
+    const cleanCode =
+      (input.shortCode.trim() || input.instituteName.slice(0, 4))
+        .toUpperCase()
+        .replace(/[^A-Z0-9]/g, '') || 'CAMPUS';
+    const blank = buildBlankInstituteState({
+      name: input.instituteName.trim(),
+      shortCode: cleanCode,
+      instituteType: input.instituteType,
+      regionCode: input.regionCode,
+      city: input.city.trim() || 'Campus City',
+      subdomain: `${cleanCode.toLowerCase()}.classturn.com`,
+      academicYear: input.academicYear.trim() || '2026-27',
+      initialUnitNames: [],
+    });
+    const preparedState: ErpState = {
+      ...blank,
+      roleLockEnabled: true,
+      notices: [],
+      supportTickets: [],
+      instituteMembers: [],
+      examBoardHeader: DEFAULT_EXAM_BOARD_HEADER,
+    };
+    latestStateRef.current = preparedState;
+    setState(preparedState);
+    const token = await signInWithGoogle();
+    return token;
+  };
+
+  const mapFirebaseAuthError = (
+    err: unknown
+  ): { message: string; providerDisabled?: boolean } => {
+    const code =
+      typeof err === 'object' && err !== null && 'code' in err
+        ? String((err as { code?: unknown }).code ?? '')
+        : '';
+    if (code === 'auth/operation-not-allowed') {
+      return {
+        providerDisabled: true,
+        message:
+          'Email/Password sign-in is not enabled yet in Firebase Console. Enable Email/Password under Authentication → Sign-in method, or use Continue with Google right now.',
+      };
+    }
+    if (code === 'auth/email-already-in-use') {
+      return {
+        message: 'An account with this email already exists. Switch to Sign In to open your ERP.',
+      };
+    }
+    if (code === 'auth/invalid-credential' || code === 'auth/wrong-password' || code === 'auth/user-not-found') {
+      return { message: 'Invalid email or password. Please check your credentials and try again.' };
+    }
+    if (code === 'auth/weak-password') {
+      return { message: 'Password must be at least 6 characters long.' };
+    }
+    if (code === 'auth/invalid-email') {
+      return { message: 'Enter a valid institutional email address.' };
+    }
+    if (code === 'auth/too-many-requests') {
+      return { message: 'Too many attempts. Please wait a minute and try again.' };
+    }
+    return {
+      message: err instanceof Error ? err.message : 'Unable to complete cloud authentication.',
+    };
+  };
+
+  const signInWithEmailCloud: ErpContextValue['signInWithEmailCloud'] = async (
+    email,
+    password
+  ) => {
+    try {
+      setCloudSyncError(null);
+      const cred = await signInWithEmailAndPassword(auth, email.trim().toLowerCase(), password);
+      if (!cred.user.emailVerified) {
+        return {
+          ok: false,
+          needsVerification: true,
+          error:
+            'Please verify your email address using the link sent to your inbox, then click "I\'ve Verified — Continue".',
+        };
+      }
+      return { ok: true };
+    } catch (err) {
+      const mapped = mapFirebaseAuthError(err);
+      return {
+        ok: false,
+        error: mapped.message,
+        providerDisabled: mapped.providerDisabled,
+      };
+    }
+  };
+
+  const registerWithEmailCloud: ErpContextValue['registerWithEmailCloud'] = async (input) => {
+    try {
+      setCloudSyncError(null);
+      if (input.instituteSetup) {
+        const cleanCode =
+          (input.instituteSetup.shortCode.trim() || input.instituteSetup.instituteName.slice(0, 4))
+            .toUpperCase()
+            .replace(/[^A-Z0-9]/g, '') || 'CAMPUS';
+        const blank = buildBlankInstituteState({
+          name: input.instituteSetup.instituteName.trim(),
+          shortCode: cleanCode,
+          instituteType: input.instituteSetup.instituteType,
+          regionCode: input.instituteSetup.regionCode,
+          city: input.instituteSetup.city.trim() || 'Campus City',
+          subdomain: `${cleanCode.toLowerCase()}.classturn.com`,
+          academicYear: input.instituteSetup.academicYear.trim() || '2026-27',
+          initialUnitNames: [],
+        });
+        const preparedState: ErpState = {
+          ...blank,
+          roleLockEnabled: true,
+          notices: [],
+          supportTickets: [],
+          instituteMembers: [],
+          examBoardHeader: DEFAULT_EXAM_BOARD_HEADER,
+        };
+        latestStateRef.current = preparedState;
+        setState(preparedState);
+      }
+
+      const cred = await createUserWithEmailAndPassword(
+        auth,
+        input.email.trim().toLowerCase(),
+        input.password
+      );
+      if (input.displayName.trim()) {
+        await updateProfile(cred.user, { displayName: input.displayName.trim().slice(0, 120) });
+      }
+      await sendEmailVerification(cred.user);
+      setBannerNotice(
+        `Verification link sent to ${input.email.trim().toLowerCase()}. Verify your inbox to activate cloud sync.`
+      );
+      return { ok: true, needsVerification: true };
+    } catch (err) {
+      const mapped = mapFirebaseAuthError(err);
+      return {
+        ok: false,
+        error: mapped.message,
+        providerDisabled: mapped.providerDisabled,
+      };
+    }
+  };
+
+  const resendVerificationEmail: ErpContextValue['resendVerificationEmail'] = async () => {
+    const current = auth.currentUser;
+    if (!current) {
+      return { ok: false, message: 'Sign in first to resend the verification link.' };
+    }
+    try {
+      await sendEmailVerification(current);
+      return {
+        ok: true,
+        message: `Verification email re-sent to ${current.email}. Check Spam/Promotions if not in Inbox.`,
+      };
+    } catch (err) {
+      return {
+        ok: false,
+        message:
+          err instanceof Error
+            ? err.message
+            : 'Please wait a moment before requesting another verification email.',
+      };
+    }
+  };
+
+  const refreshEmailVerification: ErpContextValue['refreshEmailVerification'] = async () => {
+    const current = auth.currentUser;
+    if (!current) {
+      return { verified: false, message: 'No active sign-in session found.' };
+    }
+    try {
+      await current.reload();
+      await current.getIdToken(true);
+      const refreshed = auth.currentUser;
+      setAuthUser(refreshed ? ({ ...refreshed } as User) : null);
+      if (refreshed && refreshed.emailVerified) {
+        await hydrateVerifiedCloudUser(refreshed);
+        return { verified: true, message: 'Email verified! Opening your cloud ERP workspace.' };
+      }
+      return {
+        verified: false,
+        message: 'Email not verified yet. Please click the verification link in your inbox first.',
+      };
+    } catch (err) {
+      return {
+        verified: false,
+        message: err instanceof Error ? err.message : 'Unable to check verification status.',
+      };
     }
   };
 
@@ -977,28 +1254,86 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const syncNowToCloud = async () => {
-    if (!authUser || !authUser.emailVerified) {
-      setBannerNotice('Sign in with Google first to sync to Cloud Firestore.');
+    if (!authUser || !authUser.emailVerified || !cloudInstituteIdRef.current) {
+      setBannerNotice('Sign in with a verified cloud account first to sync to Cloud Firestore.');
+      return;
+    }
+    if (!isStaffWritableRef.current) {
+      setBannerNotice('Student and Parent accounts are read-only for institute modules.');
       return;
     }
     setCloudSyncStatus('syncing');
     try {
-      await saveWorkspaceToCloud(
-        authUser.uid,
-        latestStateRef.current,
-        cloudWorkspaceExistsRef.current,
-        existingModulesRef.current,
-        syncedAuditIdsRef.current
-      );
-      cloudWorkspaceExistsRef.current = true;
+      const roleNow = cloudServerRoleRef.current ?? latestStateRef.current.activeRole;
+      const isCollegeAdmin = roleNow === 'Super Admin' || roleNow === 'Principal';
+      const { nextHashes } = await saveInstituteModulesToCloud({
+        instituteId: cloudInstituteIdRef.current,
+        actorUid: authUser.uid,
+        state: latestStateRef.current,
+        existingModules: existingModulesRef.current,
+        previousHashes: moduleHashesRef.current,
+        syncedAuditIds: syncedAuditIdsRef.current,
+        isCollegeAdmin,
+        forceAll: true,
+      });
+      moduleHashesRef.current = nextHashes;
       setCloudSyncStatus('synced');
       setCloudSyncError(null);
       setLastCloudSyncAt(new Date().toISOString());
-      setBannerNotice('Workspace synced cleanly to Cloud Firestore.');
+      setBannerNotice('Shared institute workspace synced cleanly to Cloud Firestore.');
     } catch (err) {
       setCloudSyncStatus('error');
       setCloudSyncError(err instanceof Error ? err.message : 'Cloud sync failed');
       setBannerNotice('Cloud sync encountered an error. Local changes are safely preserved.');
+    }
+  };
+
+  const refreshFromCloud = async () => {
+    if (!authUser || !authUser.emailVerified || !cloudInstituteIdRef.current) {
+      setBannerNotice('Sign in with a verified cloud account to pull latest campus updates.');
+      return;
+    }
+    setCloudSyncStatus('syncing');
+    try {
+      const loaded = await loadSharedInstituteWorkspace(
+        cloudInstituteIdRef.current,
+        createProductionBlankState()
+      );
+      if (loaded) {
+        existingModulesRef.current = loaded.existingModules;
+        moduleHashesRef.current = loaded.moduleHashes;
+        syncedAuditIdsRef.current = loaded.syncedAuditIds;
+        const roleNow = normalizeUserRole(cloudServerRoleRef.current ?? latestStateRef.current.activeRole);
+        skipNextCloudWriteRef.current = true;
+        setState({ ...loaded.state, activeRole: roleNow });
+        if (cloudOwnerIdRef.current === authUser.uid) {
+          const invites = await listOwnerInstituteInvites(
+            cloudOwnerIdRef.current,
+            cloudInstituteIdRef.current
+          );
+          setCloudInvites(invites);
+        }
+        setCloudSyncStatus('synced');
+        setLastCloudSyncAt(new Date().toISOString());
+        setBannerNotice('Refreshed latest shared campus data from Cloud Firestore.');
+      }
+    } catch (err) {
+      setCloudSyncStatus('error');
+      setCloudSyncError(err instanceof Error ? err.message : 'Unable to refresh cloud data');
+      setBannerNotice('Could not refresh from Cloud Firestore right now.');
+    }
+  };
+
+  const revokeCloudInvite = async (inviteId: string) => {
+    if (!authUser || !authUser.emailVerified) return;
+    try {
+      await revokeCloudMemberInvite(inviteId);
+      setCloudInvites((prev) =>
+        prev.map((inv) => (inv.inviteId === inviteId ? { ...inv, status: 'REVOKED' } : inv))
+      );
+      setBannerNotice('Cloud invite revoked. That link can no longer be claimed.');
+    } catch {
+      setBannerNotice('Unable to revoke cloud invite right now.');
     }
   };
 
@@ -1191,6 +1526,9 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       input.uid?.trim() ||
       `usr_${emailClean.replace(/[^a-z0-9]/g, '_').slice(0, 32)}_${Date.now().toString(36).slice(-4)}`;
     const nowIso = new Date().toISOString();
+    const isCloudActive = Boolean(
+      authUser && authUser.emailVerified && cloudInstituteIdRef.current && cloudOwnerIdRef.current
+    );
     const record: InstituteMember = {
       uid: memberUid,
       email: emailClean,
@@ -1200,6 +1538,7 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       isActive: input.isActive,
       addedBy: authUser?.email ?? currentRole,
       updatedAt: nowIso,
+      cloudStatus: isCloudActive ? 'PENDING_INVITE' : 'LOCAL_ONLY',
     };
     setState((prev) => {
       const existing = prev.instituteMembers ?? [];
@@ -1222,16 +1561,45 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           action: existsIdx >= 0 ? 'INSTITUTE_MEMBER_UPDATED' : 'INSTITUTE_MEMBER_ADDED',
           entityTable: 'institute_members',
           entityId: memberUid,
-          summary: `${existsIdx >= 0 ? 'Updated' : 'Provisioned'} ${displayNameClean} (${emailClean}) as ${input.role} (${input.isActive ? 'Active' : 'Revoked'})`,
+          summary: `${existsIdx >= 0 ? 'Updated' : 'Invited'} ${displayNameClean} (${emailClean}) as ${input.role} (${input.isActive ? 'Active' : 'Revoked'})`,
         }),
       };
     });
-    if (authUser && authUser.emailVerified && cloudInstituteIdRef.current) {
-      void syncInstituteMemberToCloud({
-        instituteId: cloudInstituteIdRef.current,
-        actorUid: authUser.uid,
-        member: record,
-      }).catch(() => {});
+
+    if (authUser && authUser.emailVerified && cloudInstituteIdRef.current && cloudOwnerIdRef.current) {
+      const instId = cloudInstituteIdRef.current;
+      const ownerId = cloudOwnerIdRef.current;
+      const tenantNow =
+        latestStateRef.current.tenants.find((t) => t.id === latestStateRef.current.activeTenantId) ??
+        latestStateRef.current.tenants[0];
+      void createCloudMemberInvite({
+        instituteId: instId,
+        instituteName: tenantNow?.name ?? 'Campus Institute',
+        shortCode: tenantNow?.shortCode ?? 'CAMPUS',
+        ownerId,
+        invitedByUid: authUser.uid,
+        email: emailClean,
+        displayName: displayNameClean,
+        role: input.role,
+      })
+        .then((createdInvite) => {
+          setCloudInvites((prev) => [createdInvite, ...prev]);
+          setState((prev) => ({
+            ...prev,
+            instituteMembers: (prev.instituteMembers ?? []).map((m) =>
+              m.email.toLowerCase() === emailClean
+                ? { ...m, inviteId: createdInvite.inviteId, cloudStatus: 'PENDING_INVITE' }
+                : m
+            ),
+          }));
+          notify(
+            `Cloud invite ready for ${displayNameClean} (${emailClean} · ${input.role}). They can now sign in on any device with Google or Email.`
+          );
+        })
+        .catch(() => {
+          notify(`Saved local campus account for ${displayNameClean} (${input.role}).`);
+        });
+      return;
     }
     notify(`Saved campus account for ${displayNameClean} (${input.role}).`);
   };
@@ -1264,10 +1632,23 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       };
     });
     if (updatedMember && authUser && authUser.emailVerified && cloudInstituteIdRef.current) {
+      const mem = updatedMember as InstituteMember;
+      // If a pending cloud invite exists for this member and we're revoking, revoke it in Firestore too
+      if (!mem.isActive && mem.inviteId) {
+        void revokeCloudInvite(mem.inviteId);
+      }
+      // Also sync the server-enforced membership doc if they have already joined with a real UID
+      const matchedAcceptedInvite = cloudInvites.find(
+        (inv) =>
+          inv.emailLower === mem.email.toLowerCase() &&
+          inv.status === 'ACCEPTED' &&
+          inv.claimedByUid
+      );
+      const targetUid = matchedAcceptedInvite?.claimedByUid || mem.uid;
       void syncInstituteMemberToCloud({
         instituteId: cloudInstituteIdRef.current,
         actorUid: authUser.uid,
-        member: updatedMember,
+        member: { ...mem, uid: targetUid },
       }).catch(() => {});
     }
     notify('Updated campus user access status.');
@@ -4702,7 +5083,8 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setBannerNotice('Signed out cleanly. Sign in with another campus account below.');
   };
 
-  const isAuthenticated = Boolean(activeDemoUser || authUser);
+  const pendingEmailVerification = Boolean(authUser && !authUser.emailVerified);
+  const isAuthenticated = Boolean(activeDemoUser || (authUser && authUser.emailVerified));
 
   const updateWebsiteConfig: ErpContextValue['updateWebsiteConfig'] = (patch) => {
     setState((prev) => ({
@@ -5086,15 +5468,25 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         undoLastAction,
         authUser,
         authReady,
+        pendingEmailVerification,
         cloudSyncStatus,
         cloudSyncError,
         lastCloudSyncAt,
         cloudInstituteId,
+        cloudServerRole,
+        cloudInvites,
         driveAccessToken,
         clearDriveAccessToken,
         signInWithGoogle,
+        registerInstituteWithGoogle,
+        signInWithEmailCloud,
+        registerWithEmailCloud,
+        resendVerificationEmail,
+        refreshEmailVerification,
         signOutGoogle,
         syncNowToCloud,
+        refreshFromCloud,
+        revokeCloudInvite,
         triggerCloudSnapshot,
         activeStudentId,
         setActiveStudentId,

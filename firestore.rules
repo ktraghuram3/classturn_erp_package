@@ -12,11 +12,17 @@ service cloud.firestore {
     }
 
     function isVerifiedUser() {
-      return isSignedIn() && request.auth.token.email_verified == true;
+      return isSignedIn()
+        && request.auth.token.email_verified == true
+        && request.auth.token.email is string;
     }
 
     function isValidId(id) {
       return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isOptionalId(id) {
+      return id is string && (id.size() == 0 || isValidId(id));
     }
 
     function incoming() {
@@ -132,11 +138,12 @@ service cloud.firestore {
     // Validation Blueprints (Anti-Update-Gap)
     function isValidUserProfile(data, userId) {
       return data.keys().hasAll(['uid', 'displayName', 'email', 'activeTenantId', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['uid', 'displayName', 'email', 'activeTenantId', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'email', 'activeTenantId', 'activeInstituteId', 'createdAt', 'updatedAt'])
         && data.uid is string && data.uid == userId && isValidId(data.uid)
         && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120
         && data.email is string && data.email.size() >= 3 && data.email.size() <= 160
         && data.activeTenantId is string && isValidId(data.activeTenantId)
+        && (!('activeInstituteId' in data) || isOptionalId(data.activeInstituteId))
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -187,7 +194,7 @@ service cloud.firestore {
 
     function isValidInstitute(data, instituteId) {
       return data.keys().hasAll(['instituteId', 'ownerId', 'name', 'shortCode', 'academicYear', 'roleLockEnabled', 'schemaVersion', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['instituteId', 'ownerId', 'name', 'shortCode', 'academicYear', 'roleLockEnabled', 'schemaVersion', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['instituteId', 'ownerId', 'name', 'shortCode', 'academicYear', 'roleLockEnabled', 'schemaVersion', 'activeTenantId', 'upiVpa', 'upiPayeeName', 'createdAt', 'updatedAt'])
         && data.instituteId is string && data.instituteId == instituteId && isValidId(data.instituteId)
         && data.ownerId is string && isValidId(data.ownerId)
         && data.name is string && data.name.size() >= 2 && data.name.size() <= 160
@@ -195,13 +202,27 @@ service cloud.firestore {
         && data.academicYear is string && data.academicYear.size() >= 4 && data.academicYear.size() <= 20
         && data.roleLockEnabled is bool
         && data.schemaVersion is int && data.schemaVersion >= 1 && data.schemaVersion <= 100
+        && (!('activeTenantId' in data) || isValidId(data.activeTenantId))
+        && (!('upiVpa' in data) || (data.upiVpa is string && data.upiVpa.size() <= 100))
+        && (!('upiPayeeName' in data) || (data.upiPayeeName is string && data.upiPayeeName.size() <= 120))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidInstituteModule(data, instituteId, moduleId) {
+      return data.keys().hasAll(['instituteId', 'moduleKey', 'updatedByUid', 'data', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['instituteId', 'moduleKey', 'updatedByUid', 'data', 'createdAt', 'updatedAt'])
+        && data.instituteId is string && data.instituteId == instituteId && isValidId(data.instituteId)
+        && data.moduleKey is string && data.moduleKey == moduleId && isValidModuleKey(data.moduleKey)
+        && data.updatedByUid is string && isValidId(data.updatedByUid)
+        && data.data is map
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
 
     function isValidInstituteMember(data, instituteId, memberUid) {
       return data.keys().hasAll(['uid', 'instituteId', 'email', 'displayName', 'role', 'isActive', 'addedBy', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['uid', 'instituteId', 'email', 'displayName', 'role', 'isActive', 'addedBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'instituteId', 'email', 'displayName', 'role', 'isActive', 'addedBy', 'inviteId', 'createdAt', 'updatedAt'])
         && data.uid is string && data.uid == memberUid && isValidId(data.uid)
         && data.instituteId is string && data.instituteId == instituteId && isValidId(data.instituteId)
         && data.email is string && data.email.size() >= 3 && data.email.size() <= 160
@@ -209,6 +230,53 @@ service cloud.firestore {
         && data.role is string && isValidRole(data.role)
         && data.isActive is bool
         && data.addedBy is string && isValidId(data.addedBy)
+        && (!('inviteId' in data) || isValidId(data.inviteId))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidMemberInvite(data, inviteId) {
+      return data.keys().hasAll([
+          'inviteId',
+          'instituteId',
+          'instituteName',
+          'shortCode',
+          'ownerId',
+          'emailLower',
+          'displayName',
+          'role',
+          'status',
+          'invitedByUid',
+          'claimedByUid',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'inviteId',
+          'instituteId',
+          'instituteName',
+          'shortCode',
+          'ownerId',
+          'emailLower',
+          'displayName',
+          'role',
+          'status',
+          'invitedByUid',
+          'claimedByUid',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.inviteId is string && data.inviteId == inviteId && isValidId(data.inviteId)
+        && data.instituteId is string && isValidId(data.instituteId)
+        && data.instituteName is string && data.instituteName.size() >= 2 && data.instituteName.size() <= 160
+        && data.shortCode is string && data.shortCode.size() >= 2 && data.shortCode.size() <= 24
+        && data.ownerId is string && isValidId(data.ownerId)
+        && data.emailLower is string && data.emailLower.size() >= 3 && data.emailLower.size() <= 160
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120
+        && data.role is string && isValidRole(data.role)
+        && data.status in ['PENDING', 'ACCEPTED', 'REVOKED']
+        && data.invitedByUid is string && isValidId(data.invitedByUid)
+        && isOptionalId(data.claimedByUid)
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -263,6 +331,22 @@ service cloud.firestore {
         && get(/databases/$(database)/documents/workspaces/$(workspaceId)).data.ownerId == request.auth.uid;
     }
 
+    function isValidAtomicInviteClaim(instituteId, memberUid) {
+      return memberUid == request.auth.uid
+        && ('inviteId' in incoming())
+        && isValidId(incoming().inviteId)
+        && incoming().email == request.auth.token.email.lower()
+        && exists(/databases/$(database)/documents/memberInvites/$(incoming().inviteId))
+        && get(/databases/$(database)/documents/memberInvites/$(incoming().inviteId)).data.status == 'PENDING'
+        && get(/databases/$(database)/documents/memberInvites/$(incoming().inviteId)).data.instituteId == instituteId
+        && get(/databases/$(database)/documents/memberInvites/$(incoming().inviteId)).data.emailLower == request.auth.token.email.lower()
+        && incoming().role == get(/databases/$(database)/documents/memberInvites/$(incoming().inviteId)).data.role
+        && incoming().addedBy == get(/databases/$(database)/documents/memberInvites/$(incoming().inviteId)).data.invitedByUid
+        && incoming().isActive == true
+        && getAfter(/databases/$(database)/documents/memberInvites/$(incoming().inviteId)).data.status == 'ACCEPTED'
+        && getAfter(/databases/$(database)/documents/memberInvites/$(incoming().inviteId)).data.claimedByUid == request.auth.uid;
+    }
+
     // 1. Private User Profiles (PII Isolated)
     match /users/{userId} {
       allow get: if isVerifiedUser() && isValidId(userId) && (isOwnerUid(userId) || isAdmin());
@@ -279,7 +363,7 @@ service cloud.firestore {
         && incoming().uid == existing().uid
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
-        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'activeTenantId', 'updatedAt']);
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'activeTenantId', 'activeInstituteId', 'updatedAt']);
       allow delete: if isValidId(userId) && isAdmin();
     }
 
@@ -296,11 +380,67 @@ service cloud.firestore {
       allow delete: if isValidId(userId) && isAdmin();
     }
 
-    // 3. Legacy Single-Owner Workspaces (Preserved for Backward Compatibility)
+    // 3. Email-Bound Multi-Device Member Invites (Zero Self-Escalation + Terminal State Lock)
+    match /memberInvites/{inviteId} {
+      allow get: if isVerifiedUser()
+        && isValidId(inviteId)
+        && (isAdmin()
+          || (resource != null && (
+            existing().emailLower == request.auth.token.email.lower()
+            || existing().ownerId == request.auth.uid
+            || isInstituteCollegeAdmin(existing().instituteId)
+          )));
+      allow list: if isVerifiedUser()
+        && (isAdmin()
+          || resource.data.emailLower == request.auth.token.email.lower()
+          || resource.data.ownerId == request.auth.uid);
+      allow create: if isVerifiedUser()
+        && isValidId(inviteId)
+        && isValidMemberInvite(incoming(), inviteId)
+        && incoming().status == 'PENDING'
+        && incoming().claimedByUid == ''
+        && incoming().invitedByUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && instituteExists(incoming().instituteId)
+        && incoming().ownerId == get(/databases/$(database)/documents/institutes/$(incoming().instituteId)).data.ownerId
+        && (isAdmin() || isInstituteCollegeAdmin(incoming().instituteId));
+      allow update: if isVerifiedUser()
+        && isValidId(inviteId)
+        && isValidMemberInvite(incoming(), inviteId)
+        && incoming().inviteId == existing().inviteId
+        && incoming().instituteId == existing().instituteId
+        && incoming().ownerId == existing().ownerId
+        && incoming().emailLower == existing().emailLower
+        && incoming().invitedByUid == existing().invitedByUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (existing().status == 'PENDING' || isAdmin())
+        && (
+          // Action 1: Platform Admin or College Admin updating or revoking a PENDING invite
+          ((isAdmin() || (isInstituteCollegeAdmin(existing().instituteId) && incoming().status in ['PENDING', 'REVOKED']))
+            && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'role', 'status', 'updatedAt']))
+          ||
+          // Action 2: Invited user accepting atomically in a batch that creates their membership doc
+          (existing().status == 'PENDING'
+            && existing().emailLower == request.auth.token.email.lower()
+            && incoming().status == 'ACCEPTED'
+            && incoming().claimedByUid == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'claimedByUid', 'updatedAt'])
+            && existsAfter(/databases/$(database)/documents/institutes/$(existing().instituteId)/members/$(request.auth.uid)))
+        );
+      allow delete: if isVerifiedUser()
+        && isValidId(inviteId)
+        && (isAdmin() || isInstituteCollegeAdmin(existing().instituteId));
+    }
+
+    // 4. Legacy Single-Owner Workspaces (Preserved for Backward Compatibility)
     match /workspaces/{workspaceId} {
       allow get: if isVerifiedUser()
         && isValidId(workspaceId)
-        && (isAdmin() || existing().ownerId == request.auth.uid);
+        && (isAdmin()
+          || (resource == null && workspaceId == request.auth.uid)
+          || (resource != null && existing().ownerId == request.auth.uid));
       allow list: if isVerifiedUser()
         && (isAdmin() || resource.data.ownerId == request.auth.uid);
       allow create: if isVerifiedUser()
@@ -370,11 +510,12 @@ service cloud.firestore {
       }
     }
 
-    // 4. Scalable Multi-User Institutes (Per-Record Storage + Server-Enforced RBAC + Optimistic Concurrency)
+    // 5. Scalable Multi-User Institutes (Shared Modules + Per-Record Storage + Server-Enforced RBAC)
     match /institutes/{instituteId} {
       allow get: if isVerifiedUser()
         && isValidId(instituteId)
-        && (isAdmin() || existing().ownerId == request.auth.uid || isActiveInstituteMember(instituteId));
+        && (isAdmin()
+          || (resource != null && (existing().ownerId == request.auth.uid || isActiveInstituteMember(instituteId))));
       allow list: if isVerifiedUser()
         && (isAdmin() || resource.data.ownerId == request.auth.uid);
       allow create: if isVerifiedUser()
@@ -391,10 +532,48 @@ service cloud.firestore {
         && incoming().ownerId == existing().ownerId
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
-        && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'shortCode', 'academicYear', 'roleLockEnabled', 'schemaVersion', 'updatedAt']);
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'name',
+          'shortCode',
+          'academicYear',
+          'roleLockEnabled',
+          'schemaVersion',
+          'activeTenantId',
+          'upiVpa',
+          'upiPayeeName',
+          'updatedAt'
+        ]);
       allow delete: if isValidId(instituteId) && isAdmin();
 
-      // 4a. Server-Enforced Member Directory (Delegated College Admin controls roles; no self-escalation)
+      // 5a. Shared Multi-User Per-Wing Modules (Readable by Active Members, Writable by Active Staff)
+      match /modules/{moduleId} {
+        allow get: if isVerifiedUser()
+          && isValidId(instituteId) && isValidId(moduleId)
+          && (isAdmin() || isInstituteOwner(instituteId) || isActiveInstituteMember(instituteId));
+        allow list: if isVerifiedUser()
+          && isValidId(instituteId)
+          && (isAdmin() || isInstituteOwner(instituteId) || isActiveInstituteMember(instituteId));
+        allow create: if isVerifiedUser()
+          && isValidId(instituteId) && isValidId(moduleId)
+          && isValidInstituteModule(incoming(), instituteId, moduleId)
+          && incoming().updatedByUid == request.auth.uid
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && (isAdmin() || isInstituteStaff(instituteId));
+        allow update: if isVerifiedUser()
+          && isValidId(instituteId) && isValidId(moduleId)
+          && isValidInstituteModule(incoming(), instituteId, moduleId)
+          && incoming().instituteId == existing().instituteId
+          && incoming().moduleKey == existing().moduleKey
+          && incoming().updatedByUid == request.auth.uid
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['updatedByUid', 'data', 'updatedAt'])
+          && (isAdmin() || isInstituteStaff(instituteId));
+        allow delete: if isValidId(instituteId) && isValidId(moduleId) && isAdmin();
+      }
+
+      // 5b. Server-Enforced Member Directory (Delegated College Admin controls roles OR atomic invite claim)
       match /members/{memberUid} {
         allow get: if isVerifiedUser()
           && isValidId(instituteId) && isValidId(memberUid)
@@ -405,10 +584,15 @@ service cloud.firestore {
         allow create: if isVerifiedUser()
           && isValidId(instituteId) && isValidId(memberUid)
           && isValidInstituteMember(incoming(), instituteId, memberUid)
-          && incoming().addedBy == request.auth.uid
           && incoming().createdAt == request.time
           && incoming().updatedAt == request.time
-          && (isAdmin() || isInstituteCollegeAdmin(instituteId));
+          && (
+            // Branch 1: Platform Admin or College Admin provisioning a member directly
+            ((isAdmin() || isInstituteCollegeAdmin(instituteId)) && incoming().addedBy == request.auth.uid)
+            ||
+            // Branch 2: Invited user claiming a genuine PENDING invite atomically with zero role escalation
+            isValidAtomicInviteClaim(instituteId, memberUid)
+          );
         allow update: if isVerifiedUser()
           && isValidId(instituteId) && isValidId(memberUid)
           && isValidInstituteMember(incoming(), instituteId, memberUid)
@@ -422,7 +606,7 @@ service cloud.firestore {
           && (isAdmin() || isInstituteCollegeAdmin(instituteId));
       }
 
-      // 4b. Scalable Per-Record Documents (Prevents 1 MB doc cap + enforces optimistic version++ concurrency)
+      // 5c. Scalable Per-Record Documents (Prevents 1 MB doc cap + enforces optimistic version++ concurrency)
       match /records/{recordId} {
         allow get: if isVerifiedUser()
           && isValidId(instituteId) && isValidId(recordId)
@@ -455,7 +639,7 @@ service cloud.firestore {
           && (isAdmin() || isInstituteCollegeAdmin(instituteId));
       }
 
-      // 4c. Automated Cloud Recovery Snapshots (Append-Only Immutable)
+      // 5d. Automated Cloud Recovery Snapshots (Append-Only Immutable)
       match /snapshots/{snapshotId} {
         allow get: if isVerifiedUser()
           && isValidId(instituteId) && isValidId(snapshotId)
@@ -473,7 +657,7 @@ service cloud.firestore {
         allow delete: if false;
       }
 
-      // 4d. Delegated College Support Tickets (Deflected locally before escalating to platform owner)
+      // 5e. Delegated College Support Tickets (Deflected locally before escalating to platform owner)
       match /supportTickets/{ticketId} {
         allow get: if isVerifiedUser()
           && isValidId(instituteId) && isValidId(ticketId)
@@ -500,7 +684,7 @@ service cloud.firestore {
         allow delete: if isValidId(instituteId) && isValidId(ticketId) && isAdmin();
       }
 
-      // 4e. Append-Only Immutable Audit Logs
+      // 5f. Append-Only Immutable Audit Logs
       match /auditLogs/{logId} {
         allow get: if isVerifiedUser()
           && isValidId(instituteId) && isValidId(logId)

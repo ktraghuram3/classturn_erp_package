@@ -1139,6 +1139,8 @@ export interface InstituteMember {
   isActive: boolean;
   addedBy: string;
   updatedAt: string;
+  inviteId?: string;
+  cloudStatus?: 'PENDING_INVITE' | 'CLOUD_ACTIVE' | 'LOCAL_ONLY';
 }
 
 export type SupportTicketCategory =

@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
   CheckCircle2,
   Cloud,
+  Copy,
   Download,
   ExternalLink,
   FileSpreadsheet,
@@ -11,6 +12,7 @@ import {
   LifeBuoy,
   Loader2,
   Lock,
+  RefreshCw,
   RotateCcw,
   ShieldCheck,
   Unlock,
@@ -54,7 +56,11 @@ export const Wing8DataSafetyVault: React.FC<Wing8DataSafetyVaultProps> = ({ mode
     cloudSyncStatus,
     lastCloudSyncAt,
     cloudInstituteId,
+    cloudServerRole,
+    cloudInvites,
     signInWithGoogle,
+    refreshFromCloud,
+    revokeCloudInvite,
     triggerCloudSnapshot,
     toggleRoleLock,
     upsertInstituteMember,
@@ -89,6 +95,8 @@ export const Wing8DataSafetyVault: React.FC<Wing8DataSafetyVaultProps> = ({ mode
   const [archiveBusy, setArchiveBusy] = useState(false);
   const [archiveNotice, setArchiveNotice] = useState<string | null>(null);
   const [confirmResetBlank, setConfirmResetBlank] = useState(false);
+  const [refreshingCloud, setRefreshingCloud] = useState(false);
+  const [copiedInviteKey, setCopiedInviteKey] = useState<string | null>(null);
 
   // Self-Service Support & Ticket Deflection Desk state
   const [ticketCategory, setTicketCategory] = useState<SupportTicketCategory>('FEE_UTR');
@@ -682,6 +690,25 @@ export const Wing8DataSafetyVault: React.FC<Wing8DataSafetyVaultProps> = ({ mode
             </button>
             <button
               type="button"
+              disabled={refreshingCloud || !authUser}
+              onClick={async () => {
+                setRefreshingCloud(true);
+                try {
+                  await refreshFromCloud();
+                } finally {
+                  setRefreshingCloud(false);
+                }
+              }}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap disabled:opacity-50"
+            >
+              <RefreshCw
+                className={`h-3.5 w-3.5 ${refreshingCloud ? 'animate-spin' : ''}`}
+                aria-hidden="true"
+              />
+              {refreshingCloud ? 'Refreshing...' : 'Refresh Cloud Data'}
+            </button>
+            <button
+              type="button"
               disabled={snapshotBusy}
               onClick={async () => {
                 setSnapshotBusy(true);
@@ -703,9 +730,11 @@ export const Wing8DataSafetyVault: React.FC<Wing8DataSafetyVaultProps> = ({ mode
 
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-3 text-xs">
           <div className="rounded-lg border border-slate-200 bg-slate-50/70 px-3.5 py-2.5">
-            <div className="text-[11px] text-slate-500">Scalable Institute Path</div>
+            <div className="text-[11px] text-slate-500">Shared Cloud Institute</div>
             <div className="mt-0.5 truncate font-mono font-semibold text-slate-900">
-              {cloudInstituteId ? `/institutes/${cloudInstituteId}` : 'Local Mode (Sign in to sync)'}
+              {cloudInstituteId
+                ? `${cloudInstituteId} (${cloudServerRole ?? state.activeRole})`
+                : 'Local Mode (Sign in to sync)'}
             </div>
           </div>
           <div className="rounded-lg border border-slate-200 bg-slate-50/70 px-3.5 py-2.5">
@@ -719,12 +748,13 @@ export const Wing8DataSafetyVault: React.FC<Wing8DataSafetyVaultProps> = ({ mode
           <div className="rounded-lg border border-slate-200 bg-slate-50/70 px-3.5 py-2.5">
             <div className="text-[11px] text-slate-500">Delegated Campus Accounts</div>
             <div className="mt-0.5 font-mono font-semibold text-slate-900 tabular-nums">
-              {members.filter((m) => m.isActive).length} active / {members.length} total
+              {members.filter((m) => m.isActive).length} active ·{' '}
+              {cloudInvites.filter((i) => i.status === 'PENDING').length} pending invites
             </div>
           </div>
         </div>
 
-        {/* Delegated Per-College Member Provisioning */}
+        {/* Delegated Per-College Member Provisioning & Multi-Device Cloud Invites */}
         {canManageGovernance && (
           <form
             onSubmit={(e) => {
@@ -748,7 +778,7 @@ export const Wing8DataSafetyVault: React.FC<Wing8DataSafetyVaultProps> = ({ mode
               aria-label="Member full name"
               value={memberName}
               onChange={(e) => setMemberName(e.target.value)}
-              placeholder="Staff / User Full Name"
+              placeholder="Staff / Faculty / Student Full Name"
               className="md:col-span-3 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs"
             />
             <input
@@ -756,15 +786,15 @@ export const Wing8DataSafetyVault: React.FC<Wing8DataSafetyVaultProps> = ({ mode
               aria-label="Member email address"
               value={memberEmail}
               onChange={(e) => setMemberEmail(e.target.value)}
-              placeholder="name@institution.edu"
+              placeholder="person@institution.edu.in"
               className="md:col-span-3 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-mono"
             />
             <input
               type="password"
-              aria-label="Member login password"
+              aria-label="Optional local password"
               value={memberPassword}
               onChange={(e) => setMemberPassword(e.target.value)}
-              placeholder="Initial password"
+              placeholder="Optional local password"
               className="md:col-span-2 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs"
             />
             <select
@@ -788,7 +818,7 @@ export const Wing8DataSafetyVault: React.FC<Wing8DataSafetyVaultProps> = ({ mode
               className="md:col-span-2 inline-flex items-center justify-center gap-1 rounded-lg bg-[#167c73] px-3 py-1.5 text-xs font-medium text-white hover:bg-[#11635b] whitespace-nowrap"
             >
               <UserPlus className="h-3.5 w-3.5" aria-hidden="true" />
-              Assign Role
+              Invite &amp; Assign
             </button>
           </form>
         )}
@@ -800,38 +830,107 @@ export const Wing8DataSafetyVault: React.FC<Wing8DataSafetyVaultProps> = ({ mode
                 <tr>
                   <th className="px-3.5 py-2.5">Member</th>
                   <th className="px-3.5 py-2.5">Assigned Role</th>
-                  <th className="px-3.5 py-2.5">Access Status</th>
+                  <th className="px-3.5 py-2.5">Cloud Invite Status</th>
                   <th className="px-3.5 py-2.5 text-right">Action</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-200">
-                {members.map((m) => (
-                  <tr key={m.uid}>
-                    <td className="px-3.5 py-2.5">
-                      <div className="font-medium text-slate-900">{m.displayName}</div>
-                      <div className="font-mono text-[11px] text-slate-500">{m.email}</div>
-                    </td>
-                    <td className="px-3.5 py-2.5 font-medium text-slate-800">{m.role}</td>
-                    <td className="px-3.5 py-2.5 font-semibold">
-                      <span className={m.isActive ? 'text-emerald-700' : 'text-red-700'}>
-                        {m.isActive ? 'ACTIVE' : 'REVOKED'}
-                      </span>
-                    </td>
-                    <td className="px-3.5 py-2.5 text-right">
-                      {canManageGovernance && (
-                        <button
-                          type="button"
-                          onClick={() => toggleInstituteMemberActive(m.uid)}
-                          className="rounded-md border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-50"
-                        >
-                          {m.isActive ? 'Revoke Access' : 'Restore'}
-                        </button>
-                      )}
-                    </td>
-                  </tr>
-                ))}
+                {members.map((m) => {
+                  const matchedInvite = cloudInvites.find(
+                    (inv) => inv.emailLower === m.email.toLowerCase()
+                  );
+                  const statusLabel = !m.isActive
+                    ? 'REVOKED'
+                    : matchedInvite?.status === 'ACCEPTED'
+                      ? 'JOINED (CLOUD)'
+                      : matchedInvite?.status === 'PENDING' || m.cloudStatus === 'PENDING_INVITE'
+                        ? 'INVITE PENDING'
+                        : 'LOCAL ONLY';
+                  const statusClass = !m.isActive
+                    ? 'text-red-700'
+                    : statusLabel === 'JOINED (CLOUD)'
+                      ? 'text-emerald-700'
+                      : statusLabel === 'INVITE PENDING'
+                        ? 'text-amber-700'
+                        : 'text-slate-600';
+                  const inviteCopyText = `You are invited to ${activeTenant.name} on ClassTurn ERP as ${m.role}.\n1. Open: ${typeof window !== 'undefined' ? window.location.origin : ''}\n2. Click "Join Invited College" (or "Continue with Google") using your invited email: ${m.email}`;
+                  return (
+                    <tr key={m.uid}>
+                      <td className="px-3.5 py-2.5">
+                        <div className="font-medium text-slate-900">{m.displayName}</div>
+                        <div className="font-mono text-[11px] text-slate-500">{m.email}</div>
+                      </td>
+                      <td className="px-3.5 py-2.5 font-medium text-slate-800">{m.role}</td>
+                      <td className="px-3.5 py-2.5 font-semibold">
+                        <span className={statusClass}>{statusLabel}</span>
+                      </td>
+                      <td className="px-3.5 py-2.5 text-right">
+                        <div className="inline-flex items-center gap-1.5">
+                          {m.isActive && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (typeof navigator !== 'undefined' && navigator.clipboard) {
+                                  void navigator.clipboard.writeText(inviteCopyText);
+                                }
+                                setCopiedInviteKey(m.uid);
+                                window.setTimeout(() => setCopiedInviteKey(null), 2000);
+                              }}
+                              className="inline-flex items-center gap-1 rounded-md border border-[#b7dcd8] bg-[#edf7f6] px-2.5 py-1 text-[11px] font-medium text-[#0d4f49] hover:bg-[#dcefeb] whitespace-nowrap"
+                            >
+                              <Copy className="h-3 w-3" aria-hidden="true" />
+                              {copiedInviteKey === m.uid ? 'Copied!' : 'Copy Invite'}
+                            </button>
+                          )}
+                          {canManageGovernance && (
+                            <button
+                              type="button"
+                              onClick={() => toggleInstituteMemberActive(m.uid)}
+                              className="rounded-md border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+                            >
+                              {m.isActive ? 'Revoke Access' : 'Restore'}
+                            </button>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
+          </div>
+        )}
+
+        {canManageGovernance && cloudInvites.filter((i) => i.status === 'PENDING').length > 0 && (
+          <div className="rounded-lg border border-[#b7dcd8] bg-[#edf7f6]/50 p-3.5 text-xs space-y-2">
+            <div className="font-semibold text-[#0d4f49]">
+              Active Cloud Invites Waiting for First Sign-In
+            </div>
+            <div className="divide-y divide-[#b7dcd8]/60">
+              {cloudInvites
+                .filter((i) => i.status === 'PENDING')
+                .map((inv) => (
+                  <div
+                    key={inv.inviteId}
+                    className="flex flex-wrap items-center justify-between gap-2 py-2"
+                  >
+                    <div>
+                      <span className="font-semibold text-slate-900">{inv.displayName}</span>
+                      <span className="mx-1.5 text-slate-400">·</span>
+                      <span className="font-mono text-slate-700">{inv.emailLower}</span>
+                      <span className="mx-1.5 text-slate-400">·</span>
+                      <span className="font-medium text-[#167c73]">{inv.role}</span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => void revokeCloudInvite(inv.inviteId)}
+                      className="rounded-md border border-rose-200 bg-white px-2.5 py-1 text-[11px] font-medium text-rose-700 hover:bg-rose-50"
+                    >
+                      Cancel Invite
+                    </button>
+                  </div>
+                ))}
+            </div>
           </div>
         )}
       </section>
