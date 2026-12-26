@@ -289,21 +289,26 @@ export const PublicWebsiteView: React.FC = () => {
           </nav>
 
           <div className="flex items-center gap-2.5 shrink-0">
+            {isAuthenticated && (
+              <button
+                type="button"
+                onClick={() => setPublicSiteMode(false)}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap shrink-0"
+              >
+                <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
+                Back to ERP
+              </button>
+            )}
             <button
               type="button"
-              onClick={() => setPublicSiteMode(false)}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap shrink-0"
-            >
-              <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
-              {isAuthenticated ? 'Back to ERP' : 'Back to Login'}
-            </button>
-            <button
-              type="button"
-              onClick={() => setLoginModalOpen(true)}
+              onClick={() => {
+                setLoginModalOpen(false);
+                setPublicSiteMode(false);
+              }}
               className="site-btn-primary inline-flex items-center gap-1.5 rounded-lg px-4 py-2 text-xs font-semibold whitespace-nowrap shrink-0"
             >
               <LogIn className="h-3.5 w-3.5" aria-hidden="true" />
-              ERP Login
+              {isAuthenticated ? 'Open ERP Suite' : 'ERP Login'}
             </button>
           </div>
         </div>
