@@ -6,7 +6,9 @@ import path from 'path';
 import {defineConfig} from 'vite';
 
 export default defineConfig(() => {
+  const base = process.env.VITE_BASE_PATH || '/';
   return {
+    base,
     plugins: [
       react(),
       tailwindcss(),
@@ -20,17 +22,17 @@ export default defineConfig(() => {
           'pwa-maskable-512x512.png',
         ],
         manifest: {
-          id: '/',
+          id: base,
           name: 'ClassTurn Institute ERP',
           short_name: 'ClassTurn',
           description:
             'Global multi-region 8-wing institute ERP for universities, colleges, polytechnics, and schools worldwide.',
           theme_color: '#167c73',
-          background_color: '#f7f8fa',
+          background_color: '#ffffff',
           display: 'standalone',
           orientation: 'portrait-primary',
-          start_url: '/',
-          scope: '/',
+          start_url: base,
+          scope: base,
           icons: [
             {
               src: 'pwa-192x192.png',

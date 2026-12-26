@@ -1,6 +1,9 @@
 import React, { useState } from 'react';
 import {
+  ArrowLeft,
   Building2,
+  Moon,
+  Sun,
   CheckCircle2,
   Eye,
   EyeOff,
@@ -43,6 +46,8 @@ export const LoginPage: React.FC = () => {
 
   const hasProvisionedMembers = (state.instituteMembers ?? []).length > 0;
   const [mode, setMode] = useState<AuthPanelMode>('SIGN_IN');
+  const [ctDarkTheme, setCtDarkTheme] = useState<boolean>(() => typeof document !== 'undefined' && document.body.classList.contains('ct-theme-dark'));
+  const toggleCtTheme = () => { const next = !ctDarkTheme; setCtDarkTheme(next); document.body.classList.toggle('ct-theme-dark', next); try { localStorage.setItem('ct_sw_theme', next ? 'dark' : 'light'); } catch {} };
 
   // Sign-In state
   const [identifierInput, setIdentifierInput] = useState('');
@@ -215,7 +220,7 @@ export const LoginPage: React.FC = () => {
   };
 
   return (
-    <div className="min-h-screen bg-[#f7f8fa] text-[#1c1e21] flex flex-col">
+    <div className="min-h-screen bg-white text-[#1c1e21] flex flex-col">
       {/* Clean 3-zone Commercial Top Bar */}
       <header className="sticky top-0 z-20 h-14 border-b border-[#dadde1] bg-white/95 backdrop-blur-xs">
         <div className="mx-auto flex h-full max-w-[1280px] items-center justify-between gap-8 px-4 sm:px-8">
@@ -252,6 +257,23 @@ export const LoginPage: React.FC = () => {
               </>
             )}
 
+            <a
+              href="/"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-[#ced0d4] bg-white px-3 py-1.5 text-xs font-medium text-[#1c1e21] hover:border-[#167c73] hover:text-[#167c73] whitespace-nowrap shrink-0"
+            >
+              <ArrowLeft className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              <span>ClassTurn</span>
+            </a>
+            <button
+              type="button"
+              onClick={toggleCtTheme}
+              title={ctDarkTheme ? 'Switch to Light Theme' : 'Switch to Dark Theme'}
+              aria-label="Toggle ClassTurn Light or Dark Theme"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-[#ced0d4] bg-white px-2.5 py-1.5 text-xs font-medium text-[#1c1e21] hover:border-[#167c73] hover:text-[#167c73] whitespace-nowrap shrink-0"
+            >
+              {ctDarkTheme ? <Sun className="h-3.5 w-3.5 shrink-0" aria-hidden="true" /> : <Moon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />}
+              <span className="hidden sm:inline">{ctDarkTheme ? 'Light' : 'Dark'}</span>
+            </button>
             <button
               type="button"
               onClick={() => setPublicSiteMode(true)}

@@ -1,6 +1,9 @@
 import React, { useState } from 'react';
 import {
+  ArrowLeft,
   Banknote,
+  Moon,
+  Sun,
   BarChart3,
   Briefcase,
   Building2,
@@ -256,6 +259,8 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
   } = useErp();
 
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [ctDarkTheme, setCtDarkTheme] = useState<boolean>(() => typeof document !== 'undefined' && document.body.classList.contains('ct-theme-dark'));
+  const toggleCtTheme = () => { const next = !ctDarkTheme; setCtDarkTheme(next); document.body.classList.toggle('ct-theme-dark', next); try { localStorage.setItem('ct_sw_theme', next ? 'dark' : 'light'); } catch {} };
 
   const isSuperAdminSession =
     (!activeDemoUser && state.activeRole === 'Super Admin') ||
@@ -529,7 +534,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
   );
 
   return (
-    <div className="min-h-screen bg-[#f7f8fa] text-[#1c1e21] flex">
+    <div className="min-h-screen bg-white text-[#1c1e21] flex">
       {/* Desktop Fixed Sidebar */}
       <aside className="hidden lg:fixed lg:inset-y-0 lg:left-0 lg:z-30 lg:block lg:w-64">
         {sidebarContent}
@@ -579,6 +584,23 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
+            <a
+              href="/"
+              className="inline-flex items-center gap-1 rounded-lg border border-[#ced0d4] bg-white px-2.5 py-1.5 text-xs font-medium text-[#1c1e21] hover:border-[#167c73] hover:text-[#167c73] whitespace-nowrap"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
+              <span className="hidden md:inline">ClassTurn</span>
+            </a>
+            <button
+              type="button"
+              onClick={toggleCtTheme}
+              title={ctDarkTheme ? 'Switch to Light Theme' : 'Switch to Dark Theme'}
+              aria-label="Toggle ClassTurn Light or Dark Theme"
+              className="inline-flex items-center gap-1 rounded-lg border border-[#ced0d4] bg-white px-2.5 py-1.5 text-xs font-medium text-[#1c1e21] hover:border-[#167c73] hover:text-[#167c73] whitespace-nowrap"
+            >
+              {ctDarkTheme ? <Sun className="h-3.5 w-3.5" aria-hidden="true" /> : <Moon className="h-3.5 w-3.5" aria-hidden="true" />}
+              <span className="hidden md:inline">{ctDarkTheme ? 'Light' : 'Dark'}</span>
+            </button>
             {canUndo && (
               <button
                 type="button"
