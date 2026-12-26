@@ -1,8 +1,10 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Globe, MessageCircle, Plus, Send } from 'lucide-react';
+import { Download, Globe, MessageCircle, Plus, Send } from 'lucide-react';
 import { useErp } from '../../state/ErpContext';
 import { buildWhatsAppUrl, checkPlacementEligibility } from '../../utils/erpEngine';
+import { exportTableCsv, exportTableExcel } from '../../utils/tableExport';
 import { PaginationBar } from '../PaginationBar';
+import { PersonAvatar } from '../PersonAvatar';
 import { Wing7GovernanceEventsPanel } from './Wing7GovernanceEventsPanel';
 
 type Wing7Tab =
@@ -19,6 +21,7 @@ type Wing7Tab =
 export const Wing7CommsPlacement: React.FC = () => {
   const {
     state,
+    activeTenant,
     regionProfile,
     rolePermissions,
     activeStudentId,
@@ -326,7 +329,7 @@ export const Wing7CommsPlacement: React.FC = () => {
               <div className="mt-5 border-t border-slate-200 pt-4 space-y-2.5">
                 <div className="flex items-center gap-1.5 text-xs font-semibold text-[#167c73]">
                   <Send className="h-3.5 w-3.5" aria-hidden="true" />
-                  Auto Parent / Student Alerts (Demo)
+                  Parent &amp; Student Notifications
                 </div>
                 <select
                   aria-label="Alert channel"
@@ -334,9 +337,9 @@ export const Wing7CommsPlacement: React.FC = () => {
                   onChange={(e) => setAlertChannel(e.target.value as 'SMS' | 'EMAIL' | 'WHATSAPP')}
                   className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
                 >
-                  <option value="SMS">SMS Gateway (Demo)</option>
-                  <option value="WHATSAPP">WhatsApp Business (Demo)</option>
-                  <option value="EMAIL">Email Dispatch (Demo)</option>
+                  <option value="SMS">SMS Gateway</option>
+                  <option value="WHATSAPP">WhatsApp Business</option>
+                  <option value="EMAIL">Email Dispatch</option>
                 </select>
                 <select
                   aria-label="Alert audience"
@@ -368,13 +371,13 @@ export const Wing7CommsPlacement: React.FC = () => {
                       recipientCount: count,
                       message:
                         alertMsg.trim() ||
-                        `Automated reminder from campus office for ${alertAudience.toLowerCase()}.`,
+                        `Official notification from campus office for ${alertAudience.toLowerCase()}.`,
                     });
                     setAlertMsg('');
                   }}
                   className="w-full rounded-lg border border-[#b7dcd8] bg-[#edf7f6] px-3 py-1.5 text-xs font-semibold text-[#0d4f49] hover:bg-[#dcefeb]"
                 >
-                  Send Auto Alert (Demo)
+                  Send Notification
                 </button>
                 {state.alertLogs.length > 0 && (
                   <div className="space-y-1.5 pt-1">
@@ -404,13 +407,60 @@ export const Wing7CommsPlacement: React.FC = () => {
               rolePermissions.canPublishNotices ? 'lg:col-span-8' : 'lg:col-span-12'
             } rounded-xl border border-slate-200 bg-white divide-y divide-slate-200`}
           >
-            <div className="px-5 py-4">
-              <h2 className="text-base font-semibold text-slate-900">
-                Noticeboard
-              </h2>
-              <p className="text-xs text-slate-500">
-                Includes automated guardian absence alerts.
-              </p>
+            <div className="flex flex-wrap items-center justify-between gap-2 px-5 py-4">
+              <div>
+                <h2 className="text-base font-semibold text-slate-900">
+                  Noticeboard
+                </h2>
+                <p className="text-xs text-slate-500">
+                  Includes automated guardian absence alerts.
+                </p>
+              </div>
+              <div className="inline-flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() =>
+                    exportTableCsv(
+                      `${activeTenant.shortCode}_Notices`,
+                      ['Date', 'Category', 'Title', 'Channel', 'On Website', 'Message'],
+                      state.notices.map((n) => [
+                        n.publishedAt.slice(0, 10),
+                        n.category,
+                        n.title,
+                        n.channel,
+                        n.showOnWebsite ? 'Yes' : 'No',
+                        n.body,
+                      ])
+                    )
+                  }
+                  className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+                >
+                  <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                  CSV
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    exportTableExcel(
+                      `${activeTenant.shortCode}_Notices`,
+                      'Notices',
+                      ['Date', 'Category', 'Title', 'Channel', 'On Website', 'Message'],
+                      state.notices.map((n) => [
+                        n.publishedAt.slice(0, 10),
+                        n.category,
+                        n.title,
+                        n.channel,
+                        n.showOnWebsite ? 'Yes' : 'No',
+                        n.body,
+                      ])
+                    )
+                  }
+                  className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+                >
+                  <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                  Excel
+                </button>
+              </div>
             </div>
             {state.notices.map((n) => {
               const phoneMatch = n.body.match(/(\+?\d[\d\s-]{8,14}\d)/);
@@ -491,9 +541,56 @@ export const Wing7CommsPlacement: React.FC = () => {
           <section className="rounded-xl border border-slate-200 bg-white p-5">
             <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between border-b border-slate-200 pb-4">
               <div>
-                <h2 className="text-base font-semibold text-slate-900">
-                  Placement Drives
-                </h2>
+                <div className="flex flex-wrap items-center gap-2">
+                  <h2 className="text-base font-semibold text-slate-900">
+                    Placement Drives
+                  </h2>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      exportTableCsv(
+                        `${activeTenant.shortCode}_Placement_Drives`,
+                        ['Company', 'Role', 'Drive Date', 'Package (LPA)', 'Min CGPA', 'Max Backlogs', 'Eligible Branches'],
+                        state.placementDrives.map((d) => [
+                          d.companyName,
+                          d.roleTitle,
+                          d.driveDate,
+                          d.packageLpa,
+                          d.minCgpa,
+                          d.maxBacklogs,
+                          d.eligibleDepartmentIds.map((id) => deptMap.get(id)?.code ?? id).join(', '),
+                        ])
+                      )
+                    }
+                    className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2 py-0.5 text-[11px] font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+                  >
+                    <Download className="h-3 w-3" aria-hidden="true" />
+                    CSV
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      exportTableExcel(
+                        `${activeTenant.shortCode}_Placement_Drives`,
+                        'Placement Drives',
+                        ['Company', 'Role', 'Drive Date', 'Package (LPA)', 'Min CGPA', 'Max Backlogs', 'Eligible Branches'],
+                        state.placementDrives.map((d) => [
+                          d.companyName,
+                          d.roleTitle,
+                          d.driveDate,
+                          d.packageLpa,
+                          d.minCgpa,
+                          d.maxBacklogs,
+                          d.eligibleDepartmentIds.map((id) => deptMap.get(id)?.code ?? id).join(', '),
+                        ])
+                      )
+                    }
+                    className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2 py-0.5 text-[11px] font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+                  >
+                    <Download className="h-3 w-3" aria-hidden="true" />
+                    Excel
+                  </button>
+                </div>
                 <p className="text-xs text-slate-500">
                   Checks student CGPA, active backlogs, and branch against recruiter cutoffs before registration.
                 </p>
@@ -724,10 +821,61 @@ export const Wing7CommsPlacement: React.FC = () => {
       {/* APPLICATIONS TRACKER */}
       {tab === 'APPLICATIONS' && (
         <section className="rounded-xl border border-slate-200 bg-white overflow-hidden">
-          <div className="border-b border-slate-200 px-5 py-4">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 px-5 py-4">
             <h2 className="text-base font-semibold text-slate-900">
               Applications Tracker
             </h2>
+            <div className="inline-flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() =>
+                  exportTableCsv(
+                    `${activeTenant.shortCode}_Placement_Applications`,
+                    ['Roll No', 'Student Name', 'Recruiter', 'Role', 'Status'],
+                    state.placementApplications.map((app) => {
+                      const stu = studentMap.get(app.studentId);
+                      const drv = state.placementDrives.find((d) => d.id === app.driveId);
+                      return [
+                        stu?.pinOrRollNo ?? app.studentId,
+                        stu?.fullName ?? '',
+                        drv?.companyName ?? app.driveId,
+                        drv?.roleTitle ?? '',
+                        app.status,
+                      ];
+                    })
+                  )
+                }
+                className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+              >
+                <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                CSV
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  exportTableExcel(
+                    `${activeTenant.shortCode}_Placement_Applications`,
+                    'Applications',
+                    ['Roll No', 'Student Name', 'Recruiter', 'Role', 'Status'],
+                    state.placementApplications.map((app) => {
+                      const stu = studentMap.get(app.studentId);
+                      const drv = state.placementDrives.find((d) => d.id === app.driveId);
+                      return [
+                        stu?.pinOrRollNo ?? app.studentId,
+                        stu?.fullName ?? '',
+                        drv?.companyName ?? app.driveId,
+                        drv?.roleTitle ?? '',
+                        app.status,
+                      ];
+                    })
+                  )
+                }
+                className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+              >
+                <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                Excel
+              </button>
+            </div>
           </div>
             <div className="overflow-x-auto">
               <table className="w-full text-left text-sm">
@@ -746,10 +894,21 @@ export const Wing7CommsPlacement: React.FC = () => {
                     return (
                       <tr key={app.id}>
                         <td className="px-4 py-3 font-medium text-slate-900">
-                          {stu?.fullName}{' '}
-                          <span className="font-mono text-xs text-slate-500">
-                            ({stu?.pinOrRollNo})
-                          </span>
+                          <div className="flex items-center gap-2.5">
+                            <PersonAvatar
+                              photoUrl={stu?.photoUrl}
+                              name={stu?.fullName ?? app.studentId}
+                              roleHint="Student"
+                              gender={stu?.gender}
+                              size="sm"
+                            />
+                            <div>
+                              <div>{stu?.fullName}</div>
+                              <div className="font-mono text-xs text-slate-500">
+                                {stu?.pinOrRollNo}
+                              </div>
+                            </div>
+                          </div>
                         </td>
                         <td className="px-4 py-3 text-slate-700">{drv?.companyName}</td>
                         <td className="px-4 py-3 text-xs font-semibold text-[#167c73]">
@@ -792,8 +951,53 @@ export const Wing7CommsPlacement: React.FC = () => {
       {/* ALUMNI */}
       {tab === 'ALUMNI' && (
         <section className="rounded-xl border border-slate-200 bg-white overflow-hidden">
-          <div className="border-b border-slate-200 px-5 py-4">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 px-5 py-4">
             <h2 className="text-base font-semibold text-slate-900">Alumni Mentorship Directory</h2>
+            <div className="inline-flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() =>
+                  exportTableCsv(
+                    `${activeTenant.shortCode}_Alumni_Directory`,
+                    ['Full Name', 'Graduation Year', 'Department', 'Role', 'Company', 'Mentorship Available'],
+                    state.alumni.map((al) => [
+                      al.fullName,
+                      al.graduationYear,
+                      deptMap.get(al.departmentId)?.code ?? al.departmentId,
+                      al.role,
+                      al.company,
+                      al.mentorshipAvailable ? 'Yes' : 'No',
+                    ])
+                  )
+                }
+                className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+              >
+                <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                CSV
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  exportTableExcel(
+                    `${activeTenant.shortCode}_Alumni_Directory`,
+                    'Alumni',
+                    ['Full Name', 'Graduation Year', 'Department', 'Role', 'Company', 'Mentorship Available'],
+                    state.alumni.map((al) => [
+                      al.fullName,
+                      al.graduationYear,
+                      deptMap.get(al.departmentId)?.code ?? al.departmentId,
+                      al.role,
+                      al.company,
+                      al.mentorshipAvailable ? 'Yes' : 'No',
+                    ])
+                  )
+                }
+                className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+              >
+                <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                Excel
+              </button>
+            </div>
           </div>
           <div className="divide-y divide-slate-200">
             {state.alumni.map((al) => (
@@ -801,11 +1005,14 @@ export const Wing7CommsPlacement: React.FC = () => {
                 key={al.id}
                 className="flex flex-col gap-1 px-5 py-4 sm:flex-row sm:items-center sm:justify-between"
               >
-                <div>
-                  <div className="font-medium text-slate-900">{al.fullName}</div>
-                  <div className="text-xs text-slate-500">
-                    Class of {al.graduationYear} · {deptMap.get(al.departmentId)?.code} · {al.role}{' '}
-                    at {al.company}
+                <div className="flex items-center gap-3">
+                  <PersonAvatar name={al.fullName} roleHint={al.role} size="sm" />
+                  <div>
+                    <div className="font-medium text-slate-900">{al.fullName}</div>
+                    <div className="text-xs text-slate-500">
+                      Class of {al.graduationYear} · {deptMap.get(al.departmentId)?.code} · {al.role}{' '}
+                      at {al.company}
+                    </div>
                   </div>
                 </div>
                 <span className="text-xs font-medium text-emerald-700">
@@ -868,10 +1075,55 @@ export const Wing7CommsPlacement: React.FC = () => {
           </section>
 
           <section className="lg:col-span-8 rounded-xl border border-slate-200 bg-white divide-y divide-slate-200">
-            <div className="px-5 py-4">
+            <div className="flex flex-wrap items-center justify-between gap-2 px-5 py-4">
               <h2 className="text-base font-semibold text-slate-900">
                 Grievance Redressal Committee Tracker
               </h2>
+              <div className="inline-flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() =>
+                    exportTableCsv(
+                      `${activeTenant.shortCode}_Grievances`,
+                      ['Date', 'Category', 'Reported By', 'Description', 'Status', 'Action Taken'],
+                      state.grievances.map((g) => [
+                        g.createdAt,
+                        g.category,
+                        g.reportedBy,
+                        g.description,
+                        g.status,
+                        g.actionTaken ?? '',
+                      ])
+                    )
+                  }
+                  className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+                >
+                  <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                  CSV
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    exportTableExcel(
+                      `${activeTenant.shortCode}_Grievances`,
+                      'Grievances',
+                      ['Date', 'Category', 'Reported By', 'Description', 'Status', 'Action Taken'],
+                      state.grievances.map((g) => [
+                        g.createdAt,
+                        g.category,
+                        g.reportedBy,
+                        g.description,
+                        g.status,
+                        g.actionTaken ?? '',
+                      ])
+                    )
+                  }
+                  className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+                >
+                  <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                  Excel
+                </button>
+              </div>
             </div>
             {state.grievances.map((g) => (
               <div key={g.id} className="px-5 py-4 space-y-2">

@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { CalendarClock, CheckCircle2, ExternalLink, MessageCircle, Plus } from 'lucide-react';
+import { CalendarClock, CheckCircle2, Download, ExternalLink, MessageCircle, Plus } from 'lucide-react';
 import { useErp } from '../../state/ErpContext';
 import { AttendanceStatus, StudentLeave } from '../../types/erp';
 import {
@@ -7,6 +7,7 @@ import {
   buildWhatsAppUrl,
   getTimetableSlotsNeedingSubstitution,
 } from '../../utils/erpEngine';
+import { exportTableCsv, exportTableExcel } from '../../utils/tableExport';
 import { PaginationBar } from '../PaginationBar';
 import { Wing2TimetableStudio } from './Wing2TimetableStudio';
 import { BiometricSyncPanel } from '../BiometricSyncPanel';
@@ -16,6 +17,7 @@ type Wing2Tab = 'ATTENDANCE' | 'TIMETABLE' | 'STAFF_FREE' | 'LMS' | 'STUDENT_LEA
 export const Wing2Academics: React.FC = () => {
   const {
     state,
+    activeTenant,
     regionProfile,
     rolePermissions,
     activeStudentId,
@@ -162,6 +164,89 @@ export const Wing2Academics: React.FC = () => {
     });
     setAsgnTitle('');
     setAsgnDesc('');
+  };
+
+  const handleExportAttendance = (format: 'csv' | 'xlsx') => {
+    const subCode = subjectMap.get(selectedSubjectId)?.code ?? 'CLASS';
+    const headers = ['Roll No', 'Student Name', 'Guardian', 'Guardian Phone', 'Attended', 'Total Classes', 'Cumulative %', 'Standing', 'Session Status'];
+    const rows = classStudents.map((stu) => {
+      const s = attSummaryMap.get(stu.id) ?? { totalClasses: 0, attendedClasses: 0, percentage: 100, isShortage: false };
+      return [
+        stu.pinOrRollNo,
+        stu.fullName,
+        stu.guardianName,
+        stu.guardianPhone,
+        s.attendedClasses,
+        s.totalClasses,
+        `${s.percentage.toFixed(1)}%`,
+        s.isShortage ? 'Shortage (<75%)' : 'Eligible',
+        draftStatuses[stu.id] ?? 'PRESENT',
+      ];
+    });
+    if (format === 'csv') {
+      exportTableCsv(`${activeTenant.shortCode}_Attendance_${subCode}_${attendanceDate}.csv`, headers, rows);
+    } else {
+      exportTableExcel(`${activeTenant.shortCode}_Attendance_${subCode}_${attendanceDate}.xlsx`, 'Attendance', headers, rows);
+    }
+  };
+
+  const handleExportLessons = (format: 'csv' | 'xlsx') => {
+    const headers = ['Subject Code', 'Subject', 'Unit / Topic', 'Planned Date', 'Status', 'Notes', 'Link'];
+    const rows = state.lessonPlans.map((u) => {
+      const sub = subjectMap.get(u.subjectId);
+      return [
+        sub?.code ?? u.subjectId,
+        sub?.name ?? '',
+        u.unitTitle,
+        u.plannedDate,
+        u.status,
+        u.notes,
+        u.linkUrl ?? '',
+      ];
+    });
+    if (format === 'csv') {
+      exportTableCsv(`${activeTenant.shortCode}_Lesson_Plans.csv`, headers, rows);
+    } else {
+      exportTableExcel(`${activeTenant.shortCode}_Lesson_Plans.xlsx`, 'Lesson Plans', headers, rows);
+    }
+  };
+
+  const handleExportAssignments = (format: 'csv' | 'xlsx') => {
+    const headers = ['Subject Code', 'Title', 'Due Date', 'Max Marks', 'Submissions', 'Lab Link', 'Description'];
+    const rows = state.assignments.map((a) => {
+      const sub = subjectMap.get(a.subjectId);
+      const count = state.assignmentSubmissions.filter((s) => s.assignmentId === a.id).length;
+      return [sub?.code ?? a.subjectId, a.title, a.dueDate, a.maxMarks, count, a.virtualLabUrl ?? '', a.description];
+    });
+    if (format === 'csv') {
+      exportTableCsv(`${activeTenant.shortCode}_Class_Work.csv`, headers, rows);
+    } else {
+      exportTableExcel(`${activeTenant.shortCode}_Class_Work.xlsx`, 'Student Work', headers, rows);
+    }
+  };
+
+  const handleExportStudentLeaves = (format: 'csv' | 'xlsx') => {
+    const headers = ['Roll No', 'Student', 'Leave Type', 'From Date', 'To Date', 'Reason', 'Status', 'Reviewed By'];
+    const rows = state.studentLeaves
+      .filter((lv) => !scopedStudentId || lv.studentId === scopedStudentId)
+      .map((lv) => {
+        const stu = studentMap.get(lv.studentId);
+        return [
+          stu?.pinOrRollNo ?? '',
+          stu?.fullName ?? lv.studentId,
+          lv.leaveType,
+          lv.startDate,
+          lv.endDate,
+          lv.reason,
+          lv.status,
+          lv.approvedBy ?? '',
+        ];
+      });
+    if (format === 'csv') {
+      exportTableCsv(`${activeTenant.shortCode}_Student_Leaves.csv`, headers, rows);
+    } else {
+      exportTableExcel(`${activeTenant.shortCode}_Student_Leaves.xlsx`, 'Student Leaves', headers, rows);
+    }
   };
 
   return (
@@ -325,14 +410,32 @@ export const Wing2Academics: React.FC = () => {
                     </select>
                   </div>
                 </div>
-                <button
-                  type="button"
-                  onClick={handleSaveAttendance}
-                  className="inline-flex items-center justify-center gap-2 rounded-lg bg-[#167c73] px-4 py-2 text-sm font-medium text-white hover:bg-[#11635b] whitespace-nowrap shrink-0"
-                >
-                  <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
-                  Save Attendance ({classStudents.length} Students)
-                </button>
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => handleExportAttendance('csv')}
+                    className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+                  >
+                    <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                    CSV
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleExportAttendance('xlsx')}
+                    className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+                  >
+                    <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                    Excel
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleSaveAttendance}
+                    className="inline-flex items-center justify-center gap-2 rounded-lg bg-[#167c73] px-4 py-2 text-sm font-medium text-white hover:bg-[#11635b] whitespace-nowrap"
+                  >
+                    <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
+                    Save Attendance ({classStudents.length} Students)
+                  </button>
+                </div>
               </div>
               <p className="border-b border-slate-100 bg-slate-50/60 px-5 py-2 text-xs text-slate-600">
                 Auto-sync: Marking Absent updates 75% Exam eligibility and sends a guardian alert.
@@ -466,20 +569,38 @@ export const Wing2Academics: React.FC = () => {
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
           <section className="lg:col-span-5 space-y-5">
             <div className="rounded-xl border border-slate-200 bg-white p-5">
-              <div className="flex items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <h2 className="text-base font-semibold text-slate-900">Lesson Plan</h2>
-                <select
-                  aria-label="Filter lessons by subject"
-                  value={lessonSubjectId}
-                  onChange={(e) => setLessonSubjectId(e.target.value)}
-                  className="rounded-lg border border-slate-300 bg-white px-2 py-1 text-xs max-w-[190px]"
-                >
-                  {state.subjects.map((sub) => (
-                    <option key={sub.id} value={sub.id}>
-                      {sub.code} — {sub.name}
-                    </option>
-                  ))}
-                </select>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => handleExportLessons('csv')}
+                    className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+                  >
+                    <Download className="h-3 w-3" aria-hidden="true" />
+                    CSV
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleExportLessons('xlsx')}
+                    className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+                  >
+                    <Download className="h-3 w-3" aria-hidden="true" />
+                    Excel
+                  </button>
+                  <select
+                    aria-label="Filter lessons by subject"
+                    value={lessonSubjectId}
+                    onChange={(e) => setLessonSubjectId(e.target.value)}
+                    className="rounded-lg border border-slate-300 bg-white px-2 py-1 text-xs max-w-[160px]"
+                  >
+                    {state.subjects.map((sub) => (
+                      <option key={sub.id} value={sub.id}>
+                        {sub.code} — {sub.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
               </div>
               {(() => {
                 const sub = subjectMap.get(lessonSubjectId);
@@ -726,8 +847,26 @@ export const Wing2Academics: React.FC = () => {
             )}
 
             <div className="rounded-xl border border-slate-200 bg-white divide-y divide-slate-200">
-              <div className="px-5 py-3.5">
+              <div className="flex flex-wrap items-center justify-between gap-2 px-5 py-3.5">
                 <h2 className="text-base font-semibold text-slate-900">Student Work</h2>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => handleExportAssignments('csv')}
+                    className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+                  >
+                    <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                    CSV
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleExportAssignments('xlsx')}
+                    className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+                  >
+                    <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                    Excel
+                  </button>
+                </div>
               </div>
               {state.assignments.map((asgn) => {
                 const sub = subjectMap.get(asgn.subjectId);
@@ -1046,10 +1185,28 @@ export const Wing2Academics: React.FC = () => {
           </section>
 
           <section className="lg:col-span-8 rounded-xl border border-slate-200 bg-white overflow-hidden">
-            <div className="border-b border-slate-200 px-5 py-4">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 px-5 py-4">
               <h2 className="text-base font-semibold text-slate-900">
                 {isStudentPortal ? 'My Leave Requests' : 'Student Leave Requests'}
               </h2>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => handleExportStudentLeaves('csv')}
+                  className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+                >
+                  <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                  CSV
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleExportStudentLeaves('xlsx')}
+                  className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+                >
+                  <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                  Excel
+                </button>
+              </div>
             </div>
             <div className="overflow-x-auto">
               <table className="w-full text-left text-sm">

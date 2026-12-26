@@ -13,9 +13,11 @@ import { Wing7CommsPlacement } from './components/wings/Wing7CommsPlacement';
 import { Wing8AdminReports } from './components/wings/Wing8AdminReports';
 import { PrintableDocumentModal } from './components/PrintableDocumentModal';
 import { PublicWebsiteView } from './components/PublicWebsiteView';
+import { LoginPage } from './components/LoginPage';
 import { DemoLoginModal } from './components/DemoLoginModal';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { OfflineIndicator } from './components/PWAControls';
+import { getDefaultLandingForRole } from './utils/demoAccounts';
 import { WingCode } from './types/erp';
 
 const LockedWingNotice: React.FC<{ wingCode: WingCode }> = ({ wingCode }) => {
@@ -47,8 +49,9 @@ const LockedWingNotice: React.FC<{ wingCode: WingCode }> = ({ wingCode }) => {
 };
 
 const RoleRestrictedNotice: React.FC<{ wingCode: WingCode }> = ({ wingCode }) => {
-  const { state, activeSubscriptions, setActiveNav } = useErp();
+  const { state, activeSubscriptions, navigateTo } = useErp();
   const sub = activeSubscriptions.find((s) => s.wingCode === wingCode);
+  const landing = getDefaultLandingForRole(state.activeRole);
 
   return (
     <section className="mx-auto max-w-xl rounded-xl border border-[#dadde1] bg-white p-8 text-center shadow-2xs">
@@ -60,22 +63,22 @@ const RoleRestrictedNotice: React.FC<{ wingCode: WingCode }> = ({ wingCode }) =>
       </h1>
       <p className="mt-2 text-sm text-slate-600">
         <span className="font-medium text-[#1c1e21]">{state.activeRole}</span> cannot open{' '}
-        <span className="font-medium text-[#1c1e21]">{sub?.title ?? wingCode}</span>. Switch role in
-        the sidebar or return to Overview.
+        <span className="font-medium text-[#1c1e21]">{sub?.title ?? wingCode}</span>. Return to your
+        assigned workspace or sign in with an authorized account.
       </p>
       <button
         type="button"
-        onClick={() => setActiveNav('DASHBOARD')}
+        onClick={() => navigateTo(landing.nav, landing.subTab)}
         className="mt-5 rounded-lg bg-[#167c73] px-4 py-2 text-sm font-medium text-white hover:bg-[#11635b]"
       >
-        Back to Overview
+        Back to {landing.workspaceLabel}
       </button>
     </section>
   );
 };
 
 const ErpWorkspaceRouter: React.FC = () => {
-  const { activeNav, isWingEnabled, rolePermissions, publicSiteMode } = useErp();
+  const { activeNav, isWingEnabled, rolePermissions, publicSiteMode, isAuthenticated } = useErp();
 
   if (publicSiteMode) {
     return (
@@ -83,6 +86,15 @@ const ErpWorkspaceRouter: React.FC = () => {
         <PublicWebsiteView />
         <DemoLoginModal />
         <PrintableDocumentModal />
+      </>
+    );
+  }
+
+  if (!isAuthenticated) {
+    return (
+      <>
+        <LoginPage />
+        <OfflineIndicator />
       </>
     );
   }

@@ -13,6 +13,7 @@ import { useErp } from '../state/ErpContext';
 import { LeaveType, MaterialIndent, RepairTicket } from '../types/erp';
 import { calculatePayrollNet } from '../utils/erpEngine';
 import { inferStaffGroup, STAFF_GROUP_CATALOG } from '../utils/instituteTerminology';
+import { PersonAvatar } from './PersonAvatar';
 
 type StaffPortalTab = 'LEAVES' | 'MATERIAL' | 'REPAIR' | 'PAYSLIPS' | 'NOTICES';
 
@@ -273,18 +274,26 @@ export const StaffSelfServicePortalView: React.FC = () => {
       {/* Staff Self-Service Header */}
       <div className="rounded-xl border border-[#b7dcd8] bg-white p-5">
         <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
-          <div>
-            <p className="text-xs font-semibold text-[#167c73]">
-              Staff Self-Service Portal · Personal Record Only
-            </p>
-            <h1 className="mt-1 text-2xl font-semibold tracking-tight text-slate-900">
-              {employee.fullName}
-            </h1>
-            <p className="mt-1 text-xs text-slate-600 font-mono">
-              {employee.employeeCode} · {staffGroup} · {employee.designation} ·{' '}
-              {employee.employmentType ?? 'Permanent'} ·{' '}
-              {deptMap.get(employee.departmentId)?.name ?? 'Campus Services'}
-            </p>
+          <div className="flex items-center gap-3.5">
+            <PersonAvatar
+              name={employee.fullName}
+              photoUrl={employee.photoUrl}
+              roleHint={employee.designation}
+              size="lg"
+            />
+            <div>
+              <p className="text-xs font-semibold text-[#167c73]">
+                Staff Self-Service Portal · Personal Record Only
+              </p>
+              <h1 className="mt-1 text-2xl font-semibold tracking-tight text-slate-900">
+                {employee.fullName}
+              </h1>
+              <p className="mt-1 text-xs text-slate-600 font-mono">
+                {employee.employeeCode} · {staffGroup} · {employee.designation} ·{' '}
+                {employee.employmentType ?? 'Permanent'} ·{' '}
+                {deptMap.get(employee.departmentId)?.name ?? 'Campus Services'}
+              </p>
+            </div>
           </div>
           <div className="flex flex-col gap-1.5 sm:items-end">
             <label htmlFor="portal-staff-switch" className="text-[11px] font-medium text-slate-500">

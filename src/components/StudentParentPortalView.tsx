@@ -20,6 +20,7 @@ import {
   evaluateAllHallTickets,
 } from '../utils/erpEngine';
 import { calculateGlobalGrade } from '../utils/globalLocale';
+import { PersonAvatar } from './PersonAvatar';
 import { SimulatedOnlinePayModal } from './SimulatedOnlinePayModal';
 
 export const StudentParentPortalView: React.FC = () => {
@@ -228,6 +229,8 @@ export const StudentParentPortalView: React.FC = () => {
       subtitle: `${activeExam?.name ?? 'Semester Examinations'} · ${activeTenant.name}`,
       serialNo: `HT-2026-${student.pinOrRollNo}`,
       issuedDate: new Date().toISOString().slice(0, 10),
+      photoUrl: student.photoUrl,
+      photoName: student.fullName,
       fields: [
         { label: 'Candidate Name', value: student.fullName },
         { label: terminology.rollNoLabel, value: student.pinOrRollNo },
@@ -317,6 +320,8 @@ export const StudentParentPortalView: React.FC = () => {
       subtitle: `${activeTenant.name} · ${activeTenant.affiliation}`,
       serialNo: `TR-${activeTenant.shortCode}-${student.pinOrRollNo}`,
       issuedDate: new Date().toISOString().slice(0, 10),
+      photoUrl: student.photoUrl,
+      photoName: student.fullName,
       fields: [
         { label: 'Student Name', value: student.fullName },
         { label: terminology.rollNoLabel, value: student.pinOrRollNo },
@@ -344,6 +349,8 @@ export const StudentParentPortalView: React.FC = () => {
       subtitle: `${activeTenant.name} · Transport Office`,
       serialNo: `BP-${student.pinOrRollNo}`,
       issuedDate: new Date().toISOString().slice(0, 10),
+      photoUrl: student.photoUrl,
+      photoName: student.fullName,
       fields: [
         { label: 'Student Name', value: student.fullName },
         { label: terminology.rollNoLabel, value: student.pinOrRollNo },
@@ -366,6 +373,8 @@ export const StudentParentPortalView: React.FC = () => {
       subtitle: `${activeTenant.name} · Hostel Office`,
       serialNo: `OP-${pass.id.slice(-6).toUpperCase()}`,
       issuedDate: new Date().toISOString().slice(0, 10),
+      photoUrl: student.photoUrl,
+      photoName: student.fullName,
       fields: [
         { label: 'Student Name', value: student.fullName },
         { label: terminology.rollNoLabel, value: student.pinOrRollNo },
@@ -403,20 +412,29 @@ export const StudentParentPortalView: React.FC = () => {
       {/* Private Student Portal Header */}
       <div className="rounded-xl border border-[#b7dcd8] bg-white p-5">
         <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
-          <div>
-            <p className="text-xs font-semibold text-[#167c73]">
-              {isParentView
-                ? `Parent Portal · Guardian: ${student.guardianName} (${student.guardianPhone})`
-                : 'Student Portal · Personal Record Only'}
-            </p>
-            <h1 className="mt-1 text-2xl font-semibold tracking-tight text-slate-900">
-              {student.fullName}
-            </h1>
-            <p className="mt-1 text-xs text-slate-600 font-mono">
-              {student.pinOrRollNo} · {deptMap.get(student.departmentId)?.name ?? student.departmentId} ·{' '}
-              {terminology.periodLabel} {student.semester} · Guardian: {student.guardianName} (
-              {student.guardianPhone})
-            </p>
+          <div className="flex items-center gap-4 min-w-0">
+            <PersonAvatar
+              name={student.fullName}
+              photoUrl={student.photoUrl}
+              roleHint="Student"
+              gender={student.gender}
+              size="lg"
+            />
+            <div className="min-w-0">
+              <p className="text-xs font-semibold text-[#167c73]">
+                {isParentView
+                  ? `Parent Portal · Guardian: ${student.guardianName} (${student.guardianPhone})`
+                  : 'Student Portal · Personal Record Only'}
+              </p>
+              <h1 className="mt-1 text-2xl font-semibold tracking-tight text-slate-900 truncate">
+                {student.fullName}
+              </h1>
+              <p className="mt-1 text-xs text-slate-600 font-mono">
+                {student.pinOrRollNo} · {deptMap.get(student.departmentId)?.name ?? student.departmentId} ·{' '}
+                {terminology.periodLabel} {student.semester} · Guardian: {student.guardianName} (
+                {student.guardianPhone})
+              </p>
+            </div>
           </div>
           <div className="flex flex-col gap-1.5 sm:items-end">
             <label htmlFor="portal-student-switch" className="text-[11px] font-medium text-slate-500">

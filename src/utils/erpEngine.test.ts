@@ -296,7 +296,7 @@ test('evaluateAllHallTickets matches evaluateHallTicketEligibility across 560 st
   const seed = createInitialSeedState();
   assert.equal(seed.students.length, 560);
   assert.equal(seed.departments.length, 5);
-  assert.equal(seed.employees.length, 59);
+  assert.equal(seed.employees.length, 69);
   assert.equal(seed.feeDues.length, 560);
   assert.equal(seed.timetableSlots.length, 150);
 

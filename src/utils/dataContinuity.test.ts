@@ -31,14 +31,14 @@ test('buildPortableRecoveryJson creates checksum-verified package and rejects ta
   assert.equal(parsedBad.ok, false);
 });
 
-test('buildFullCampusExcelArchive generates a valid multi-sheet XLSX binary for zero vendor lock-in', () => {
+test('buildFullCampusExcelArchive generates a valid multi-sheet XLSX binary for zero vendor lock-in', async () => {
   const state = createInitialSeedState();
   const tenant = state.tenants[0];
   const manifest = buildDisasterRecoveryManifest(state, tenant);
   assert.equal(manifest.counts.students, 560);
   assert.ok(manifest.counts.transcriptArchive >= 4);
 
-  const { filename, bytes } = buildFullCampusExcelArchive(state, tenant);
+  const { filename, bytes } = await buildFullCampusExcelArchive(state, tenant);
   assert.ok(filename.endsWith('.xlsx'));
   // XLSX is a ZIP archive starting with PK\x03\x04
   assert.equal(bytes[0], 0x50);

@@ -1,7 +1,8 @@
 import React, { useMemo, useState } from 'react';
-import { Award, CheckCircle2, Plus } from 'lucide-react';
+import { Award, CheckCircle2, Download, Plus } from 'lucide-react';
 import { useErp } from '../../state/ErpContext';
 import { ScholarshipGrant } from '../../types/erp';
+import { exportTableCsv, exportTableExcel } from '../../utils/tableExport';
 
 const GRANT_TYPE_LABELS: Record<ScholarshipGrant['grantType'], string> = {
   GOVT_AID: 'Govt Aid / Reimbursement',
@@ -57,6 +58,28 @@ export const Wing4GrantsPanel: React.FC = () => {
     setSchemeName('');
     setApplicationNo('');
     setAmount('');
+  };
+
+  const handleExportGrants = (format: 'csv' | 'xlsx') => {
+    const headers = ['Roll No', 'Student Name', 'Scheme / Sponsor', 'Category', 'Application Ref', 'Academic Year', 'Grant Amount', 'Status'];
+    const rows = state.scholarships.map((g) => {
+      const stu = studentMap.get(g.studentId);
+      return [
+        stu?.pinOrRollNo ?? '',
+        stu?.fullName ?? g.studentId,
+        g.schemeName,
+        GRANT_TYPE_LABELS[g.grantType],
+        g.applicationNo,
+        g.academicYear,
+        g.amount,
+        g.status,
+      ];
+    });
+    if (format === 'csv') {
+      exportTableCsv(`${activeTenant.shortCode}_Scholarships_Grants.csv`, headers, rows);
+    } else {
+      exportTableExcel(`${activeTenant.shortCode}_Scholarships_Grants.xlsx`, 'Scholarships', headers, rows);
+    }
   };
 
   return (
@@ -194,7 +217,31 @@ export const Wing4GrantsPanel: React.FC = () => {
       )}
 
       {/* Grants Table */}
-      <div className="rounded-xl border border-slate-200 bg-white overflow-x-auto">
+      <div className="rounded-xl border border-slate-200 bg-white overflow-hidden">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 px-5 py-3.5">
+          <h2 className="text-sm font-semibold text-slate-900">
+            Scholarships and Grants Register ({state.scholarships.length})
+          </h2>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => handleExportGrants('csv')}
+              className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+            >
+              <Download className="h-3.5 w-3.5" aria-hidden="true" />
+              CSV
+            </button>
+            <button
+              type="button"
+              onClick={() => handleExportGrants('xlsx')}
+              className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+            >
+              <Download className="h-3.5 w-3.5" aria-hidden="true" />
+              Excel
+            </button>
+          </div>
+        </div>
+        <div className="overflow-x-auto">
         <table className="w-full text-left text-xs">
           <thead className="border-b border-slate-200 bg-slate-50 text-slate-600">
             <tr>
@@ -290,6 +337,7 @@ export const Wing4GrantsPanel: React.FC = () => {
             )}
           </tbody>
         </table>
+        </div>
       </div>
     </section>
   );

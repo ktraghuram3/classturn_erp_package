@@ -26,14 +26,11 @@ import {
   X,
 } from 'lucide-react';
 import { useErp } from '../../state/ErpContext';
-import { ActiveNavSection, UserRoleName, WingCode } from '../../types/erp';
-import {
-  inferStaffGroup,
-  LOGIN_ROLE_GROUPS,
-  SidebarNavKey,
-  STAFF_GROUP_CATALOG,
-} from '../../utils/instituteTerminology';
+import { ActiveNavSection, WingCode } from '../../types/erp';
+import { SidebarNavKey } from '../../utils/instituteTerminology';
+import { resolvePublicSiteUrl } from '../../utils/websiteThemeEngine';
 import { PWAInstallButton } from '../PWAControls';
+import { PersonAvatar } from '../PersonAvatar';
 
 interface SidebarNavItem {
   key: SidebarNavKey;
@@ -242,12 +239,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
     activeTenant,
     rolePermissions,
     isWingEnabled,
-    activeStudentId,
-    setActiveStudentId,
-    activeEmployeeId,
-    setActiveEmployeeId,
     setActiveTenantId,
-    setActiveRole,
     canUndo,
     lastUndoLabel,
     undoLastAction,
@@ -260,10 +252,14 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
     setPublicSiteMode,
     setLoginModalOpen,
     activeDemoUser,
-    signOutDemoAccount,
+    signOutWorkspace,
   } = useErp();
 
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+
+  const isSuperAdminSession =
+    (!activeDemoUser && state.activeRole === 'Super Admin') ||
+    activeDemoUser?.role === 'Super Admin';
 
   const visibleNavGroups = NAV_GROUPS.map((group) => ({
     ...group,
@@ -336,154 +332,105 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
         </button>
       </div>
 
-      {/* Tenant & Role Switchers */}
-      <div className="space-y-2 border-b border-[#dadde1] bg-[#f7f8fa]/70 px-3.5 py-2.5 shrink-0">
-        <div>
-          <label
-            htmlFor="sidebar-tenant-select"
-            className="block text-[10px] font-medium text-slate-600"
-          >
-            Institute
-          </label>
-          <select
-            id="sidebar-tenant-select"
-            value={state.activeTenantId}
-            onChange={(e) => setActiveTenantId(e.target.value)}
-            className="mt-0.5 w-full rounded-md border border-[#ced0d4] bg-white px-2 py-1 text-xs font-medium text-[#1c1e21] focus:border-[#167c73] focus:outline-none"
-          >
-            {state.tenants.map((t) => (
-              <option key={t.id} value={t.id}>
-                {t.shortCode} · {t.regionCode ?? 'IN'} ({t.currencyCode ?? 'INR'})
-              </option>
-            ))}
-          </select>
-        </div>
-        <div>
-          <label
-            htmlFor="sidebar-role-select"
-            className="block text-[10px] font-medium text-slate-600"
-          >
-            Role
-          </label>
-          <select
-            id="sidebar-role-select"
-            value={state.activeRole}
-            onChange={(e) => setActiveRole(e.target.value as UserRoleName)}
-            className="mt-0.5 w-full rounded-md border border-[#ced0d4] bg-white px-2 py-1 text-xs font-medium text-[#1c1e21] focus:border-[#167c73] focus:outline-none"
-          >
-            {LOGIN_ROLE_GROUPS.map((grp) => (
-              <optgroup key={grp.group} label={grp.group}>
-                {grp.roles.map((role) => (
-                  <option key={role} value={role}>
-                    {role}
-                  </option>
-                ))}
-              </optgroup>
-            ))}
-          </select>
-          {(rolePermissions.isReadOnlyPortal || rolePermissions.allowedWings.length < 8) && (
-            <p className="mt-1 text-[10px] font-medium text-[#11635b]">
-              {rolePermissions.isStaffPortal
-                ? 'Personal staff portal'
-                : rolePermissions.isReadOnlyPortal
-                  ? 'Personal portal'
-                  : 'Role-scoped'}{' '}
-              · {rolePermissions.allowedWings.length}/8 modules
-            </p>
-          )}
-        </div>
-        {(state.activeRole === 'Student' || state.activeRole === 'Parent') &&
-          state.students.length > 0 && (
-            <div>
-              <label
-                htmlFor="sidebar-student-select"
-                className="block text-[10px] font-medium text-slate-600"
-              >
-                {state.activeRole === 'Parent' ? 'Ward Account' : 'Student Account'}
-              </label>
-              <select
-                id="sidebar-student-select"
-                value={activeStudentId ?? state.students[0]?.id ?? ''}
-                onChange={(e) => setActiveStudentId(e.target.value)}
-                className="mt-0.5 w-full rounded-md border border-[#b7dcd8] bg-[#edf7f6]/60 px-2 py-1 text-xs font-medium text-[#0d4f49] focus:border-[#167c73] focus:outline-none"
-              >
-                {state.students.slice(0, 60).map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.pinOrRollNo} · {s.fullName}
-                  </option>
-                ))}
-              </select>
+      {/* Signed-In Person Profile & Scoped Controls */}
+      <div className="space-y-2.5 border-b border-[#dadde1] bg-[#f7f8fa]/70 px-3.5 py-3 shrink-0">
+        {/* Signed-in Person Card */}
+        <div className="rounded-lg border border-[#b7dcd8] bg-[#edf7f6]/80 p-2.5 text-[#0d4f49]">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <PersonAvatar
+              name={activeDemoUser?.fullName ?? authUser?.displayName ?? state.activeRole}
+              photoUrl={activeDemoUser?.photoUrl}
+              roleHint={state.activeRole}
+              size="sm"
+            />
+            <div className="min-w-0 flex-1">
+              <p className="truncate text-xs font-semibold text-[#1c1e21]">
+                {activeDemoUser?.fullName ?? authUser?.displayName ?? state.activeRole}
+              </p>
+              <p className="truncate text-[11px] font-medium text-[#167c73]">
+                {state.activeRole}
+                {activeDemoUser?.departmentOrUnit ? ` · ${activeDemoUser.departmentOrUnit}` : ''}
+              </p>
+              {(activeDemoUser?.email || authUser?.email) && (
+                <p className="truncate font-mono text-[10px] text-slate-500">
+                  {activeDemoUser?.email ?? authUser?.email}
+                </p>
+              )}
             </div>
-          )}
-        {state.activeRole === 'Staff' && state.employees.length > 0 && (
+          </div>
+          <div className="mt-2.5 grid grid-cols-2 gap-1.5">
+            <button
+              type="button"
+              onClick={() => {
+                setLoginModalOpen(true);
+                setMobileMenuOpen(false);
+              }}
+              className="inline-flex items-center justify-center gap-1 rounded-md border border-[#b7dcd8] bg-white px-2 py-1 text-[11px] font-medium text-[#0d4f49] hover:border-[#167c73] whitespace-nowrap"
+            >
+              <KeyRound className="h-3 w-3 shrink-0" aria-hidden="true" />
+              <span>Switch User</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setMobileMenuOpen(false);
+                void signOutWorkspace();
+              }}
+              className="inline-flex items-center justify-center gap-1 rounded-md border border-[#ced0d4] bg-white px-2 py-1 text-[11px] font-medium text-slate-700 hover:border-rose-300 hover:bg-rose-50 hover:text-rose-700 whitespace-nowrap"
+            >
+              <LogOut className="h-3 w-3 shrink-0" aria-hidden="true" />
+              <span>Sign Out</span>
+            </button>
+          </div>
+        </div>
+
+        {/* Multi-Campus Selector — only when multiple campuses exist */}
+        {isSuperAdminSession && state.tenants.length > 1 && (
           <div>
             <label
-              htmlFor="sidebar-staff-select"
+              htmlFor="sidebar-tenant-select"
               className="block text-[10px] font-medium text-slate-600"
             >
-              Staff Account
+              Active Campus
             </label>
             <select
-              id="sidebar-staff-select"
-              value={activeEmployeeId ?? state.employees[0]?.id ?? ''}
-              onChange={(e) => setActiveEmployeeId(e.target.value)}
-              className="mt-0.5 w-full rounded-md border border-[#b7dcd8] bg-[#edf7f6]/60 px-2 py-1 text-xs font-medium text-[#0d4f49] focus:border-[#167c73] focus:outline-none"
+              id="sidebar-tenant-select"
+              value={state.activeTenantId}
+              onChange={(e) => setActiveTenantId(e.target.value)}
+              className="mt-0.5 w-full rounded-md border border-[#ced0d4] bg-white px-2 py-1 text-xs font-medium text-[#1c1e21] focus:border-[#167c73] focus:outline-none"
             >
-              {STAFF_GROUP_CATALOG.map((cat) => {
-                const members = state.employees.filter((emp) => inferStaffGroup(emp) === cat.group);
-                if (members.length === 0) return null;
-                return (
-                  <optgroup key={cat.group} label={cat.group}>
-                    {members.map((emp) => (
-                      <option key={emp.id} value={emp.id}>
-                        {emp.employeeCode} · {emp.fullName}
-                      </option>
-                    ))}
-                  </optgroup>
-                );
-              })}
+              {state.tenants.map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.shortCode} · {t.regionCode ?? 'IN'} ({t.currencyCode ?? 'INR'})
+                </option>
+              ))}
             </select>
           </div>
         )}
-        {activeDemoUser && (
-          <div className="flex items-center justify-between gap-2 rounded-md border border-[#b7dcd8] bg-[#edf7f6] px-2 py-1.5 text-[10px] text-[#0d4f49]">
-            <div className="min-w-0">
-              <p className="font-semibold truncate">{activeDemoUser.fullName}</p>
-              <p className="truncate font-mono opacity-80">{activeDemoUser.email}</p>
-            </div>
-            <button
-              type="button"
-              onClick={signOutDemoAccount}
-              className="font-semibold text-[#167c73] hover:underline shrink-0"
-            >
-              Exit
-            </button>
-          </div>
-        )}
-        <div className="grid grid-cols-2 gap-1.5 pt-0.5">
-          <button
-            type="button"
-            onClick={() => {
-              setPublicSiteMode(true);
-              setMobileMenuOpen(false);
-            }}
-            className="inline-flex items-center justify-center gap-1 rounded-md border border-[#ced0d4] bg-white px-2 py-1.5 text-[11px] font-medium text-slate-700 hover:border-[#167c73] hover:text-[#167c73] whitespace-nowrap"
-          >
-            <Globe className="h-3 w-3 shrink-0" aria-hidden="true" />
-            Public Site
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setLoginModalOpen(true);
-              setMobileMenuOpen(false);
-            }}
-            className="inline-flex items-center justify-center gap-1 rounded-md border border-[#b7dcd8] bg-[#edf7f6] px-2 py-1.5 text-[11px] font-medium text-[#0d4f49] hover:bg-[#dcefeb] whitespace-nowrap"
-          >
-            <KeyRound className="h-3 w-3 shrink-0" aria-hidden="true" />
-            Demo Logins
-          </button>
+
+        {/* Scoped Role Summary */}
+        <div className="flex items-center justify-between text-[11px] text-slate-600 px-0.5">
+          <span className="truncate font-medium">{activeTenant.shortCode}</span>
+          <span className="font-mono text-[10px] text-[#11635b] whitespace-nowrap">
+            {rolePermissions.isStaffPortal
+              ? 'Staff Portal'
+              : rolePermissions.isReadOnlyPortal
+                ? 'Personal Portal'
+                : `${rolePermissions.allowedWings.length}/8 modules`}
+          </span>
         </div>
+
+        <button
+          type="button"
+          onClick={() => {
+            setPublicSiteMode(true);
+            setMobileMenuOpen(false);
+          }}
+          className="inline-flex w-full items-center justify-center gap-1.5 rounded-md border border-[#ced0d4] bg-white px-2 py-1.5 text-[11px] font-medium text-slate-700 hover:border-[#167c73] hover:text-[#167c73] whitespace-nowrap"
+        >
+          <Globe className="h-3 w-3 shrink-0" aria-hidden="true" />
+          <span>Public Campus Website</span>
+        </button>
       </div>
 
       {/* Primary Module Navigation — Strictly Scoped to Active Role */}
@@ -570,9 +517,11 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
         <PWAInstallButton />
 
         <div className="pt-0.5 text-slate-500">
-          <div className="truncate font-mono text-[#167c73]">{activeTenant.subdomain}</div>
+          <div className="truncate font-mono text-[#167c73]">
+            {resolvePublicSiteUrl(state.websiteConfig, activeTenant).displayHost}
+          </div>
           <div>
-            AY {activeTenant.academicYear} · {authUser ? 'Cloud Sync Active' : 'Local Preview'}
+            AY {activeTenant.academicYear} · {authUser ? 'Cloud Sync Active' : 'Local Workspace'}
           </div>
         </div>
       </div>
@@ -624,7 +573,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
                 ·
               </span>
               <span className="hidden sm:inline whitespace-nowrap text-slate-600">
-                {state.activeRole}
+                {activeDemoUser ? `${activeDemoUser.fullName} (${state.activeRole})` : state.activeRole}
               </span>
             </div>
           </div>

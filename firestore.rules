@@ -64,12 +64,69 @@ service cloud.firestore {
       ];
     }
 
+    function isStaffRole(role) {
+      return role in [
+        'Super Admin',
+        'Principal',
+        'HOD',
+        'Faculty',
+        'Exam Cell',
+        'Admissions',
+        'Accounts',
+        'HR',
+        'Placement',
+        'Librarian',
+        'Warden',
+        'Transport',
+        'Security',
+        'Stores',
+        'Maintenance',
+        'Staff'
+      ];
+    }
+
+    function isCollegeAdminRole(role) {
+      return role in ['Super Admin', 'Principal'];
+    }
+
     function isValidWingCode(code) {
       return code in ['WING_1', 'WING_2', 'WING_3', 'WING_4', 'WING_5', 'WING_6', 'WING_7', 'WING_8'];
     }
 
     function isValidModuleKey(key) {
       return key in ['core', 'wing1', 'wing2', 'wing3', 'wing4', 'wing5', 'wing6', 'wing7'];
+    }
+
+    // Master Gate helpers for Multi-User Institutes
+    function instituteExists(instituteId) {
+      return exists(/databases/$(database)/documents/institutes/$(instituteId));
+    }
+
+    function isInstituteOwner(instituteId) {
+      return isVerifiedUser()
+        && instituteExists(instituteId)
+        && get(/databases/$(database)/documents/institutes/$(instituteId)).data.ownerId == request.auth.uid;
+    }
+
+    function isActiveInstituteMember(instituteId) {
+      return isVerifiedUser()
+        && instituteExists(instituteId)
+        && exists(/databases/$(database)/documents/institutes/$(instituteId)/members/$(request.auth.uid))
+        && get(/databases/$(database)/documents/institutes/$(instituteId)/members/$(request.auth.uid)).data.isActive == true;
+    }
+
+    function getMemberRole(instituteId) {
+      return get(/databases/$(database)/documents/institutes/$(instituteId)/members/$(request.auth.uid)).data.role;
+    }
+
+    function isInstituteCollegeAdmin(instituteId) {
+      return isInstituteOwner(instituteId)
+        || (isActiveInstituteMember(instituteId) && isCollegeAdminRole(getMemberRole(instituteId)));
+    }
+
+    function isInstituteStaff(instituteId) {
+      return isInstituteOwner(instituteId)
+        || (isActiveInstituteMember(instituteId) && isStaffRole(getMemberRole(instituteId)));
     }
 
     // Validation Blueprints (Anti-Update-Gap)
@@ -128,6 +185,78 @@ service cloud.firestore {
         && data.createdAt is timestamp;
     }
 
+    function isValidInstitute(data, instituteId) {
+      return data.keys().hasAll(['instituteId', 'ownerId', 'name', 'shortCode', 'academicYear', 'roleLockEnabled', 'schemaVersion', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['instituteId', 'ownerId', 'name', 'shortCode', 'academicYear', 'roleLockEnabled', 'schemaVersion', 'createdAt', 'updatedAt'])
+        && data.instituteId is string && data.instituteId == instituteId && isValidId(data.instituteId)
+        && data.ownerId is string && isValidId(data.ownerId)
+        && data.name is string && data.name.size() >= 2 && data.name.size() <= 160
+        && data.shortCode is string && data.shortCode.size() >= 2 && data.shortCode.size() <= 24
+        && data.academicYear is string && data.academicYear.size() >= 4 && data.academicYear.size() <= 20
+        && data.roleLockEnabled is bool
+        && data.schemaVersion is int && data.schemaVersion >= 1 && data.schemaVersion <= 100
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidInstituteMember(data, instituteId, memberUid) {
+      return data.keys().hasAll(['uid', 'instituteId', 'email', 'displayName', 'role', 'isActive', 'addedBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'instituteId', 'email', 'displayName', 'role', 'isActive', 'addedBy', 'createdAt', 'updatedAt'])
+        && data.uid is string && data.uid == memberUid && isValidId(data.uid)
+        && data.instituteId is string && data.instituteId == instituteId && isValidId(data.instituteId)
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 160
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120
+        && data.role is string && isValidRole(data.role)
+        && data.isActive is bool
+        && data.addedBy is string && isValidId(data.addedBy)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidInstituteRecord(data, recordId) {
+      return data.keys().hasAll(['recordId', 'entityType', 'entityId', 'wingCode', 'ownerId', 'updatedByUid', 'version', 'payload', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['recordId', 'entityType', 'entityId', 'wingCode', 'ownerId', 'updatedByUid', 'version', 'payload', 'createdAt', 'updatedAt'])
+        && data.recordId is string && data.recordId == recordId && isValidId(data.recordId)
+        && data.entityType is string && data.entityType.size() >= 2 && data.entityType.size() <= 48
+        && data.entityId is string && data.entityId.size() >= 1 && data.entityId.size() <= 128
+        && data.wingCode is string && isValidWingCode(data.wingCode)
+        && data.ownerId is string && isValidId(data.ownerId)
+        && data.updatedByUid is string && isValidId(data.updatedByUid)
+        && data.version is int && data.version >= 1 && data.version <= 1000000
+        && data.payload is map
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCloudSnapshot(data, snapshotId) {
+      return data.keys().hasAll(['snapshotId', 'ownerId', 'createdByUid', 'triggerKind', 'checksum', 'recordCount', 'createdAt'])
+        && data.keys().hasOnly(['snapshotId', 'ownerId', 'createdByUid', 'triggerKind', 'checksum', 'recordCount', 'createdAt'])
+        && data.snapshotId is string && data.snapshotId == snapshotId && isValidId(data.snapshotId)
+        && data.ownerId is string && isValidId(data.ownerId)
+        && data.createdByUid is string && isValidId(data.createdByUid)
+        && data.triggerKind in ['AUTO_DAILY', 'MANUAL', 'ROLLOVER']
+        && data.checksum is string && data.checksum.size() >= 4 && data.checksum.size() <= 64
+        && data.recordCount is int && data.recordCount >= 0 && data.recordCount <= 10000000
+        && data.createdAt is timestamp;
+    }
+
+    function isValidSupportTicket(data, ticketId) {
+      return data.keys().hasAll(['ticketId', 'collegeCode', 'createdByUid', 'createdByRole', 'category', 'subject', 'description', 'autoDeflected', 'handledBy', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ticketId', 'collegeCode', 'createdByUid', 'createdByRole', 'category', 'subject', 'description', 'autoDeflected', 'handledBy', 'status', 'createdAt', 'updatedAt'])
+        && data.ticketId is string && data.ticketId == ticketId && isValidId(data.ticketId)
+        && data.collegeCode is string && data.collegeCode.size() >= 2 && data.collegeCode.size() <= 24
+        && data.createdByUid is string && isValidId(data.createdByUid)
+        && data.createdByRole is string && isValidRole(data.createdByRole)
+        && data.category is string && data.category.size() >= 2 && data.category.size() <= 40
+        && data.subject is string && data.subject.size() >= 2 && data.subject.size() <= 160
+        && data.description is string && data.description.size() >= 2 && data.description.size() <= 800
+        && data.autoDeflected is bool
+        && data.handledBy in ['SELF_SERVICE_BOT', 'COLLEGE_SUPER_ADMIN', 'PLATFORM_OWNER']
+        && data.status in ['RESOLVED', 'OPEN_COLLEGE', 'ESCALATED_PLATFORM']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
     function isWorkspaceOwner(workspaceId) {
       return isVerifiedUser()
         && exists(/databases/$(database)/documents/workspaces/$(workspaceId))
@@ -154,7 +283,7 @@ service cloud.firestore {
       allow delete: if isValidId(userId) && isAdmin();
     }
 
-    // 2. Trusted Admin Registry (No Self-Escalation)
+    // 2. Trusted Platform Admin Registry (No Self-Escalation)
     match /admins/{userId} {
       allow get: if isVerifiedUser() && isValidId(userId) && (isOwnerUid(userId) || isAdmin());
       allow list: if isAdmin();
@@ -167,7 +296,7 @@ service cloud.firestore {
       allow delete: if isValidId(userId) && isAdmin();
     }
 
-    // 3. Multi-Tenant ERP Workspaces
+    // 3. Legacy Single-Owner Workspaces (Preserved for Backward Compatibility)
     match /workspaces/{workspaceId} {
       allow get: if isVerifiedUser()
         && isValidId(workspaceId)
@@ -197,7 +326,6 @@ service cloud.firestore {
         ]);
       allow delete: if isValidId(workspaceId) && isAdmin();
 
-      // 3a. Per-Wing Native Map Modules (Master Gate enforced)
       match /modules/{moduleId} {
         allow get: if isVerifiedUser()
           && isValidId(workspaceId) && isValidId(moduleId)
@@ -224,7 +352,6 @@ service cloud.firestore {
         allow delete: if isValidId(workspaceId) && isValidId(moduleId) && isAdmin();
       }
 
-      // 3b. Append-Only Immutable Audit Logs (Updates & Deletes Permanently Blocked)
       match /auditLogs/{logId} {
         allow get: if isVerifiedUser()
           && isValidId(workspaceId) && isValidId(logId)
@@ -238,6 +365,155 @@ service cloud.firestore {
           && incoming().ownerId == request.auth.uid
           && incoming().createdAt == request.time
           && (isAdmin() || isWorkspaceOwner(workspaceId));
+        allow update: if false;
+        allow delete: if false;
+      }
+    }
+
+    // 4. Scalable Multi-User Institutes (Per-Record Storage + Server-Enforced RBAC + Optimistic Concurrency)
+    match /institutes/{instituteId} {
+      allow get: if isVerifiedUser()
+        && isValidId(instituteId)
+        && (isAdmin() || existing().ownerId == request.auth.uid || isActiveInstituteMember(instituteId));
+      allow list: if isVerifiedUser()
+        && (isAdmin() || resource.data.ownerId == request.auth.uid);
+      allow create: if isVerifiedUser()
+        && isValidId(instituteId)
+        && isValidInstitute(incoming(), instituteId)
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser()
+        && isValidId(instituteId)
+        && isValidInstitute(incoming(), instituteId)
+        && (isAdmin() || isInstituteCollegeAdmin(instituteId))
+        && incoming().instituteId == existing().instituteId
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'shortCode', 'academicYear', 'roleLockEnabled', 'schemaVersion', 'updatedAt']);
+      allow delete: if isValidId(instituteId) && isAdmin();
+
+      // 4a. Server-Enforced Member Directory (Delegated College Admin controls roles; no self-escalation)
+      match /members/{memberUid} {
+        allow get: if isVerifiedUser()
+          && isValidId(instituteId) && isValidId(memberUid)
+          && (isAdmin() || isInstituteCollegeAdmin(instituteId) || isOwnerUid(memberUid));
+        allow list: if isVerifiedUser()
+          && isValidId(instituteId)
+          && (isAdmin() || isInstituteCollegeAdmin(instituteId));
+        allow create: if isVerifiedUser()
+          && isValidId(instituteId) && isValidId(memberUid)
+          && isValidInstituteMember(incoming(), instituteId, memberUid)
+          && incoming().addedBy == request.auth.uid
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && (isAdmin() || isInstituteCollegeAdmin(instituteId));
+        allow update: if isVerifiedUser()
+          && isValidId(instituteId) && isValidId(memberUid)
+          && isValidInstituteMember(incoming(), instituteId, memberUid)
+          && (isAdmin() || isInstituteCollegeAdmin(instituteId))
+          && incoming().uid == existing().uid
+          && incoming().instituteId == existing().instituteId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'role', 'isActive', 'addedBy', 'updatedAt']);
+        allow delete: if isValidId(instituteId) && isValidId(memberUid)
+          && (isAdmin() || isInstituteCollegeAdmin(instituteId));
+      }
+
+      // 4b. Scalable Per-Record Documents (Prevents 1 MB doc cap + enforces optimistic version++ concurrency)
+      match /records/{recordId} {
+        allow get: if isVerifiedUser()
+          && isValidId(instituteId) && isValidId(recordId)
+          && (isAdmin() || isInstituteOwner(instituteId) || isActiveInstituteMember(instituteId));
+        allow list: if isVerifiedUser()
+          && isValidId(instituteId)
+          && (isAdmin() || isInstituteOwner(instituteId) || isActiveInstituteMember(instituteId));
+        allow create: if isVerifiedUser()
+          && isValidId(instituteId) && isValidId(recordId)
+          && isValidInstituteRecord(incoming(), recordId)
+          && incoming().updatedByUid == request.auth.uid
+          && incoming().version == 1
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && (isAdmin() || isInstituteStaff(instituteId));
+        allow update: if isVerifiedUser()
+          && isValidId(instituteId) && isValidId(recordId)
+          && isValidInstituteRecord(incoming(), recordId)
+          && incoming().recordId == existing().recordId
+          && incoming().entityType == existing().entityType
+          && incoming().entityId == existing().entityId
+          && incoming().ownerId == existing().ownerId
+          && incoming().updatedByUid == request.auth.uid
+          && incoming().version == existing().version + 1
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['wingCode', 'updatedByUid', 'version', 'payload', 'updatedAt'])
+          && (isAdmin() || isInstituteStaff(instituteId));
+        allow delete: if isValidId(instituteId) && isValidId(recordId)
+          && (isAdmin() || isInstituteCollegeAdmin(instituteId));
+      }
+
+      // 4c. Automated Cloud Recovery Snapshots (Append-Only Immutable)
+      match /snapshots/{snapshotId} {
+        allow get: if isVerifiedUser()
+          && isValidId(instituteId) && isValidId(snapshotId)
+          && (isAdmin() || isInstituteCollegeAdmin(instituteId));
+        allow list: if isVerifiedUser()
+          && isValidId(instituteId)
+          && (isAdmin() || isInstituteCollegeAdmin(instituteId));
+        allow create: if isVerifiedUser()
+          && isValidId(instituteId) && isValidId(snapshotId)
+          && isValidCloudSnapshot(incoming(), snapshotId)
+          && incoming().createdByUid == request.auth.uid
+          && incoming().createdAt == request.time
+          && (isAdmin() || isInstituteCollegeAdmin(instituteId));
+        allow update: if false;
+        allow delete: if false;
+      }
+
+      // 4d. Delegated College Support Tickets (Deflected locally before escalating to platform owner)
+      match /supportTickets/{ticketId} {
+        allow get: if isVerifiedUser()
+          && isValidId(instituteId) && isValidId(ticketId)
+          && (isAdmin() || isInstituteCollegeAdmin(instituteId) || existing().createdByUid == request.auth.uid);
+        allow list: if isVerifiedUser()
+          && isValidId(instituteId)
+          && (isAdmin() || isInstituteCollegeAdmin(instituteId) || resource.data.createdByUid == request.auth.uid);
+        allow create: if isVerifiedUser()
+          && isValidId(instituteId) && isValidId(ticketId)
+          && isValidSupportTicket(incoming(), ticketId)
+          && incoming().createdByUid == request.auth.uid
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && (isAdmin() || isInstituteOwner(instituteId) || isActiveInstituteMember(instituteId));
+        allow update: if isVerifiedUser()
+          && isValidId(instituteId) && isValidId(ticketId)
+          && isValidSupportTicket(incoming(), ticketId)
+          && (isAdmin() || isInstituteCollegeAdmin(instituteId))
+          && incoming().ticketId == existing().ticketId
+          && incoming().createdByUid == existing().createdByUid
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['handledBy', 'status', 'autoDeflected', 'updatedAt']);
+        allow delete: if isValidId(instituteId) && isValidId(ticketId) && isAdmin();
+      }
+
+      // 4e. Append-Only Immutable Audit Logs
+      match /auditLogs/{logId} {
+        allow get: if isVerifiedUser()
+          && isValidId(instituteId) && isValidId(logId)
+          && (isAdmin() || isInstituteStaff(instituteId));
+        allow list: if isVerifiedUser()
+          && isValidId(instituteId)
+          && (isAdmin() || isInstituteStaff(instituteId));
+        allow create: if isVerifiedUser()
+          && isValidId(instituteId) && isValidId(logId)
+          && isValidAuditLog(incoming())
+          && incoming().ownerId == request.auth.uid
+          && incoming().createdAt == request.time
+          && (isAdmin() || isInstituteStaff(instituteId));
         allow update: if false;
         allow delete: if false;
       }

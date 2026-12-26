@@ -8,7 +8,9 @@ import {
   validateStudentCsvImport,
 } from '../../utils/erpEngine';
 import { triggerFileDownload } from '../../utils/downloads';
+import { exportTableCsv, exportTableExcel } from '../../utils/tableExport';
 import { PaginationBar } from '../PaginationBar';
+import { PersonAvatar } from '../PersonAvatar';
 
 type Wing1Tab = 'ENQUIRIES' | 'ADMISSIONS' | 'SIS' | 'CERTIFICATES';
 
@@ -193,7 +195,7 @@ export const Wing1Admissions: React.FC = () => {
           'A',
           'Venkateswarlu',
           '+91 98480 55112',
-          'sravani@svpei.edu.in',
+          'sravani@campus.edu',
           'Female',
           'O+',
         ],
@@ -205,7 +207,7 @@ export const Wing1Admissions: React.FC = () => {
           'A',
           'Ramesh Verma',
           '+91 94401 88221',
-          'deepak.v@svpei.edu.in',
+          'deepak.v@campus.edu',
           'Male',
           'B+',
         ],
@@ -263,6 +265,7 @@ export const Wing1Admissions: React.FC = () => {
       'Full Name',
       'Department',
       'Semester',
+      'Section',
       regionProfile.studentIdLabel,
       'Academic Credit ID',
       'Guardian',
@@ -275,6 +278,7 @@ export const Wing1Admissions: React.FC = () => {
       s.fullName,
       deptMap.get(s.departmentId)?.code ?? '',
       s.semester,
+      s.section,
       s.apaarId,
       s.abcId,
       s.guardianName,
@@ -282,11 +286,96 @@ export const Wing1Admissions: React.FC = () => {
       s.cgpa.toFixed(2),
       s.status,
     ]);
-    triggerFileDownload(
-      `${activeTenant.shortCode}_Students_SIS.csv`,
-      generateCsv(headers, rows),
-      'text/csv;charset=utf-8'
-    );
+    exportTableCsv(`${activeTenant.shortCode}_Students_SIS.csv`, headers, rows);
+  };
+
+  const handleExportStudentsExcel = () => {
+    const headers = [
+      'PIN / Roll No',
+      'Full Name',
+      'Department',
+      'Semester',
+      'Section',
+      regionProfile.studentIdLabel,
+      'Academic Credit ID',
+      'Guardian',
+      'Guardian Phone',
+      'CGPA',
+      'Status',
+    ];
+    const rows = filteredStudents.map((s) => [
+      s.pinOrRollNo,
+      s.fullName,
+      deptMap.get(s.departmentId)?.code ?? '',
+      s.semester,
+      s.section,
+      s.apaarId,
+      s.abcId,
+      s.guardianName,
+      s.guardianPhone,
+      s.cgpa.toFixed(2),
+      s.status,
+    ]);
+    exportTableExcel(`${activeTenant.shortCode}_Students_SIS.xlsx`, 'Students SIS', headers, rows);
+  };
+
+  const handleExportEnquiries = (format: 'csv' | 'xlsx') => {
+    const headers = ['Applicant', 'Phone', 'Email', 'Department', 'Source', 'Stage', 'Counselor', 'Follow-up Date', 'Notes'];
+    const rows = state.enquiries.map((e) => [
+      e.applicantName,
+      e.phone,
+      e.email,
+      deptMap.get(e.departmentId)?.code ?? 'GEN',
+      e.source,
+      e.stage,
+      e.counselorName,
+      e.nextFollowupDate,
+      e.notes,
+    ]);
+    if (format === 'csv') {
+      exportTableCsv(`${activeTenant.shortCode}_Enquiries.csv`, headers, rows);
+    } else {
+      exportTableExcel(`${activeTenant.shortCode}_Enquiries.xlsx`, 'Enquiries', headers, rows);
+    }
+  };
+
+  const handleExportAdmissions = (format: 'csv' | 'xlsx') => {
+    const headers = ['Application No', 'Applicant', 'Guardian', 'Phone', 'Department', 'Marks %', 'Documents', 'Status'];
+    const rows = sortedAdmissions.map((a) => [
+      a.applicationNo,
+      a.applicantName,
+      a.guardianName,
+      a.phone,
+      deptMap.get(a.departmentId)?.code ?? '',
+      a.previousScorePct.toFixed(1),
+      a.documents.join('; '),
+      a.status,
+    ]);
+    if (format === 'csv') {
+      exportTableCsv(`${activeTenant.shortCode}_Admissions.csv`, headers, rows);
+    } else {
+      exportTableExcel(`${activeTenant.shortCode}_Admissions.xlsx`, 'Admissions', headers, rows);
+    }
+  };
+
+  const handleExportCertificates = (format: 'csv' | 'xlsx') => {
+    const headers = ['Serial No', 'Roll No', 'Student Name', 'Type', 'Purpose', 'Issued Date'];
+    const rows = state.certificates.map((c) => {
+      const stu = studentMap.get(c.studentId);
+      return [
+        c.serialNo,
+        stu?.pinOrRollNo ?? '',
+        stu?.fullName ?? '',
+        c.certificateType,
+        c.purpose,
+        c.issuedDate,
+      ];
+    });
+    if (format === 'csv') {
+      exportTableCsv(`${activeTenant.shortCode}_Certificates.csv`, headers, rows);
+    } else {
+      exportTableExcel(`${activeTenant.shortCode}_Certificates.xlsx`, 'Certificates', headers, rows);
+    }
   };
 
   const openStudentIdCard = (studentId: string) => {
@@ -298,6 +387,8 @@ export const Wing1Admissions: React.FC = () => {
       subtitle: `${activeTenant.name} · Academic Year ${activeTenant.academicYear}`,
       serialNo: stu.pinOrRollNo,
       issuedDate: new Date().toISOString().slice(0, 10),
+      photoUrl: stu.photoUrl,
+      photoName: stu.fullName,
       fields: [
         { label: 'Full Name', value: stu.fullName },
         { label: 'PIN / Roll No', value: stu.pinOrRollNo },
@@ -503,16 +594,34 @@ export const Wing1Admissions: React.FC = () => {
           </section>
 
           <section className="lg:col-span-8 rounded-xl border border-slate-200 bg-white overflow-hidden">
-            <div className="flex items-center justify-between border-b border-slate-200 px-5 py-4">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 px-5 py-4">
               <div>
                 <h2 className="text-base font-semibold text-slate-900">Active Enquiry Pipeline</h2>
                 <p className="text-xs text-slate-500">
                   Move leads across stages or promote qualified leads directly into Admission Applications.
                 </p>
               </div>
-              <span className="font-mono text-xs text-slate-600 tabular-nums">
-                {state.enquiries.length} leads
-              </span>
+              <div className="flex items-center gap-2">
+                <span className="font-mono text-xs text-slate-600 tabular-nums">
+                  {state.enquiries.length} leads
+                </span>
+                <button
+                  type="button"
+                  onClick={() => handleExportEnquiries('csv')}
+                  className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+                >
+                  <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                  CSV
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleExportEnquiries('xlsx')}
+                  className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+                >
+                  <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                  Excel
+                </button>
+              </div>
             </div>
             <div className="overflow-x-auto">
               <table className="w-full text-left text-sm">
@@ -531,9 +640,18 @@ export const Wing1Admissions: React.FC = () => {
                     return (
                       <tr key={enq.id} className="hover:bg-slate-50/70">
                         <td className="px-4 py-3">
-                          <div className="font-medium text-slate-900">{enq.applicantName}</div>
-                          <div className="text-xs text-slate-500 font-mono tabular-nums">
-                            {enq.phone} · {enq.counselorName}
+                          <div className="flex items-center gap-2.5">
+                            <PersonAvatar
+                              name={enq.applicantName}
+                              roleHint="Student"
+                              size="sm"
+                            />
+                            <div>
+                              <div className="font-medium text-slate-900">{enq.applicantName}</div>
+                              <div className="text-xs text-slate-500 font-mono tabular-nums">
+                                {enq.phone} · {enq.counselorName}
+                              </div>
+                            </div>
                           </div>
                         </td>
                         <td className="px-4 py-3">
@@ -630,20 +748,38 @@ export const Wing1Admissions: React.FC = () => {
                   Auto-generates Roll No, {regionProfile.studentIdLabel}, and Fee Due.
                 </p>
               </div>
-              <button
-                type="button"
-                onClick={() => {
-                  setSortByMerit((v) => !v);
-                  setAdmPage(1);
-                }}
-                className={`rounded-lg px-3 py-1.5 text-xs font-medium whitespace-nowrap self-start sm:self-auto ${
-                  sortByMerit
-                    ? 'bg-[#167c73] text-white'
-                    : 'border border-slate-300 bg-white text-slate-800 hover:bg-slate-50'
-                }`}
-              >
-                {sortByMerit ? 'Merit Order (High to Low)' : 'Sort by Marks'}
-              </button>
+              <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+                <button
+                  type="button"
+                  onClick={() => handleExportAdmissions('csv')}
+                  className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+                >
+                  <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                  CSV
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleExportAdmissions('xlsx')}
+                  className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+                >
+                  <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                  Excel
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSortByMerit((v) => !v);
+                    setAdmPage(1);
+                  }}
+                  className={`rounded-lg px-3 py-1.5 text-xs font-medium whitespace-nowrap ${
+                    sortByMerit
+                      ? 'bg-[#167c73] text-white'
+                      : 'border border-slate-300 bg-white text-slate-800 hover:bg-slate-50'
+                  }`}
+                >
+                  {sortByMerit ? 'Merit Order (High to Low)' : 'Sort by Marks'}
+                </button>
+              </div>
             </div>
             <div className="overflow-x-auto">
               <table className="w-full text-left text-sm">
@@ -665,9 +801,18 @@ export const Wing1Admissions: React.FC = () => {
                         {adm.applicationNo}
                       </td>
                       <td className="px-4 py-3">
-                        <div className="font-medium text-slate-900">{adm.applicantName}</div>
-                        <div className="text-xs text-slate-500">
-                          {adm.guardianName} · {adm.phone}
+                        <div className="flex items-center gap-2.5">
+                          <PersonAvatar
+                            name={adm.applicantName}
+                            roleHint="Student"
+                            size="sm"
+                          />
+                          <div>
+                            <div className="font-medium text-slate-900">{adm.applicantName}</div>
+                            <div className="text-xs text-slate-500">
+                              {adm.guardianName} · {adm.phone}
+                            </div>
+                          </div>
                         </div>
                       </td>
                       <td className="px-4 py-3 text-slate-800">
@@ -834,10 +979,18 @@ export const Wing1Admissions: React.FC = () => {
               <button
                 type="button"
                 onClick={handleExportStudentsCsv}
-                className="inline-flex items-center gap-2 rounded-lg border border-slate-300 bg-white px-3.5 py-1.5 text-xs font-medium text-slate-800 hover:bg-slate-50 whitespace-nowrap shrink-0"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-800 hover:bg-slate-50 whitespace-nowrap shrink-0"
               >
                 <Download className="h-3.5 w-3.5" aria-hidden="true" />
-                Export SIS CSV
+                CSV
+              </button>
+              <button
+                type="button"
+                onClick={handleExportStudentsExcel}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-800 hover:bg-slate-50 whitespace-nowrap shrink-0"
+              >
+                <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                Excel
               </button>
             </div>
           </div>
@@ -884,7 +1037,7 @@ export const Wing1Admissions: React.FC = () => {
                   rows={4}
                   value={bulkCsvText}
                   onChange={(e) => setBulkCsvText(e.target.value)}
-                  placeholder="Full Name,Roll No,Dept Code,Semester,Section,Guardian Name,Guardian Phone,Email,Gender,Blood Group&#10;Sravani Lakshmi,26CSE101,CSE,1,A,Venkateswarlu,9848055112,sravani@svpei.edu.in,Female,O+"
+                  placeholder="Full Name,Roll No,Dept Code,Semester,Section,Guardian Name,Guardian Phone,Email,Gender,Blood Group&#10;Sravani Lakshmi,26CSE101,CSE,1,A,Venkateswarlu,9848055112,sravani@campus.edu,Female,O+"
                   className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 font-mono text-xs text-slate-900 focus:border-[#167c73] focus:outline-none"
                 />
               </div>
@@ -984,9 +1137,20 @@ export const Wing1Admissions: React.FC = () => {
                           {stu.pinOrRollNo}
                         </td>
                         <td className="px-4 py-3">
-                          <div className="font-medium text-slate-900">{stu.fullName}</div>
-                          <div className="text-xs text-slate-500">
-                            {stu.guardianName} · {stu.guardianPhone}
+                          <div className="flex items-center gap-2.5">
+                            <PersonAvatar
+                              name={stu.fullName}
+                              photoUrl={stu.photoUrl}
+                              roleHint="Student"
+                              gender={stu.gender}
+                              size="sm"
+                            />
+                            <div className="min-w-0">
+                              <div className="font-medium text-slate-900 truncate">{stu.fullName}</div>
+                              <div className="text-xs text-slate-500 truncate">
+                                {stu.guardianName} · {stu.guardianPhone}
+                              </div>
+                            </div>
                           </div>
                         </td>
                         <td className="px-4 py-3 font-mono text-xs text-slate-600 tabular-nums">
@@ -1428,6 +1592,8 @@ export const Wing1Admissions: React.FC = () => {
                           subtitle: `${activeTenant.name} · Academic Office`,
                           serialNo: `ND-${stu.pinOrRollNo}`,
                           issuedDate: new Date().toISOString().slice(0, 10),
+                          photoUrl: stu.photoUrl,
+                          photoName: stu.fullName,
                           fields: [
                             { label: 'Student Name', value: stu.fullName },
                             { label: terminology.rollNoLabel, value: stu.pinOrRollNo },
@@ -1454,8 +1620,26 @@ export const Wing1Admissions: React.FC = () => {
           </section>
 
           <section className="lg:col-span-7 rounded-xl border border-slate-200 bg-white overflow-hidden">
-            <div className="border-b border-slate-200 px-5 py-4">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 px-5 py-4">
               <h2 className="text-base font-semibold text-slate-900">Issued Certificate Register</h2>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => handleExportCertificates('csv')}
+                  className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+                >
+                  <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                  CSV
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleExportCertificates('xlsx')}
+                  className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+                >
+                  <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                  Excel
+                </button>
+              </div>
             </div>
             <div className="overflow-x-auto">
               <table className="w-full text-left text-sm">

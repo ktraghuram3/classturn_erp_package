@@ -268,7 +268,7 @@ export const Wing8MasterSetup: React.FC = () => {
             </div>
             <ol className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-6 text-xs">
               {[
-                { num: '1', label: 'Launch Blank Campus', hint: 'Wizard below', action: () => setSubTab('WIZARD') },
+                { num: '1', label: 'Institution Profile', hint: 'Wizard below', action: () => setSubTab('WIZARD') },
                 { num: '2', label: `Add ${unitShortPlural}`, hint: `Open ${unitShortPlural}`, action: () => setSubTab('UNITS') },
                 { num: '3', label: `Add ${terminology.staffLabel}`, hint: 'Open Staff', action: () => setActiveNav('WING_5') },
                 { num: '4', label: 'Subjects, Fees', hint: 'Open Subjects', action: () => setSubTab('SUBJECTS') },
@@ -301,10 +301,10 @@ export const Wing8MasterSetup: React.FC = () => {
             <Rocket className="mt-0.5 h-4 w-4 text-[#167c73] shrink-0" aria-hidden="true" />
             <div>
               <h2 className="text-base font-semibold text-slate-900">
-                Start a Blank Institute (Any School, College, University, or Academy)
+                Configure Institution Profile &amp; Campus Setup
               </h2>
               <p className="text-xs text-slate-600">
-                Launch a clean zero-demo-data workspace tailored to your institution type, country, currency, and custom branches/grades. You can always restore the 560-student demo later.
+                Initialize or reconfigure your institution profile, country, currency, academic year, and initial academic units.
               </p>
             </div>
           </div>
@@ -442,14 +442,14 @@ export const Wing8MasterSetup: React.FC = () => {
 
           <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
             <p className="text-xs text-slate-500">
-              Clears demo students/ledgers so your campus starts 100% clean. Protected by 1-click Undo.
+              Creates a fresh institution workspace while preserving administrator access. Protected by 1-click Undo.
             </p>
             <button
               type="submit"
               className="inline-flex items-center gap-2 rounded-lg bg-[#167c73] px-4 py-2 text-xs font-medium text-white hover:bg-[#11635b] whitespace-nowrap"
             >
               <Rocket className="h-3.5 w-3.5" aria-hidden="true" />
-              Launch Blank Institute
+              Initialize Institution
             </button>
           </div>
         </form>

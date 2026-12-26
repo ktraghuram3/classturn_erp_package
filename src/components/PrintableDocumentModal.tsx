@@ -2,6 +2,7 @@ import React from 'react';
 import { Printer, X } from 'lucide-react';
 import { useErp } from '../state/ErpContext';
 import { PrintableDocumentPayload } from '../types/erp';
+import { PersonAvatar } from './PersonAvatar';
 
 const OFFICE_LABELS: Record<PrintableDocumentPayload['kind'], string> = {
   HALL_TICKET: 'Exam Office',
@@ -65,14 +66,24 @@ export const PrintableDocumentModal: React.FC = () => {
         </div>
 
         <div id="printable-document-sheet" className="overflow-y-auto p-6 space-y-5">
-          <div className="border-b-2 border-[#167c73] pb-4 text-center">
-            <p className="text-xs font-medium text-[#167c73]">{printableDoc.subtitle}</p>
-            <h3 className="mt-1 text-xl font-bold tracking-tight text-[#1c1e21]">
-              {printableDoc.title}
-            </h3>
-            <p className="mt-1 font-mono text-xs text-slate-600 tabular-nums">
-              Ref: {printableDoc.serialNo} · Issued: {printableDoc.issuedDate}
-            </p>
+          <div className="border-b-2 border-[#167c73] pb-4 flex items-center justify-between gap-4">
+            <div className={printableDoc.photoUrl ? 'text-left' : 'w-full text-center'}>
+              <p className="text-xs font-medium text-[#167c73]">{printableDoc.subtitle}</p>
+              <h3 className="mt-1 text-xl font-bold tracking-tight text-[#1c1e21]">
+                {printableDoc.title}
+              </h3>
+              <p className="mt-1 font-mono text-xs text-slate-600 tabular-nums">
+                Ref: {printableDoc.serialNo} · Issued: {printableDoc.issuedDate}
+              </p>
+            </div>
+            {printableDoc.photoUrl && (
+              <PersonAvatar
+                name={printableDoc.photoName ?? printableDoc.title}
+                photoUrl={printableDoc.photoUrl}
+                size="xl"
+                className="rounded-lg border-2 border-[#b7dcd8]"
+              />
+            )}
           </div>
 
           <dl className="grid grid-cols-1 gap-x-6 gap-y-3 sm:grid-cols-2 text-sm">

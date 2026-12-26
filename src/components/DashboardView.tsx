@@ -727,7 +727,7 @@ export const DashboardView: React.FC = () => {
   const onboardingSteps = [
     {
       step: 'Step 1',
-      title: 'Launch Blank Campus',
+      title: 'Institution Profile',
       detail: `${activeTenant.shortCode} · ${terminology.instituteLabel}`,
       done: isBlankCampus || state.tenants.length > 0,
       onClick: () => openWing8Tab('SETUP_MASTERS'),
@@ -794,7 +794,7 @@ export const DashboardView: React.FC = () => {
                 onClick={() => setActiveNav('WING_8')}
                 className="inline-flex items-center gap-1.5 rounded-lg border border-[#167c73] bg-white px-3.5 py-2 text-sm font-medium text-[#167c73] hover:bg-[#edf7f6] whitespace-nowrap"
               >
-                {isBlankCampus ? 'Complete Master Setup' : 'Launch Your Own Institute'}
+                {isBlankCampus ? 'Complete Institution Setup' : 'Institution Settings'}
               </button>
             )}
             {rolePermissions.canManageAdmissions && (

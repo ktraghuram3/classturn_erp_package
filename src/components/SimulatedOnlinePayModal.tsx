@@ -23,23 +23,31 @@ export const SimulatedOnlinePayModal: React.FC<SimulatedOnlinePayModalProps> = (
     regionProfile.supportsUpiQr ? 'UPI' : 'CARD'
   );
   const [payerLabel, setPayerLabel] = useState(studentName);
+  const [referenceInput, setReferenceInput] = useState('');
+  const [refError, setRefError] = useState<string | null>(null);
   const [processing, setProcessing] = useState(false);
 
   if (!dueId || amount <= 0) return null;
 
   const handlePayNow = (e: React.FormEvent) => {
     e.preventDefault();
+    const cleanRef = referenceInput.trim();
+    if (cleanRef.length < 6) {
+      setRefError('Enter the valid bank UTR, UPI reference, or card authorization code (min 6 characters).');
+      return;
+    }
+    setRefError(null);
     setProcessing(true);
-    const simRef = `SIM-${channel}-${Date.now().toString().slice(-6)}`;
     const mode: PaymentMode =
       channel === 'UPI' ? 'UPI' : channel === 'CARD' ? 'CARD' : 'BANK_TRANSFER';
     collectFeePayment({
       dueId,
       amountPaid: amount,
       paymentMode: mode,
-      referenceId: simRef,
+      referenceId: cleanRef,
     });
     setProcessing(false);
+    setReferenceInput('');
     onClose();
   };
 
@@ -55,7 +63,7 @@ export const SimulatedOnlinePayModal: React.FC<SimulatedOnlinePayModalProps> = (
           <div className="flex items-center gap-2">
             <CreditCard className="h-4 w-4 text-[#167c73]" aria-hidden="true" />
             <h2 id="sim-pay-title" className="text-sm font-bold text-slate-900">
-              Online Fee Payment (Demo)
+              Record Online Fee Payment
             </h2>
           </div>
           <button
@@ -84,7 +92,7 @@ export const SimulatedOnlinePayModal: React.FC<SimulatedOnlinePayModalProps> = (
 
           <div>
             <span className="block text-xs font-medium text-slate-700 mb-2">
-              Choose Payment Method
+              Payment Channel
             </span>
             <div className="grid grid-cols-3 gap-2">
               {(
@@ -124,10 +132,29 @@ export const SimulatedOnlinePayModal: React.FC<SimulatedOnlinePayModalProps> = (
             />
           </div>
 
+          <div>
+            <label htmlFor="online-pay-ref" className="block text-xs font-medium text-slate-700">
+              Transaction UTR / Reference ID
+            </label>
+            <input
+              id="online-pay-ref"
+              type="text"
+              required
+              value={referenceInput}
+              onChange={(e) => {
+                setReferenceInput(e.target.value);
+                setRefError(null);
+              }}
+              placeholder="Enter 12-digit UTR or gateway transaction ID"
+              className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 font-mono text-sm text-slate-900"
+            />
+            {refError && <p className="mt-1 text-xs text-rose-700">{refError}</p>}
+          </div>
+
           <div className="flex items-start gap-2 rounded-lg border border-[#b7dcd8] bg-[#edf7f6] p-3 text-[11px] text-[#0d4f49]">
             <ShieldCheck className="h-4 w-4 shrink-0 text-[#167c73]" aria-hidden="true" />
             <span>
-              Simulated checkout for demo testing. Clicking Pay Now records an instant receipt and clears exam holds without charging real money.
+              Payment references are queued for bank statement reconciliation in Accounts and logged in the audit ledger.
             </span>
           </div>
 
@@ -144,7 +171,7 @@ export const SimulatedOnlinePayModal: React.FC<SimulatedOnlinePayModalProps> = (
               disabled={processing}
               className="rounded-lg bg-[#167c73] px-4 py-2 text-xs font-semibold text-white hover:bg-[#11635b] disabled:opacity-50"
             >
-              Pay {formatMoney(amount)} Now
+              Record {formatMoney(amount)} Payment
             </button>
           </div>
         </form>

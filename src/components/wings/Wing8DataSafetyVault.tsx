@@ -8,13 +8,20 @@ import {
   FolderUp,
   HardDrive,
   History,
+  LifeBuoy,
   Loader2,
+  Lock,
   RotateCcw,
   ShieldCheck,
+  Unlock,
   Upload,
+  UserPlus,
+  Users,
   X,
 } from 'lucide-react';
 import { useErp } from '../../state/ErpContext';
+import { SupportTicketCategory, UserRoleName } from '../../types/erp';
+import { LOGIN_ROLE_GROUPS } from '../../utils/instituteTerminology';
 import {
   BACKUP_SCHEMA_VERSION,
   buildDisasterRecoveryManifest,
@@ -46,7 +53,14 @@ export const Wing8DataSafetyVault: React.FC<Wing8DataSafetyVaultProps> = ({ mode
     clearDriveAccessToken,
     cloudSyncStatus,
     lastCloudSyncAt,
+    cloudInstituteId,
     signInWithGoogle,
+    triggerCloudSnapshot,
+    toggleRoleLock,
+    upsertInstituteMember,
+    toggleInstituteMemberActive,
+    submitSupportTicket,
+    updateSupportTicketStatus,
     markPortableBackupCompleted,
     importWorkspaceJson,
     resetWorkspace,
@@ -65,6 +79,31 @@ export const Wing8DataSafetyVault: React.FC<Wing8DataSafetyVaultProps> = ({ mode
   const [driveError, setDriveError] = useState<string | null>(null);
   const [driveResult, setDriveResult] = useState<DriveUploadResult | null>(null);
   const [checkpoints, setCheckpoints] = useState<VaultCheckpointMeta[]>([]);
+  const [snapshotBusy, setSnapshotBusy] = useState(false);
+
+  // Delegated Per-College Member Directory state
+  const [memberName, setMemberName] = useState('');
+  const [memberEmail, setMemberEmail] = useState('');
+  const [memberPassword, setMemberPassword] = useState('');
+  const [memberRole, setMemberRole] = useState<UserRoleName>('Faculty');
+  const [archiveBusy, setArchiveBusy] = useState(false);
+  const [archiveNotice, setArchiveNotice] = useState<string | null>(null);
+  const [confirmResetBlank, setConfirmResetBlank] = useState(false);
+
+  // Self-Service Support & Ticket Deflection Desk state
+  const [ticketCategory, setTicketCategory] = useState<SupportTicketCategory>('FEE_UTR');
+  const [ticketSubject, setTicketSubject] = useState('');
+  const [ticketDesc, setTicketDesc] = useState('');
+
+  const canManageGovernance =
+    state.activeRole === 'Super Admin' || state.activeRole === 'Principal';
+  const members = state.instituteMembers ?? [];
+  const supportTickets = state.supportTickets ?? [];
+  const deflectedCount = supportTickets.filter((t) => t.autoDeflected).length;
+  const collegeQueueCount = supportTickets.filter((t) => t.status === 'OPEN_COLLEGE').length;
+  const platformEscalatedCount = supportTickets.filter(
+    (t) => t.status === 'ESCALATED_PLATFORM'
+  ).length;
 
   useEffect(() => {
     void listVaultCheckpoints().then(setCheckpoints);
@@ -104,8 +143,8 @@ export const Wing8DataSafetyVault: React.FC<Wing8DataSafetyVaultProps> = ({ mode
   const expectedJsonFilename = `${activeTenant.shortCode}_DisasterRecovery_${dateStamp}.json`;
   const expectedXlsxFilename = `${activeTenant.shortCode}_FullCampus_MasterArchive_${dateStamp}.xlsx`;
 
-  const handleDownloadExcelArchive = () => {
-    const { filename, bytes } = buildFullCampusExcelArchive(state, activeTenant);
+  const handleDownloadExcelArchive = async () => {
+    const { filename, bytes } = await buildFullCampusExcelArchive(state, activeTenant);
     triggerBinaryDownload(
       filename,
       bytes,
@@ -154,7 +193,7 @@ export const Wing8DataSafetyVault: React.FC<Wing8DataSafetyVaultProps> = ({ mode
       }
 
       const jsonPkg = buildPortableRecoveryJson(state, activeTenant);
-      const xlsxPkg = buildFullCampusExcelArchive(state, activeTenant);
+      const xlsxPkg = await buildFullCampusExcelArchive(state, activeTenant);
 
       const result = await saveCampusBackupToGoogleDrive(token, {
         rootFolderName: driveRootFolder,
@@ -176,6 +215,92 @@ export const Wing8DataSafetyVault: React.FC<Wing8DataSafetyVaultProps> = ({ mode
       setDriveError(msg);
     } finally {
       setDriveUploading(false);
+    }
+  };
+
+  const handleDownloadArchivedSamplePack = async () => {
+    setArchiveBusy(true);
+    setArchiveNotice(null);
+    try {
+      const [{ createInitialSeedState }, { buildDemoAccountsDirectory }] = await Promise.all([
+        import('../../data/seedData'),
+        import('../../utils/demoAccounts'),
+      ]);
+      const archivedState = createInitialSeedState();
+      const archivedPersonas = buildDemoAccountsDirectory(archivedState);
+      const payload = JSON.stringify(
+        {
+          archiveType: 'CLASSTURN_RETIRED_SAMPLE_PACK_V1',
+          exportedAt: new Date().toISOString(),
+          summary: {
+            students: archivedState.students.length,
+            employees: archivedState.employees.length,
+            personas: archivedPersonas.length,
+          },
+          personas: archivedPersonas,
+          state: archivedState,
+        },
+        null,
+        2
+      );
+      triggerFileDownload(
+        `ClassTurn_Archived_SampleData_Personas_${dateStamp}.json`,
+        payload,
+        'application/json;charset=utf-8'
+      );
+      setArchiveNotice('Archived sample dataset, personas, and avatar mappings downloaded.');
+    } finally {
+      setArchiveBusy(false);
+    }
+  };
+
+  const handleSaveArchivedSampleToDrive = async () => {
+    setArchiveBusy(true);
+    setArchiveNotice(null);
+    try {
+      let token = driveAccessToken;
+      if (!token) {
+        token = await signInWithGoogle();
+      }
+      if (!token) {
+        setArchiveNotice('Sign in with Google and grant Drive access to save the archive.');
+        return;
+      }
+      const [{ createInitialSeedState }, { buildDemoAccountsDirectory }] = await Promise.all([
+        import('../../data/seedData'),
+        import('../../utils/demoAccounts'),
+      ]);
+      const archivedState = createInitialSeedState();
+      const archivedTenant = archivedState.tenants[0];
+      const archivedPersonas = buildDemoAccountsDirectory(archivedState);
+      const xlsxPkg = await buildFullCampusExcelArchive(archivedState, archivedTenant);
+      const jsonContent = JSON.stringify(
+        {
+          archiveType: 'CLASSTURN_RETIRED_SAMPLE_PACK_V1',
+          exportedAt: new Date().toISOString(),
+          personas: archivedPersonas,
+          state: archivedState,
+        },
+        null,
+        2
+      );
+      const result = await saveCampusBackupToGoogleDrive(token, {
+        rootFolderName: driveRootFolder,
+        subFolderName: 'Archived Sample Data & Personas',
+        jsonFilename: `ClassTurn_Archived_SampleData_Personas_${dateStamp}.json`,
+        jsonContent,
+        xlsxFilename: `ClassTurn_Archived_SampleData_${dateStamp}.xlsx`,
+        xlsxBytes: xlsxPkg.bytes,
+      });
+      setArchiveNotice(
+        `Saved archived sample dataset & personas to Google Drive (${result.rootFolderName} / ${result.subFolderName}).`
+      );
+    } catch (err) {
+      setArchiveNotice(
+        err instanceof Error ? err.message : 'Unable to upload archive to Google Drive.'
+      );
+    } finally {
+      setArchiveBusy(false);
     }
   };
 
@@ -348,7 +473,7 @@ export const Wing8DataSafetyVault: React.FC<Wing8DataSafetyVaultProps> = ({ mode
         </section>
       )}
 
-      {/* CHECKSUM-VERIFIED RESTORE & DEMO RESET */}
+      {/* CHECKSUM-VERIFIED RESTORE & CLEAN RESET */}
       {showRestore && (
         <section className="rounded-xl border border-slate-200 bg-white p-5 space-y-4">
           <div>
@@ -356,7 +481,7 @@ export const Wing8DataSafetyVault: React.FC<Wing8DataSafetyVaultProps> = ({ mode
               Restore Snapshot
             </h2>
             <p className="mt-1 text-xs text-slate-600 max-w-2xl">
-              Restore any <span className="font-mono">{BACKUP_SCHEMA_VERSION}</span> or legacy ClassTurn JSON snapshot. Tampered or corrupted files are automatically blocked before overwriting data, and every restore is Undo-protected.
+              Restore any <span className="font-mono">{BACKUP_SCHEMA_VERSION}</span> ClassTurn JSON snapshot. Tampered or corrupted files are automatically blocked before overwriting data, and every restore is Undo-protected.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-3">
@@ -370,14 +495,37 @@ export const Wing8DataSafetyVault: React.FC<Wing8DataSafetyVaultProps> = ({ mode
                 className="sr-only"
               />
             </label>
-            <button
-              type="button"
-              onClick={resetWorkspace}
-              className="inline-flex items-center gap-2 rounded-lg border border-red-200 bg-white px-4 py-2 text-xs font-medium text-red-700 hover:bg-red-50"
-            >
-              <RotateCcw className="h-4 w-4" aria-hidden="true" />
-              Reset 560-Student Demo Data
-            </button>
+            {!confirmResetBlank ? (
+              <button
+                type="button"
+                onClick={() => setConfirmResetBlank(true)}
+                className="inline-flex items-center gap-2 rounded-lg border border-red-200 bg-white px-4 py-2 text-xs font-medium text-red-700 hover:bg-red-50"
+              >
+                <RotateCcw className="h-4 w-4" aria-hidden="true" />
+                Clear Workspace Records
+              </button>
+            ) : (
+              <div className="flex flex-wrap items-center gap-2 rounded-lg border border-red-200 bg-red-50 px-3 py-1.5 text-xs text-red-900">
+                <span className="font-medium">Clear all records to blank?</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    resetWorkspace();
+                    setConfirmResetBlank(false);
+                  }}
+                  className="rounded-md bg-red-700 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-red-800"
+                >
+                  Confirm Clear
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setConfirmResetBlank(false)}
+                  className="rounded-md border border-slate-300 bg-white px-2 py-1 text-[11px] font-medium text-slate-700"
+                >
+                  Cancel
+                </button>
+              </div>
+            )}
           </div>
           {restoreFeedback && (
             <p
@@ -387,6 +535,45 @@ export const Wing8DataSafetyVault: React.FC<Wing8DataSafetyVaultProps> = ({ mode
               }`}
             >
               {restoreFeedback.message}
+            </p>
+          )}
+        </section>
+      )}
+
+      {/* ARCHIVED SAMPLE DATASET & PERSONAS — KEPT STRICTLY OUTSIDE LIVE ERP */}
+      {showBackup && canManageGovernance && (
+        <section className="rounded-xl border border-slate-200 bg-[#f7f8fa]/70 p-5 space-y-3">
+          <div>
+            <h3 className="text-sm font-semibold text-slate-900">
+              Archived Reference Pack (Google Drive / Offline)
+            </h3>
+            <p className="mt-1 text-xs text-slate-600 max-w-2xl">
+              Your retired sample college dataset, personas, and portrait mappings are kept separate from this live production ERP. Save them directly to a dedicated Google Drive folder or download locally whenever needed.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2.5">
+            <button
+              type="button"
+              disabled={archiveBusy}
+              onClick={() => void handleSaveArchivedSampleToDrive()}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-[#167c73] bg-white px-3.5 py-2 text-xs font-medium text-[#167c73] hover:bg-[#edf7f6] disabled:opacity-50 whitespace-nowrap"
+            >
+              <FolderUp className="h-3.5 w-3.5" aria-hidden="true" />
+              {archiveBusy ? 'Packaging...' : 'Save Archived Sample Pack to My Google Drive'}
+            </button>
+            <button
+              type="button"
+              disabled={archiveBusy}
+              onClick={() => void handleDownloadArchivedSamplePack()}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50 whitespace-nowrap"
+            >
+              <Download className="h-3.5 w-3.5" aria-hidden="true" />
+              Download Archived Pack (.json)
+            </button>
+          </div>
+          {archiveNotice && (
+            <p role="status" className="text-xs font-medium text-[#0d4f49]">
+              {archiveNotice}
             </p>
           )}
         </section>
@@ -455,6 +642,347 @@ export const Wing8DataSafetyVault: React.FC<Wing8DataSafetyVaultProps> = ({ mode
           </div>
         )}
       </div>
+
+      {/* MULTI-USER GOVERNANCE, LIVE ROLE LOCK & AUTOMATED CLOUD SNAPSHOTS */}
+      <section className="rounded-xl border border-slate-200 bg-white p-5 space-y-5">
+        <div className="flex flex-col gap-3 border-b border-slate-200 pb-4 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex items-start gap-2.5">
+            <Users className="mt-0.5 h-4 w-4 text-[#167c73] shrink-0" aria-hidden="true" />
+            <div>
+              <h3 className="text-sm font-semibold text-slate-900">
+                Multi-User Security, Live Role Lock &amp; Automated Cloud Snapshots
+              </h3>
+              <p className="mt-0.5 text-xs text-slate-600">
+                Per-record Firestore sync with atomic optimistic locking prevents clerk overwrites. Delegate role access inside each college so 1 solo owner can run 50+ colleges cleanly.
+              </p>
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <button
+              type="button"
+              disabled={!canManageGovernance}
+              onClick={() => toggleRoleLock(!state.roleLockEnabled)}
+              className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium whitespace-nowrap disabled:opacity-50 ${
+                state.roleLockEnabled
+                  ? 'border-[#167c73] bg-[#167c73] text-white hover:bg-[#11635b]'
+                  : 'border-slate-300 bg-white text-slate-800 hover:bg-slate-50'
+              }`}
+            >
+              {state.roleLockEnabled ? (
+                <>
+                  <Lock className="h-3.5 w-3.5" aria-hidden="true" />
+                  Live Role Lock: ON
+                </>
+              ) : (
+                <>
+                  <Unlock className="h-3.5 w-3.5" aria-hidden="true" />
+                  Enable Live Role Lock
+                </>
+              )}
+            </button>
+            <button
+              type="button"
+              disabled={snapshotBusy}
+              onClick={async () => {
+                setSnapshotBusy(true);
+                try {
+                  await triggerCloudSnapshot('MANUAL');
+                  const updated = await listVaultCheckpoints();
+                  setCheckpoints(updated);
+                } finally {
+                  setSnapshotBusy(false);
+                }
+              }}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-[#b7dcd8] bg-[#edf7f6] px-3 py-1.5 text-xs font-medium text-[#0d4f49] hover:bg-[#dcefeb] whitespace-nowrap disabled:opacity-50"
+            >
+              <Cloud className="h-3.5 w-3.5" aria-hidden="true" />
+              {snapshotBusy ? 'Snapshotting...' : 'Record Cloud Snapshot'}
+            </button>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3 text-xs">
+          <div className="rounded-lg border border-slate-200 bg-slate-50/70 px-3.5 py-2.5">
+            <div className="text-[11px] text-slate-500">Scalable Institute Path</div>
+            <div className="mt-0.5 truncate font-mono font-semibold text-slate-900">
+              {cloudInstituteId ? `/institutes/${cloudInstituteId}` : 'Local Mode (Sign in to sync)'}
+            </div>
+          </div>
+          <div className="rounded-lg border border-slate-200 bg-slate-50/70 px-3.5 py-2.5">
+            <div className="text-[11px] text-slate-500">Automated Daily Cloud Snapshot</div>
+            <div className="mt-0.5 font-mono font-semibold text-slate-900 tabular-nums">
+              {state.lastAutoCloudSnapshotAt
+                ? `${state.lastAutoCloudSnapshotAt.replace('T', ' ').slice(0, 16)} UTC`
+                : 'Scheduled on next cloud sign-in'}
+            </div>
+          </div>
+          <div className="rounded-lg border border-slate-200 bg-slate-50/70 px-3.5 py-2.5">
+            <div className="text-[11px] text-slate-500">Delegated Campus Accounts</div>
+            <div className="mt-0.5 font-mono font-semibold text-slate-900 tabular-nums">
+              {members.filter((m) => m.isActive).length} active / {members.length} total
+            </div>
+          </div>
+        </div>
+
+        {/* Delegated Per-College Member Provisioning */}
+        {canManageGovernance && (
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (!memberName.trim() || !memberEmail.trim()) return;
+              upsertInstituteMember({
+                displayName: memberName.trim(),
+                email: memberEmail.trim(),
+                role: memberRole,
+                password: memberPassword.trim() || undefined,
+                isActive: true,
+              });
+              setMemberName('');
+              setMemberEmail('');
+              setMemberPassword('');
+            }}
+            className="grid grid-cols-1 gap-2 rounded-lg border border-slate-200 bg-slate-50/70 p-3 md:grid-cols-12"
+          >
+            <input
+              type="text"
+              aria-label="Member full name"
+              value={memberName}
+              onChange={(e) => setMemberName(e.target.value)}
+              placeholder="Staff / User Full Name"
+              className="md:col-span-3 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs"
+            />
+            <input
+              type="email"
+              aria-label="Member email address"
+              value={memberEmail}
+              onChange={(e) => setMemberEmail(e.target.value)}
+              placeholder="name@institution.edu"
+              className="md:col-span-3 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-mono"
+            />
+            <input
+              type="password"
+              aria-label="Member login password"
+              value={memberPassword}
+              onChange={(e) => setMemberPassword(e.target.value)}
+              placeholder="Initial password"
+              className="md:col-span-2 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs"
+            />
+            <select
+              aria-label="Assigned server role"
+              value={memberRole}
+              onChange={(e) => setMemberRole(e.target.value as UserRoleName)}
+              className="md:col-span-2 rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs"
+            >
+              {LOGIN_ROLE_GROUPS.map((grp) => (
+                <optgroup key={grp.group} label={grp.group}>
+                  {grp.roles.map((r) => (
+                    <option key={r} value={r}>
+                      {r}
+                    </option>
+                  ))}
+                </optgroup>
+              ))}
+            </select>
+            <button
+              type="submit"
+              className="md:col-span-2 inline-flex items-center justify-center gap-1 rounded-lg bg-[#167c73] px-3 py-1.5 text-xs font-medium text-white hover:bg-[#11635b] whitespace-nowrap"
+            >
+              <UserPlus className="h-3.5 w-3.5" aria-hidden="true" />
+              Assign Role
+            </button>
+          </form>
+        )}
+
+        {members.length > 0 && (
+          <div className="overflow-x-auto rounded-lg border border-slate-200">
+            <table className="w-full text-left text-xs">
+              <thead className="border-b border-slate-200 bg-slate-50 text-slate-600">
+                <tr>
+                  <th className="px-3.5 py-2.5">Member</th>
+                  <th className="px-3.5 py-2.5">Assigned Role</th>
+                  <th className="px-3.5 py-2.5">Access Status</th>
+                  <th className="px-3.5 py-2.5 text-right">Action</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-200">
+                {members.map((m) => (
+                  <tr key={m.uid}>
+                    <td className="px-3.5 py-2.5">
+                      <div className="font-medium text-slate-900">{m.displayName}</div>
+                      <div className="font-mono text-[11px] text-slate-500">{m.email}</div>
+                    </td>
+                    <td className="px-3.5 py-2.5 font-medium text-slate-800">{m.role}</td>
+                    <td className="px-3.5 py-2.5 font-semibold">
+                      <span className={m.isActive ? 'text-emerald-700' : 'text-red-700'}>
+                        {m.isActive ? 'ACTIVE' : 'REVOKED'}
+                      </span>
+                    </td>
+                    <td className="px-3.5 py-2.5 text-right">
+                      {canManageGovernance && (
+                        <button
+                          type="button"
+                          onClick={() => toggleInstituteMemberActive(m.uid)}
+                          className="rounded-md border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-50"
+                        >
+                          {m.isActive ? 'Revoke Access' : 'Restore'}
+                        </button>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+
+      {/* SELF-SERVICE SUPPORT & TICKET DEFLECTION DESK (SOLO-OPERATOR SCALING) */}
+      <section className="rounded-xl border border-slate-200 bg-white p-5 space-y-4">
+        <div className="flex flex-col gap-3 border-b border-slate-200 pb-4 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex items-start gap-2.5">
+            <LifeBuoy className="mt-0.5 h-4 w-4 text-[#167c73] shrink-0" aria-hidden="true" />
+            <div>
+              <h3 className="text-sm font-semibold text-slate-900">
+                Self-Service Helpdesk &amp; Delegated College Support Queue
+              </h3>
+              <p className="mt-0.5 text-xs text-slate-600">
+                Routine campus issues auto-resolve instantly; college-specific requests route to the College Super Admin before ever escalating to the Platform Owner.
+              </p>
+            </div>
+          </div>
+          <div className="flex items-center gap-4 text-xs font-mono tabular-nums shrink-0">
+            <div>
+              <span className="text-slate-500">Auto-Deflected: </span>
+              <span className="font-semibold text-emerald-700">{deflectedCount}</span>
+            </div>
+            <div>
+              <span className="text-slate-500">College Admin: </span>
+              <span className="font-semibold text-amber-700">{collegeQueueCount}</span>
+            </div>
+            <div>
+              <span className="text-slate-500">Platform Escalated: </span>
+              <span className="font-semibold text-slate-900">{platformEscalatedCount}</span>
+            </div>
+          </div>
+        </div>
+
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (!ticketSubject.trim()) return;
+            submitSupportTicket({
+              category: ticketCategory,
+              subject: ticketSubject.trim(),
+              description: ticketDesc.trim() || 'Submitted via self-service helpdesk.',
+            });
+            setTicketSubject('');
+            setTicketDesc('');
+          }}
+          className="grid grid-cols-1 gap-2 md:grid-cols-12"
+        >
+          <select
+            aria-label="Support issue category"
+            value={ticketCategory}
+            onChange={(e) => setTicketCategory(e.target.value as SupportTicketCategory)}
+            className="md:col-span-3 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+          >
+            <option value="FEE_UTR">Fee Receipt / UTR Verification</option>
+            <option value="LOGIN_ACCESS">Login / Role Access Reset</option>
+            <option value="ATTENDANCE">Attendance Correction</option>
+            <option value="EXAM_HALL_TICKET">Exam Hall Ticket Block</option>
+            <option value="BACKUP_SYNC">Backup / Cloud Sync</option>
+            <option value="BUG_REPORT">System Bug / College Escalation</option>
+          </select>
+          <input
+            type="text"
+            aria-label="Support ticket subject"
+            value={ticketSubject}
+            onChange={(e) => setTicketSubject(e.target.value)}
+            placeholder="Short issue summary (e.g., How to verify student UPI UTR?)"
+            className="md:col-span-4 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs"
+          />
+          <input
+            type="text"
+            aria-label="Support ticket details"
+            value={ticketDesc}
+            onChange={(e) => setTicketDesc(e.target.value)}
+            placeholder="Details (optional)"
+            className="md:col-span-3 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs"
+          />
+          <button
+            type="submit"
+            className="md:col-span-2 rounded-lg bg-[#167c73] px-3 py-1.5 text-xs font-medium text-white hover:bg-[#11635b] whitespace-nowrap"
+          >
+            Get Instant Help
+          </button>
+        </form>
+
+        {supportTickets.length > 0 && (
+          <div className="divide-y divide-slate-200 rounded-lg border border-slate-200">
+            {supportTickets.slice(0, 10).map((tk) => (
+              <div key={tk.id} className="flex flex-col gap-2 px-4 py-3 text-xs sm:flex-row sm:items-start sm:justify-between">
+                <div className="space-y-1 min-w-0">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-semibold text-slate-900">{tk.subject}</span>
+                    <span className="font-mono text-[10px] text-slate-500">
+                      {tk.category} · {tk.createdByRole}
+                    </span>
+                    <span
+                      className={`font-mono text-[10px] font-semibold ${
+                        tk.status === 'RESOLVED'
+                          ? 'text-emerald-700'
+                          : tk.status === 'ESCALATED_PLATFORM'
+                            ? 'text-red-700'
+                            : 'text-amber-700'
+                      }`}
+                    >
+                      {tk.autoDeflected && tk.status === 'RESOLVED'
+                        ? 'AUTO-DEFLECTED'
+                        : tk.status.replace(/_/g, ' ')}
+                    </span>
+                  </div>
+                  {tk.resolutionNote && (
+                    <p className="text-slate-600">{tk.resolutionNote}</p>
+                  )}
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  {tk.status !== 'RESOLVED' && canManageGovernance && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        updateSupportTicketStatus(
+                          tk.id,
+                          'RESOLVED',
+                          `Resolved internally by ${state.activeRole}.`
+                        )
+                      }
+                      className="rounded-md border border-emerald-300 bg-emerald-50 px-2.5 py-1 text-[11px] font-medium text-emerald-800 hover:bg-emerald-100 whitespace-nowrap"
+                    >
+                      Mark Resolved
+                    </button>
+                  )}
+                  {tk.status !== 'ESCALATED_PLATFORM' && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        updateSupportTicketStatus(
+                          tk.id,
+                          'ESCALATED_PLATFORM',
+                          'Escalated to Platform Owner after college-level review.',
+                          'PLATFORM_OWNER'
+                        )
+                      }
+                      className="rounded-md border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+                    >
+                      Escalate
+                    </button>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
 
       {showDriveConfirm && (
         <div

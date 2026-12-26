@@ -11,6 +11,7 @@ import {
 } from '../../utils/erpEngine';
 import { calculateGlobalGrade } from '../../utils/globalLocale';
 import { triggerFileDownload } from '../../utils/downloads';
+import { exportTableCsv, exportTableExcel } from '../../utils/tableExport';
 import { PaginationBar } from '../PaginationBar';
 import { Wing3ExamCell } from './Wing3ExamCell';
 
@@ -285,6 +286,8 @@ export const Wing3ExamsObe: React.FC = () => {
       subtitle: `${activeExam?.name ?? 'Semester Examinations'} · ${activeTenant.name}`,
       serialNo: `HT-2026-${student.pinOrRollNo}`,
       issuedDate: new Date().toISOString().slice(0, 10),
+      photoUrl: student.photoUrl,
+      photoName: student.fullName,
       fields: [
         { label: 'Candidate Name', value: student.fullName },
         { label: 'PIN / Roll Number', value: student.pinOrRollNo },
@@ -317,6 +320,8 @@ export const Wing3ExamsObe: React.FC = () => {
       subtitle: `${activeTenant.name} · ${activeTenant.affiliation}`,
       serialNo: `TR-${activeTenant.shortCode}-${stu?.pinOrRollNo ?? primary.pinOrRollNo}`,
       issuedDate: new Date().toISOString().slice(0, 10),
+      photoUrl: stu?.photoUrl,
+      photoName: stu?.fullName ?? primary.studentName,
       fields: [
         { label: 'Student Name', value: stu?.fullName ?? primary.studentName },
         { label: terminology.rollNoLabel, value: stu?.pinOrRollNo ?? primary.pinOrRollNo },
@@ -343,7 +348,7 @@ export const Wing3ExamsObe: React.FC = () => {
     });
   };
 
-  const handleExportObeCsv = () => {
+  const handleExportObe = (format: 'csv' | 'xlsx') => {
     const headers = [
       'CO Code',
       'Description',
@@ -377,11 +382,124 @@ export const Wing3ExamsObe: React.FC = () => {
         calc.levelLabel,
       ];
     });
-    triggerFileDownload(
-      `${activeTenant.shortCode}_${regionProfile.accreditationFramework}_OBE_Attainment_CS501.csv`,
-      generateCsv(headers, rows),
-      'text/csv;charset=utf-8'
-    );
+    if (format === 'csv') {
+      exportTableCsv(`${activeTenant.shortCode}_${regionProfile.accreditationFramework}_OBE_Attainment.csv`, headers, rows);
+    } else {
+      exportTableExcel(`${activeTenant.shortCode}_${regionProfile.accreditationFramework}_OBE_Attainment.xlsx`, 'OBE Attainment', headers, rows);
+    }
+  };
+
+  const handleExportHallTickets = (format: 'csv' | 'xlsx') => {
+    const headers = ['Roll No', 'Student Name', 'Branch', 'Semester', 'Attendance %', 'Pending Fee', 'Room', 'Seat', 'Status', 'Hold Reasons'];
+    const rows = filteredEligibilityRows.map(({ student, eligibility }) => [
+      student.pinOrRollNo,
+      student.fullName,
+      deptMap.get(student.departmentId)?.code ?? '',
+      student.semester,
+      `${eligibility.attendancePct.toFixed(1)}%`,
+      eligibility.pendingFeeAmount,
+      eligibility.eligible ? eligibility.assignedRoom : 'HELD',
+      eligibility.eligible ? eligibility.assignedSeat : 'HELD',
+      eligibility.eligible ? 'ELIGIBLE' : 'HELD',
+      eligibility.holdReasons.join('; '),
+    ]);
+    if (format === 'csv') {
+      exportTableCsv(`${activeTenant.shortCode}_Hall_Ticket_Eligibility.csv`, headers, rows);
+    } else {
+      exportTableExcel(`${activeTenant.shortCode}_Hall_Ticket_Eligibility.xlsx`, 'Hall Tickets', headers, rows);
+    }
+  };
+
+  const handleExportSchedules = (format: 'csv' | 'xlsx') => {
+    const headers = ['Date', 'Session', 'Subject Code', 'Subject Name', 'Pass Marks', 'Max Marks', 'Hall / Room'];
+    const rows = state.examSchedules.map((sch) => {
+      const sub = subjectMap.get(sch.subjectId);
+      return [sch.examDate, sch.session, sub?.code ?? sch.subjectId, sub?.name ?? '', sch.passMarks, sch.maxMarks, sch.roomNo];
+    });
+    if (format === 'csv') {
+      exportTableCsv(`${activeTenant.shortCode}_Exam_Schedules.csv`, headers, rows);
+    } else {
+      exportTableExcel(`${activeTenant.shortCode}_Exam_Schedules.xlsx`, 'Exam Schedules', headers, rows);
+    }
+  };
+
+  const handleExportGradebook = (format: 'csv' | 'xlsx') => {
+    if (!activeSchedule) return;
+    const subCode = subjectMap.get(activeSchedule.subjectId)?.code ?? 'EXAM';
+    const headers = ['Roll No', 'Student Name', 'Branch', 'Marks', 'Max Marks', 'Absent', 'Grade', 'Result', 'Moderated By'];
+    const rows = filteredGradebookStudents.map((stu) => {
+      const mk = scheduleMarksMap.get(stu.id);
+      const val = mk?.marksObtained ?? 0;
+      const calc = calculateGlobalGrade(val, activeSchedule.maxMarks, activeSchedule.passMarks, Boolean(mk?.isAbsent), regionProfile.gradingScale);
+      return [
+        stu.pinOrRollNo,
+        stu.fullName,
+        deptMap.get(stu.departmentId)?.code ?? '',
+        mk?.isAbsent ? 'AB' : val,
+        activeSchedule.maxMarks,
+        mk?.isAbsent ? 'Yes' : 'No',
+        calc.grade,
+        calc.passed ? 'PASS' : 'FAIL',
+        mk?.moderatedBy ?? '',
+      ];
+    });
+    if (format === 'csv') {
+      exportTableCsv(`${activeTenant.shortCode}_Marks_${subCode}.csv`, headers, rows);
+    } else {
+      exportTableExcel(`${activeTenant.shortCode}_Marks_${subCode}.xlsx`, `Marks ${subCode}`, headers, rows);
+    }
+  };
+
+  const handleExportTranscripts = (format: 'csv' | 'xlsx') => {
+    const headers = ['Academic Year', 'Roll No', 'Student Name', 'Branch', 'Term', 'Attendance %', 'CGPA', 'Outcome', 'Subjects'];
+    const rows = filteredTranscripts.map((t) => [
+      t.academicYear,
+      t.pinOrRollNo,
+      t.studentName,
+      deptMap.get(t.departmentId)?.code ?? t.departmentId,
+      t.semester,
+      `${t.attendancePct.toFixed(1)}%`,
+      t.cgpa.toFixed(2),
+      t.outcome,
+      t.subjectGrades.map((g) => `${g.subjectCode}:${g.grade}(${g.totalMarks})`).join('; '),
+    ]);
+    if (format === 'csv') {
+      exportTableCsv(`${activeTenant.shortCode}_Transcript_Archive.csv`, headers, rows);
+    } else {
+      exportTableExcel(`${activeTenant.shortCode}_Transcript_Archive.xlsx`, 'Transcripts', headers, rows);
+    }
+  };
+
+  const handleExportBacklogs = (format: 'csv' | 'xlsx') => {
+    const headers = ['Roll No', 'Student Name', 'Subject', 'Exam Session', 'Fee Paid', 'Status'];
+    const rows = state.backlogRegistrations
+      .filter((b) => !scopedStudentId || b.studentId === scopedStudentId)
+      .map((b) => {
+        const stu = studentMap.get(b.studentId);
+        const sub = subjectMap.get(b.subjectId);
+        return [stu?.pinOrRollNo ?? '', stu?.fullName ?? b.studentId, `${sub?.code ?? ''} ${sub?.name ?? ''}`.trim(), b.examName, b.feePaid ? 'Paid' : 'Unpaid', b.status];
+      });
+    if (format === 'csv') {
+      exportTableCsv(`${activeTenant.shortCode}_Backlogs.csv`, headers, rows);
+    } else {
+      exportTableExcel(`${activeTenant.shortCode}_Backlogs.xlsx`, 'Backlogs', headers, rows);
+    }
+  };
+
+  const handleExportRechecks = (format: 'csv' | 'xlsx') => {
+    const headers = ['Kind', 'Roll No', 'Student Name', 'Subject', 'Old Marks', 'New Marks', 'Status', 'Notes'];
+    const rows = state.examRechecks
+      .filter((r) => !scopedStudentId || r.studentId === scopedStudentId)
+      .map((r) => {
+        const stu = studentMap.get(r.studentId);
+        const sub = subjectMap.get(r.subjectId);
+        return [r.kind, stu?.pinOrRollNo ?? '', stu?.fullName ?? r.studentId, sub?.code ?? r.subjectId, r.oldMarks, r.newMarks ?? '', r.status, r.notes];
+      });
+    if (format === 'csv') {
+      exportTableCsv(`${activeTenant.shortCode}_Exam_Rechecks.csv`, headers, rows);
+    } else {
+      exportTableExcel(`${activeTenant.shortCode}_Exam_Rechecks.xlsx`, 'Exam Rechecks', headers, rows);
+    }
   };
 
   const mcqScore = state.onlineQuestions.reduce(
@@ -750,10 +868,28 @@ export const Wing3ExamsObe: React.FC = () => {
           </section>
 
           <section className="lg:col-span-7 rounded-xl border border-slate-200 bg-white overflow-hidden">
-            <div className="border-b border-slate-200 px-5 py-4">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 px-5 py-4">
               <h2 className="text-base font-semibold text-slate-900">
                 Subject Exam Timetable ({state.examSchedules.length})
               </h2>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => handleExportSchedules('csv')}
+                  className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+                >
+                  <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                  CSV
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleExportSchedules('xlsx')}
+                  className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+                >
+                  <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                  Excel
+                </button>
+              </div>
             </div>
             <div className="overflow-x-auto">
               <table className="w-full text-left text-sm">
@@ -904,6 +1040,22 @@ export const Wing3ExamsObe: React.FC = () => {
                     </button>
                   ))}
                 </div>
+                <button
+                  type="button"
+                  onClick={() => handleExportHallTickets('csv')}
+                  className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+                >
+                  <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                  CSV
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleExportHallTickets('xlsx')}
+                  className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+                >
+                  <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                  Excel
+                </button>
               </div>
             </div>
             <div className="overflow-x-auto">
@@ -1025,6 +1177,22 @@ export const Wing3ExamsObe: React.FC = () => {
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => handleExportGradebook('csv')}
+                className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap shrink-0"
+              >
+                <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                CSV
+              </button>
+              <button
+                type="button"
+                onClick={() => handleExportGradebook('xlsx')}
+                className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap shrink-0"
+              >
+                <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                Excel
+              </button>
               <button
                 type="button"
                 onClick={() => setShowMarksCsv((v) => !v)}
@@ -1263,16 +1431,34 @@ export const Wing3ExamsObe: React.FC = () => {
                 Auto-archived during Year-End Rollover in Settings.
               </p>
             </div>
-            <div className="relative">
-              <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
-              <input
-                type="search"
-                aria-label="Search historical transcripts"
-                value={trSearch}
-                onChange={(e) => setTrSearch(e.target.value)}
-                placeholder="Roll No, Name, or Year..."
-                className="w-56 rounded-lg border border-slate-300 bg-white py-1.5 pl-8 pr-2.5 text-xs text-slate-900"
-              />
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="relative">
+                <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                <input
+                  type="search"
+                  aria-label="Search historical transcripts"
+                  value={trSearch}
+                  onChange={(e) => setTrSearch(e.target.value)}
+                  placeholder="Roll No, Name, or Year..."
+                  className="w-52 rounded-lg border border-slate-300 bg-white py-1.5 pl-8 pr-2.5 text-xs text-slate-900"
+                />
+              </div>
+              <button
+                type="button"
+                onClick={() => handleExportTranscripts('csv')}
+                className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+              >
+                <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                CSV
+              </button>
+              <button
+                type="button"
+                onClick={() => handleExportTranscripts('xlsx')}
+                className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+              >
+                <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                Excel
+              </button>
             </div>
           </div>
           <div className="overflow-x-auto">
@@ -1386,14 +1572,24 @@ export const Wing3ExamsObe: React.FC = () => {
                   Adjust Direct or Indirect attainment scores (0–3 scale) to simulate {regionProfile.accreditationShort} accreditation audit outputs.
                 </p>
               </div>
-              <button
-                type="button"
-                onClick={handleExportObeCsv}
-                className="inline-flex items-center gap-2 rounded-lg border border-slate-300 bg-white px-3.5 py-1.5 text-xs font-medium text-slate-800 hover:bg-slate-50 whitespace-nowrap shrink-0"
-              >
-                <Download className="h-3.5 w-3.5" aria-hidden="true" />
-                Export {regionProfile.accreditationShort} Audit CSV
-              </button>
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => handleExportObe('csv')}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-800 hover:bg-slate-50 whitespace-nowrap"
+                >
+                  <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                  {regionProfile.accreditationShort} CSV
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleExportObe('xlsx')}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-800 hover:bg-slate-50 whitespace-nowrap"
+                >
+                  <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                  Excel
+                </button>
+              </div>
             </div>
             <div className="overflow-x-auto">
               <table className="w-full text-left text-xs">
@@ -1579,11 +1775,31 @@ export const Wing3ExamsObe: React.FC = () => {
       {tab === 'BACKLOGS' && (
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
           <section className="lg:col-span-6 rounded-xl border border-slate-200 bg-white overflow-hidden">
-            <div className="border-b border-slate-200 px-5 py-4">
-              <h2 className="text-base font-semibold text-slate-900">Re-Exam / Backlog Form</h2>
-              <p className="text-xs text-slate-500">
-                Register subjects for supplementary or re-exam and track clearance.
-              </p>
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 px-5 py-4">
+              <div>
+                <h2 className="text-base font-semibold text-slate-900">Re-Exam / Backlog Form</h2>
+                <p className="text-xs text-slate-500">
+                  Register subjects for supplementary or re-exam and track clearance.
+                </p>
+              </div>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => handleExportBacklogs('csv')}
+                  className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+                >
+                  <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                  CSV
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleExportBacklogs('xlsx')}
+                  className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+                >
+                  <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                  Excel
+                </button>
+              </div>
             </div>
             <form
               onSubmit={(e) => {
@@ -1709,13 +1925,33 @@ export const Wing3ExamsObe: React.FC = () => {
           </section>
 
           <section className="lg:col-span-6 rounded-xl border border-slate-200 bg-white overflow-hidden">
-            <div className="border-b border-slate-200 px-5 py-4">
-              <h2 className="text-base font-semibold text-slate-900">
-                Paper Recheck / Exam Report
-              </h2>
-              <p className="text-xs text-slate-500">
-                Log paper recheck requests or exam hall reports and record final marks.
-              </p>
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 px-5 py-4">
+              <div>
+                <h2 className="text-base font-semibold text-slate-900">
+                  Paper Recheck / Exam Report
+                </h2>
+                <p className="text-xs text-slate-500">
+                  Log paper recheck requests or exam hall reports and record final marks.
+                </p>
+              </div>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => handleExportRechecks('csv')}
+                  className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+                >
+                  <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                  CSV
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleExportRechecks('xlsx')}
+                  className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+                >
+                  <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                  Excel
+                </button>
+              </div>
             </div>
             <form
               onSubmit={(e) => {

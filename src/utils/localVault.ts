@@ -1,12 +1,12 @@
 import { ErpState } from '../types/erp';
 import { BACKUP_SCHEMA_VERSION, computeIntegrityChecksum } from './dataContinuity';
 
-const DB_NAME = 'classturn_crashproof_vault_v1';
+const DB_NAME = 'classturn_prod_vault_v1';
 const DB_VERSION = 1;
 const STORE_LATEST = 'latest';
 const STORE_CHECKPOINTS = 'checkpoints';
 const MAX_CHECKPOINTS = 6;
-export const LOCAL_STORAGE_KEY = 'classturn_erp_state_v4';
+export const LOCAL_STORAGE_KEY = 'classturn_erp_prod_v1';
 
 export interface VaultCheckpointMeta {
   id: string;

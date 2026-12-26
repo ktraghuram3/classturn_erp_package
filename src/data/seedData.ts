@@ -25,6 +25,7 @@ import {
   ExamSchedule,
   FacilityBooking,
   FeePayment,
+  FeeRefund,
   FeeStructure,
   GateMaterialLog,
   GateVisitor,
@@ -72,7 +73,8 @@ import {
   generateClashFreeTimetable,
 } from '../utils/erpEngine';
 import { DEFAULT_TIMETABLE_CONFIG } from '../utils/timetableSolver';
-import { DEFAULT_EXAM_ROOMS } from '../utils/examCellSolver';
+import { DEFAULT_EXAM_BOARD_HEADER, DEFAULT_EXAM_ROOMS } from '../utils/examCellSolver';
+import { pickStaffPortraitKey, pickStudentPortraitKey } from '../utils/avatarResolver';
 
 export const DEFAULT_WING_SUBSCRIPTIONS: WingSubscription[] = [
   {
@@ -206,17 +208,17 @@ export function createInitialSeedState(): ErpState {
     { id: 'dept-eee', code: 'EEE', name: 'Electrical & Electronics', hodName: 'Dr. Venkataramana Murthy', intake: 85 },
   ];
 
-  // 2. EMPLOYEES (58 realistic campus staff across all 9 Staff Groups: Teaching, Labs, Office, Library, Hostel, Transport, Security, Maintenance, Housekeeping)
+  // 2. EMPLOYEES (68 unique campus staff across all 9 Staff Groups and every ERP role)
   const employees: Employee[] = [
     // CSE Faculty (preserved IDs emp-1..emp-7)
-    { id: 'emp-1', employeeCode: 'FAC-CSE-01', fullName: 'Dr. Ramesh Babu', departmentId: 'dept-cse', staffGroup: 'Teaching', employmentType: 'Permanent', designation: 'Professor (HOD)', joiningDate: '2016-06-15', qualification: 'Ph.D. (CSE), IIT Madras', email: 'ramesh.hod@svpei.edu.in', phone: '+91 98480 90011', basicSalary: 68000, da: 20400, hra: 13600, pf: 1800, pt: 200, tds: 6500, fdpCount: 14, isActive: true },
-    { id: 'emp-2', employeeCode: 'FAC-CSE-02', fullName: 'Prof. Swathi Krishnan', departmentId: 'dept-cse', staffGroup: 'Teaching', employmentType: 'Permanent', designation: 'Associate Professor', joiningDate: '2019-07-01', qualification: 'M.Tech (CSE), NIT Warangal', email: 'swathi.k@svpei.edu.in', phone: '+91 98480 90012', basicSalary: 52000, da: 15600, hra: 10400, pf: 1800, pt: 200, tds: 3200, fdpCount: 9, isActive: true },
-    { id: 'emp-3', employeeCode: 'FAC-CSE-03', fullName: 'Sri Praveen Kumar', departmentId: 'dept-cse', staffGroup: 'Teaching', employmentType: 'Permanent', designation: 'Assistant Professor', joiningDate: '2022-08-10', qualification: 'M.Tech (Networks)', email: 'praveen.k@svpei.edu.in', phone: '+91 98480 90013', basicSalary: 42000, da: 12600, hra: 8400, pf: 1800, pt: 200, tds: 1500, fdpCount: 5, isActive: true },
+    { id: 'emp-1', employeeCode: 'FAC-CSE-01', fullName: 'Dr. Ramesh Babu', departmentId: 'dept-cse', staffGroup: 'Teaching', employmentType: 'Permanent', designation: 'Professor (HOD)', joiningDate: '2016-06-15', qualification: 'Ph.D. (CSE), IIT Madras', email: 'ramesh.hod@svpei.edu.in', phone: '+91 98480 90011', basicSalary: 68000, da: 20400, hra: 13600, pf: 1800, pt: 200, tds: 6500, fdpCount: 14, photoUrl: pickStaffPortraitKey('Dr. Ramesh Babu', 'Professor (HOD)', 'Teaching'), isActive: true },
+    { id: 'emp-2', employeeCode: 'FAC-CSE-02', fullName: 'Prof. Swathi Krishnan', departmentId: 'dept-cse', staffGroup: 'Teaching', employmentType: 'Permanent', designation: 'Associate Professor', joiningDate: '2019-07-01', qualification: 'M.Tech (CSE), NIT Warangal', email: 'swathi.k@svpei.edu.in', phone: '+91 98480 90012', basicSalary: 52000, da: 15600, hra: 10400, pf: 1800, pt: 200, tds: 3200, fdpCount: 9, photoUrl: pickStaffPortraitKey('Prof. Swathi Krishnan', 'Associate Professor', 'Teaching'), isActive: true },
+    { id: 'emp-3', employeeCode: 'FAC-CSE-03', fullName: 'Sri Praveen Kumar', departmentId: 'dept-cse', staffGroup: 'Teaching', employmentType: 'Permanent', designation: 'Assistant Professor', joiningDate: '2022-08-10', qualification: 'M.Tech (Networks)', email: 'praveen.k@svpei.edu.in', phone: '+91 98480 90013', basicSalary: 42000, da: 12600, hra: 8400, pf: 1800, pt: 200, tds: 1500, fdpCount: 5, photoUrl: pickStaffPortraitKey('Sri Praveen Kumar', 'Assistant Professor', 'Teaching'), isActive: true },
     // ECE HOD (emp-4), MECH HOD (emp-5), CIVIL HOD (emp-6), EEE HOD (emp-7)
-    { id: 'emp-4', employeeCode: 'FAC-ECE-01', fullName: 'Prof. Lakshmi Narayana', departmentId: 'dept-ece', staffGroup: 'Teaching', employmentType: 'Permanent', designation: 'Professor (HOD)', joiningDate: '2015-06-01', qualification: 'Ph.D. (VLSI), SVU', email: 'lakshmi.ece@svpei.edu.in', phone: '+91 98480 90014', basicSalary: 66000, da: 19800, hra: 13200, pf: 1800, pt: 200, tds: 6100, fdpCount: 16, isActive: true },
-    { id: 'emp-5', employeeCode: 'FAC-MECH-01', fullName: 'Dr. Suresh Kumar', departmentId: 'dept-mech', staffGroup: 'Teaching', employmentType: 'Permanent', designation: 'Professor (HOD)', joiningDate: '2017-01-12', qualification: 'Ph.D. (Thermal Engg)', email: 'suresh.mech@svpei.edu.in', phone: '+91 98480 90015', basicSalary: 64000, da: 19200, hra: 12800, pf: 1800, pt: 200, tds: 5800, fdpCount: 11, isActive: true },
-    { id: 'emp-6', employeeCode: 'FAC-CIV-01', fullName: 'Prof. Padmavathi Devi', departmentId: 'dept-civil', staffGroup: 'Teaching', employmentType: 'Permanent', designation: 'Professor (HOD)', joiningDate: '2016-07-04', qualification: 'Ph.D. (Structural Engg)', email: 'padmavathi.civil@svpei.edu.in', phone: '+91 98480 90016', basicSalary: 65000, da: 19500, hra: 13000, pf: 1800, pt: 200, tds: 5900, fdpCount: 13, isActive: true },
-    { id: 'emp-7', employeeCode: 'FAC-EEE-01', fullName: 'Dr. Venkataramana Murthy', departmentId: 'dept-eee', staffGroup: 'Teaching', employmentType: 'Permanent', designation: 'Professor (HOD)', joiningDate: '2015-08-20', qualification: 'Ph.D. (Power Systems)', email: 'venkat.eee@svpei.edu.in', phone: '+91 98480 90017', basicSalary: 66000, da: 19800, hra: 13200, pf: 1800, pt: 200, tds: 6100, fdpCount: 15, isActive: true },
+    { id: 'emp-4', employeeCode: 'FAC-ECE-01', fullName: 'Prof. Lakshmi Narayana', departmentId: 'dept-ece', staffGroup: 'Teaching', employmentType: 'Permanent', designation: 'Professor (HOD)', joiningDate: '2015-06-01', qualification: 'Ph.D. (VLSI), SVU', email: 'lakshmi.ece@svpei.edu.in', phone: '+91 98480 90014', basicSalary: 66000, da: 19800, hra: 13200, pf: 1800, pt: 200, tds: 6100, fdpCount: 16, photoUrl: pickStaffPortraitKey('Prof. Lakshmi Narayana', 'Professor (HOD)', 'Teaching'), isActive: true },
+    { id: 'emp-5', employeeCode: 'FAC-MECH-01', fullName: 'Dr. Suresh Kumar', departmentId: 'dept-mech', staffGroup: 'Teaching', employmentType: 'Permanent', designation: 'Professor (HOD)', joiningDate: '2017-01-12', qualification: 'Ph.D. (Thermal Engg)', email: 'suresh.mech@svpei.edu.in', phone: '+91 98480 90015', basicSalary: 64000, da: 19200, hra: 12800, pf: 1800, pt: 200, tds: 5800, fdpCount: 11, photoUrl: pickStaffPortraitKey('Dr. Suresh Kumar', 'Professor (HOD)', 'Teaching'), isActive: true },
+    { id: 'emp-6', employeeCode: 'FAC-CIV-01', fullName: 'Prof. Padmavathi Devi', departmentId: 'dept-civil', staffGroup: 'Teaching', employmentType: 'Permanent', designation: 'Professor (HOD)', joiningDate: '2016-07-04', qualification: 'Ph.D. (Structural Engg)', email: 'padmavathi.civil@svpei.edu.in', phone: '+91 98480 90016', basicSalary: 65000, da: 19500, hra: 13000, pf: 1800, pt: 200, tds: 5900, fdpCount: 13, photoUrl: pickStaffPortraitKey('Prof. Padmavathi Devi', 'Professor (HOD)', 'Teaching'), isActive: true },
+    { id: 'emp-7', employeeCode: 'FAC-EEE-01', fullName: 'Dr. Venkataramana Murthy', departmentId: 'dept-eee', staffGroup: 'Teaching', employmentType: 'Permanent', designation: 'Professor (HOD)', joiningDate: '2015-08-20', qualification: 'Ph.D. (Power Systems)', email: 'venkat.eee@svpei.edu.in', phone: '+91 98480 90017', basicSalary: 66000, da: 19800, hra: 13200, pf: 1800, pt: 200, tds: 6100, fdpCount: 15, photoUrl: pickStaffPortraitKey('Dr. Venkataramana Murthy', 'Professor (HOD)', 'Teaching'), isActive: true },
   ];
 
   const extraStaffSpecs: Array<{
@@ -289,6 +291,17 @@ export function createInitialSeedState(): ErpState {
     { code: 'HSK-STF-01', name: 'Smt. K. Parvathamma', deptId: '', group: 'Housekeeping', employment: 'Outsourced', role: 'Housekeeping Staff', qual: 'Campus Trained', basic: 14000, join: '2020-02-01' },
     { code: 'HSK-SAN-01', name: 'Sri M. Eswaraiah', deptId: '', group: 'Housekeeping', employment: 'Outsourced', role: 'Sanitation Staff', qual: 'Campus Trained', basic: 14000, join: '2020-02-01' },
     { code: 'HSK-GRD-01', name: 'Sri Y. Chinnappa', deptId: '', group: 'Housekeeping', role: 'Gardener', qual: 'Horticulture Trained', basic: 15000, join: '2019-06-18' },
+    // Dedicated Leadership, Governance, Exam, Admissions, HR, Stores, IT & Sports roles (emp-59..emp-68)
+    { code: 'ADM-PRN-01', name: 'Dr. S. Venkateswara Rao', deptId: '', group: 'Office', role: 'Principal', qual: 'Ph.D. (Engineering), IIT Kharagpur', basic: 95000, join: '2014-06-01' },
+    { code: 'SYS-ADM-01', name: 'Sri Harsha Chaitanya K', deptId: '', group: 'Office', role: 'System Administrator', qual: 'M.Tech (IT Systems)', basic: 58000, join: '2019-04-15' },
+    { code: 'EXM-CTL-01', name: 'Prof. K. Srinivasulu', deptId: '', group: 'Office', role: 'Controller of Examinations', qual: 'Ph.D. (Applied Math)', basic: 64000, join: '2016-07-01' },
+    { code: 'ADM-OFC-01', name: 'Smt. M. Deepika Rani', deptId: '', group: 'Office', role: 'Admissions Officer', qual: 'MBA (Education Mgmt)', basic: 41000, join: '2019-08-05' },
+    { code: 'ADM-CNS-01', name: 'Sri Venkat Prasad G', deptId: '', group: 'Office', role: 'Admissions Counselor', qual: 'MBA (Operations)', basic: 34000, join: '2021-05-10' },
+    { code: 'HRD-MGR-01', name: 'Smt. P. Sujatha Kumari', deptId: '', group: 'Office', role: 'HR & Payroll Manager', qual: 'MBA (HR), SHRM-CP', basic: 49000, join: '2017-09-01' },
+    { code: 'STR-OFC-01', name: 'Sri D. Srinivasa Murthy', deptId: '', group: 'Office', role: 'Central Stores Officer', qual: 'M.Com, PGDMM', basic: 38000, join: '2018-03-12' },
+    { code: 'MNT-ITN-01', name: 'Sri R. Rajasekhar', deptId: '', group: 'Maintenance', role: 'IT & Network Engineer', qual: 'B.Tech (ECE), CCNA', basic: 35000, join: '2020-01-18' },
+    { code: 'EVT-NSS-01', name: 'Smt. R. Annapurna', deptId: 'dept-civil', group: 'Teaching', role: 'NSS Program Officer', qual: 'M.Tech (Environmental)', basic: 43000, join: '2019-07-22' },
+    { code: 'SPT-DIR-01', name: 'Sri K. Pratap Varma', deptId: '', group: 'Office', role: 'Physical Education Director', qual: 'M.P.Ed (Sports Science)', basic: 39000, join: '2018-06-14' },
   ];
 
   extraStaffSpecs.forEach((spec, idx) => {
@@ -315,6 +328,7 @@ export function createInitialSeedState(): ErpState {
       pt: spec.basic >= 20000 ? 200 : 150,
       tds,
       fdpCount: spec.group === 'Teaching' ? 3 + Math.floor(rng() * 10) : 0,
+      photoUrl: pickStaffPortraitKey(spec.name, spec.role, spec.group),
       isActive: true,
     });
   });
@@ -358,13 +372,22 @@ export function createInitialSeedState(): ErpState {
   // 4. STUDENTS (560 enrolled students across 5 departments & semesters 1, 3, 5, 6)
   // First 6 students preserve exact showcase personas for instant testing of every cross-wing rule!
   const students: Student[] = [
-    { id: 'stu-1', pinOrRollNo: '24CSE001', apaarId: 'APAAR-8821-4012', abcId: 'ABC-901-223-411', fullName: 'Ananya Reddy', dob: '2006-04-12', gender: 'Female', bloodGroup: 'O+', departmentId: 'dept-cse', semester: 5, section: 'A', guardianName: 'Srinivas Reddy', guardianPhone: '+91 98480 11223', email: 'ananya.reddy@svpei.edu.in', cgpa: 8.94, backlogs: 0, mentorEmployeeId: 'emp-1', status: 'ACTIVE' },
-    { id: 'stu-2', pinOrRollNo: '24CSE002', apaarId: 'APAAR-8821-4019', abcId: 'ABC-901-223-419', fullName: 'Karthikeya Sharma', dob: '2006-07-09', gender: 'Male', bloodGroup: 'B+', departmentId: 'dept-cse', semester: 5, section: 'A', guardianName: 'Subrahmanya Sharma', guardianPhone: '+91 98482 33410', email: 'karthikeya.s@svpei.edu.in', cgpa: 8.12, backlogs: 0, mentorEmployeeId: 'emp-2', status: 'ACTIVE' },
-    { id: 'stu-3', pinOrRollNo: '24CSE003', apaarId: 'APAAR-8821-4027', abcId: 'ABC-901-223-427', fullName: 'Divya Sree M', dob: '2006-11-02', gender: 'Female', bloodGroup: 'A+', departmentId: 'dept-cse', semester: 5, section: 'A', guardianName: 'Murali Krishna', guardianPhone: '+91 99490 55821', email: 'divyasree.m@svpei.edu.in', cgpa: 7.45, backlogs: 1, mentorEmployeeId: 'emp-3', status: 'ACTIVE' },
-    { id: 'stu-4', pinOrRollNo: '24ECE001', apaarId: 'APAAR-8821-4104', abcId: 'ABC-901-223-504', fullName: 'Rohan Deshmukh', dob: '2006-02-18', gender: 'Male', bloodGroup: 'AB+', departmentId: 'dept-ece', semester: 5, section: 'A', guardianName: 'Pradeep Deshmukh', guardianPhone: '+91 94408 99123', email: 'rohan.d@svpei.edu.in', cgpa: 8.65, backlogs: 0, mentorEmployeeId: 'emp-4', status: 'ACTIVE' },
-    { id: 'stu-5', pinOrRollNo: '24ECE002', apaarId: 'APAAR-8821-4110', abcId: 'ABC-901-223-510', fullName: 'Meghana Goud', dob: '2006-09-25', gender: 'Female', bloodGroup: 'O-', departmentId: 'dept-ece', semester: 5, section: 'A', guardianName: 'Narasimha Goud', guardianPhone: '+91 98495 66201', email: 'meghana.g@svpei.edu.in', cgpa: 9.18, backlogs: 0, mentorEmployeeId: 'emp-13', status: 'ACTIVE' },
-    { id: 'stu-6', pinOrRollNo: '24MECH001', apaarId: 'APAAR-8821-4208', abcId: 'ABC-901-223-608', fullName: 'Arjun Nair', dob: '2006-01-30', gender: 'Male', bloodGroup: 'B-', departmentId: 'dept-mech', semester: 5, section: 'A', guardianName: 'Gopalakrishnan Nair', guardianPhone: '+91 98481 74209', email: 'arjun.nair@svpei.edu.in', cgpa: 7.82, backlogs: 0, mentorEmployeeId: 'emp-5', status: 'ACTIVE' },
+    { id: 'stu-1', pinOrRollNo: '24CSE001', apaarId: 'APAAR-8821-4012', abcId: 'ABC-901-223-411', fullName: 'Ananya Reddy', dob: '2006-04-12', gender: 'Female', bloodGroup: 'O+', departmentId: 'dept-cse', semester: 5, section: 'A', guardianName: 'Srinivas Reddy', guardianPhone: '+91 98480 11223', email: 'ananya.reddy@svpei.edu.in', cgpa: 8.94, backlogs: 0, mentorEmployeeId: 'emp-1', photoUrl: pickStudentPortraitKey('Female', 'Ananya Reddy'), status: 'ACTIVE' },
+    { id: 'stu-2', pinOrRollNo: '24CSE002', apaarId: 'APAAR-8821-4019', abcId: 'ABC-901-223-419', fullName: 'Karthikeya Sharma', dob: '2006-07-09', gender: 'Male', bloodGroup: 'B+', departmentId: 'dept-cse', semester: 5, section: 'A', guardianName: 'Subrahmanya Sharma', guardianPhone: '+91 98482 33410', email: 'karthikeya.s@svpei.edu.in', cgpa: 8.12, backlogs: 0, mentorEmployeeId: 'emp-2', photoUrl: pickStudentPortraitKey('Male', 'Karthikeya Sharma'), status: 'ACTIVE' },
+    { id: 'stu-3', pinOrRollNo: '24CSE003', apaarId: 'APAAR-8821-4027', abcId: 'ABC-901-223-427', fullName: 'Divya Sree M', dob: '2006-11-02', gender: 'Female', bloodGroup: 'A+', departmentId: 'dept-cse', semester: 5, section: 'A', guardianName: 'Murali Krishna', guardianPhone: '+91 99490 55821', email: 'divyasree.m@svpei.edu.in', cgpa: 7.45, backlogs: 1, mentorEmployeeId: 'emp-3', photoUrl: pickStudentPortraitKey('Female', 'Divya Sree M'), status: 'ACTIVE' },
+    { id: 'stu-4', pinOrRollNo: '24ECE001', apaarId: 'APAAR-8821-4104', abcId: 'ABC-901-223-504', fullName: 'Rohan Deshmukh', dob: '2006-02-18', gender: 'Male', bloodGroup: 'AB+', departmentId: 'dept-ece', semester: 5, section: 'A', guardianName: 'Pradeep Deshmukh', guardianPhone: '+91 94408 99123', email: 'rohan.d@svpei.edu.in', cgpa: 8.65, backlogs: 0, mentorEmployeeId: 'emp-4', photoUrl: pickStudentPortraitKey('Male', 'Rohan Deshmukh'), status: 'ACTIVE' },
+    { id: 'stu-5', pinOrRollNo: '24ECE002', apaarId: 'APAAR-8821-4110', abcId: 'ABC-901-223-510', fullName: 'Meghana Goud', dob: '2006-09-25', gender: 'Female', bloodGroup: 'O-', departmentId: 'dept-ece', semester: 5, section: 'A', guardianName: 'Narasimha Goud', guardianPhone: '+91 98495 66201', email: 'meghana.g@svpei.edu.in', cgpa: 9.18, backlogs: 0, mentorEmployeeId: 'emp-13', photoUrl: pickStudentPortraitKey('Female', 'Meghana Goud'), status: 'ACTIVE' },
+    { id: 'stu-6', pinOrRollNo: '24MECH001', apaarId: 'APAAR-8821-4208', abcId: 'ABC-901-223-608', fullName: 'Arjun Nair', dob: '2006-01-30', gender: 'Male', bloodGroup: 'B-', departmentId: 'dept-mech', semester: 5, section: 'A', guardianName: 'Gopalakrishnan Nair', guardianPhone: '+91 98481 74209', email: 'arjun.nair@svpei.edu.in', cgpa: 7.82, backlogs: 0, mentorEmployeeId: 'emp-5', photoUrl: pickStudentPortraitKey('Male', 'Arjun Nair'), status: 'ACTIVE' },
   ];
+
+  const usedStudentNames = new Set<string>(students.map((s) => s.fullName.toLowerCase()));
+  const deptMentors = new Map<string, string[]>();
+  for (const dept of departments) {
+    const mentors = employees
+      .filter((e) => e.departmentId === dept.id && e.staffGroup === 'Teaching')
+      .map((e) => e.id);
+    deptMentors.set(dept.id, mentors.length > 0 ? mentors : ['emp-1']);
+  }
 
   const deptQuotas: Array<{ deptId: string; code: string; total: number; existing: number }> = [
     { deptId: 'dept-cse', code: 'CSE', total: 140, existing: 3 },
@@ -378,6 +401,7 @@ export function createInitialSeedState(): ErpState {
   let globalSeq = 7;
   for (const dq of deptQuotas) {
     const remaining = dq.total - dq.existing;
+    const mentors = deptMentors.get(dq.deptId) ?? ['emp-1'];
     for (let i = 0; i < remaining; i++) {
       const deptSeq = dq.existing + i + 1;
       const ratio = i / remaining;
@@ -385,10 +409,24 @@ export function createInitialSeedState(): ErpState {
       const yearPrefix = semester === 1 ? '26' : semester === 3 ? '25' : semester === 5 ? '24' : '23';
       const section = deptSeq % 2 === 1 ? 'A' : 'B';
       const isFemale = rng() < 0.44;
-      const firstName = isFemale
-        ? FEMALE_FIRST_NAMES[Math.floor(rng() * FEMALE_FIRST_NAMES.length)]
-        : MALE_FIRST_NAMES[Math.floor(rng() * MALE_FIRST_NAMES.length)];
-      const lastName = LAST_NAMES[Math.floor(rng() * LAST_NAMES.length)];
+      const firstPool = isFemale ? FEMALE_FIRST_NAMES : MALE_FIRST_NAMES;
+      let fnIdx = Math.floor(rng() * firstPool.length);
+      let lnIdx = Math.floor(rng() * LAST_NAMES.length);
+      let fullName = `${firstPool[fnIdx]} ${LAST_NAMES[lnIdx]}`;
+      let attempts = 0;
+      while (usedStudentNames.has(fullName.toLowerCase()) && attempts < 200) {
+        fnIdx = (fnIdx + 1) % firstPool.length;
+        if (fnIdx === 0) lnIdx = (lnIdx + 1) % LAST_NAMES.length;
+        fullName = `${firstPool[fnIdx]} ${LAST_NAMES[lnIdx]}`;
+        attempts++;
+      }
+      if (usedStudentNames.has(fullName.toLowerCase())) {
+        const middleInitial = String.fromCharCode(65 + (globalSeq % 26));
+        fullName = `${firstPool[fnIdx]} ${middleInitial}. ${LAST_NAMES[lnIdx]}`;
+      }
+      usedStudentNames.add(fullName.toLowerCase());
+
+      const lastName = LAST_NAMES[lnIdx];
       const guardianFirst = GUARDIAN_FIRST_NAMES[Math.floor(rng() * GUARDIAN_FIRST_NAMES.length)];
       const rollNo = `${yearPrefix}${dq.code}${String(deptSeq).padStart(3, '0')}`;
       const birthYear = semester === 1 ? 2008 : semester === 3 ? 2007 : semester === 5 ? 2006 : 2005;
@@ -398,15 +436,16 @@ export function createInitialSeedState(): ErpState {
       const cgpa = Math.round(cgpaRaw * 100) / 100;
       const backlogs = cgpa < 6.7 ? (rng() < 0.5 ? 2 : 1) : cgpa < 7.3 && rng() < 0.25 ? 1 : 0;
       const status: Student['status'] = globalSeq % 70 === 0 ? 'DETAINED' : 'ACTIVE';
+      const gender: Student['gender'] = isFemale ? 'Female' : 'Male';
 
       students.push({
         id: `stu-${globalSeq}`,
         pinOrRollNo: rollNo,
         apaarId: `APAAR-88${yearPrefix}-${String(4100 + globalSeq)}`,
         abcId: `ABC-901-${yearPrefix}0-${String(100 + globalSeq)}`,
-        fullName: `${firstName} ${lastName}`,
+        fullName,
         dob: `${birthYear}-${birthMonth}-${birthDay}`,
-        gender: isFemale ? 'Female' : 'Male',
+        gender,
         bloodGroup: BLOOD_GROUPS[globalSeq % BLOOD_GROUPS.length],
         departmentId: dq.deptId,
         semester,
@@ -416,6 +455,8 @@ export function createInitialSeedState(): ErpState {
         email: `${rollNo.toLowerCase()}@svpei.edu.in`,
         cgpa,
         backlogs,
+        mentorEmployeeId: mentors[i % mentors.length],
+        photoUrl: pickStudentPortraitKey(gender, fullName),
         status,
       });
       globalSeq++;
@@ -484,12 +525,12 @@ export function createInitialSeedState(): ErpState {
   // 6. WING 1: 65 ENQUIRIES, 28 ADMISSIONS, 18 ISSUED CERTIFICATES
   const enquirySources: Enquiry['source'][] = ['Website', 'Walk-in', 'Counselor', 'Entrance Exam', 'Referral'];
   const enquiryStages: EnquiryStage[] = ['NEW', 'CONTACTED', 'CAMPUS_VISIT', 'QUALIFIED', 'ADMITTED', 'REJECTED'];
-  const counselors = ['Smt. Kavitha Rao', 'Sri Venkat Prasad', 'Sri K. Narayana Swamy'];
+  const counselors = ['Smt. M. Deepika Rani', 'Sri Venkat Prasad G', 'Smt. Kavitha Rao'];
   const enquiries: Enquiry[] = [
-    { id: 'enq-1', applicantName: 'Nikhil Varma', phone: '+91 98491 44512', email: 'nikhil.varma@example.in', departmentId: 'dept-cse', source: 'Website', stage: 'QUALIFIED', counselorName: 'Smt. Kavitha Rao', nextFollowupDate: '2026-12-26', notes: 'POLYCET rank 1,840. Interested in CSE hostel seat.', createdAt: '2026-12-18' },
-    { id: 'enq-2', applicantName: 'Harshitha Naidu', phone: '+91 97012 88321', email: 'harshitha.n@example.in', departmentId: 'dept-ece', source: 'Walk-in', stage: 'CAMPUS_VISIT', counselorName: 'Sri Venkat Prasad', nextFollowupDate: '2026-12-27', notes: 'Visited VLSI lab with parents; requested fee reimbursement details.', createdAt: '2026-12-20' },
+    { id: 'enq-1', applicantName: 'Nikhil Varma', phone: '+91 98491 44512', email: 'nikhil.varma@example.in', departmentId: 'dept-cse', source: 'Website', stage: 'QUALIFIED', counselorName: 'Smt. M. Deepika Rani', nextFollowupDate: '2026-12-26', notes: 'POLYCET rank 1,840. Interested in CSE hostel seat.', createdAt: '2026-12-18' },
+    { id: 'enq-2', applicantName: 'Harshitha Naidu', phone: '+91 97012 88321', email: 'harshitha.n@example.in', departmentId: 'dept-ece', source: 'Walk-in', stage: 'CAMPUS_VISIT', counselorName: 'Sri Venkat Prasad G', nextFollowupDate: '2026-12-27', notes: 'Visited VLSI lab with parents; requested fee reimbursement details.', createdAt: '2026-12-20' },
     { id: 'enq-3', applicantName: 'Mohammed Faizan', phone: '+91 90004 22198', email: 'faizan.m@example.in', departmentId: 'dept-mech', source: 'Entrance Exam', stage: 'CONTACTED', counselorName: 'Smt. Kavitha Rao', nextFollowupDate: '2026-12-28', notes: 'Awaiting SSC marks memo verification.', createdAt: '2026-12-21' },
-    { id: 'enq-4', applicantName: 'Sai Charan Teja', phone: '+91 94401 77611', email: 'saicharan@example.in', departmentId: 'dept-cse', source: 'Referral', stage: 'NEW', counselorName: 'Sri Venkat Prasad', nextFollowupDate: '2026-12-25', notes: 'Referred by 2024 alumni batch.', createdAt: '2026-12-23' },
+    { id: 'enq-4', applicantName: 'Sai Charan Teja', phone: '+91 94401 77611', email: 'saicharan@example.in', departmentId: 'dept-cse', source: 'Referral', stage: 'NEW', counselorName: 'Sri Venkat Prasad G', nextFollowupDate: '2026-12-25', notes: 'Referred by 2024 alumni batch.', createdAt: '2026-12-23' },
   ];
   for (let i = 5; i <= 65; i++) {
     const isFemale = rng() < 0.45;
@@ -570,14 +611,14 @@ export function createInitialSeedState(): ErpState {
     { id: 'asgn-2', subjectId: 'sub-cs502', title: 'CPU Scheduling Simulator (SJF & Round Robin)', description: 'Implement preemptive Round Robin and compare average turnaround time across 5 process traces.', virtualLabUrl: 'https://labs.classturn.edu/os-studio/scheduler', dueDate: '2027-01-04', maxMarks: 25, submissionsCount: 109, totalStudents: 140 },
     { id: 'asgn-3', subjectId: 'sub-cs503', title: 'Subnetting & Wireshark TCP Handshake Analysis', description: 'Capture and annotate 3-way handshake and congestion window growth using Wireshark.', virtualLabUrl: 'https://labs.classturn.edu/net-lab/tcp', dueDate: '2027-01-06', maxMarks: 20, submissionsCount: 124, totalStudents: 140 },
     { id: 'asgn-4', subjectId: 'sub-ec501', title: 'CMOS Inverter Stick Diagram & SPICE Delay Sweep', description: 'Simulate 45nm CMOS inverter rise/fall delay across load capacitances.', virtualLabUrl: 'https://labs.classturn.edu/vlsi/cmos', dueDate: '2026-12-31', maxMarks: 25, submissionsCount: 108, totalStudents: 130 },
-    { id: 'asgn-5', subjectId: 'sub-ec502', title: 'FIR Low-Pass Filter Design in MATLAB / Octave', description: 'Compare Hamming vs Kaiser window frequency responses for 48 kHz audio sampling.', dueDate: '2027-01-05', maxMarks: 20, submissionsCount: 97, totalStudents: 130 },
+    { id: 'asgn-5', subjectId: 'sub-ec502', title: 'FIR Low-Pass Filter Design in MATLAB / Octave', description: 'Compare Hamming vs Kaiser window frequency responses for 48 kHz audio sampling.', virtualLabUrl: 'https://labs.classturn.edu/dsp/fir-filter', dueDate: '2027-01-05', maxMarks: 20, submissionsCount: 97, totalStudents: 130 },
     { id: 'asgn-6', subjectId: 'sub-ec503', title: 'ESP32 MQTT Smart Energy Meter Telemetry', description: 'Publish real-time voltage/current JSON frames from simulated ESP32 node.', virtualLabUrl: 'https://labs.classturn.edu/iot/mqtt', dueDate: '2027-01-08', maxMarks: 20, submissionsCount: 112, totalStudents: 130 },
-    { id: 'asgn-7', subjectId: 'sub-me501', title: 'Rankine Cycle Thermal Efficiency Optimization', description: 'Evaluate reheat & regeneration stages for a 250 MW coal-fired steam plant.', dueDate: '2027-01-02', maxMarks: 20, submissionsCount: 89, totalStudents: 110 },
-    { id: 'asgn-8', subjectId: 'sub-me502', title: 'Helical Gear Tooth Stress Analysis (Lewis Equation)', description: 'Calculate module and face width for a 15 kW industrial gearbox.', dueDate: '2027-01-07', maxMarks: 25, submissionsCount: 82, totalStudents: 110 },
-    { id: 'asgn-9', subjectId: 'sub-ce501', title: 'Limit State Design of Two-Way RCC Slab (IS 456)', description: 'Compute reinforcement detailing and deflection check for a 5m x 6m classroom slab.', dueDate: '2027-01-03', maxMarks: 25, submissionsCount: 79, totalStudents: 95 },
-    { id: 'asgn-10', subjectId: 'sub-ce502', title: 'Triaxial Shear Test & Bearing Capacity Report', description: 'Determine Terzaghi safe bearing capacity from lab shear-stress readings.', dueDate: '2027-01-09', maxMarks: 20, submissionsCount: 71, totalStudents: 95 },
-    { id: 'asgn-11', subjectId: 'sub-ee501', title: 'Gauss-Seidel Load Flow Study for 5-Bus Grid', description: 'Compute bus voltages and slack bus active/reactive power losses.', dueDate: '2027-01-04', maxMarks: 25, submissionsCount: 74, totalStudents: 85 },
-    { id: 'asgn-12', subjectId: 'sub-ee502', title: 'Three-Phase PWM Inverter Harmonic Spectrum', description: 'Evaluate THD reduction with sinusoidal PWM modulation index 0.85.', dueDate: '2027-01-10', maxMarks: 20, submissionsCount: 68, totalStudents: 85 },
+    { id: 'asgn-7', subjectId: 'sub-me501', title: 'Rankine Cycle Thermal Efficiency Optimization', description: 'Evaluate reheat & regeneration stages for a 250 MW coal-fired steam plant.', virtualLabUrl: 'https://labs.classturn.edu/thermal/rankine', dueDate: '2027-01-02', maxMarks: 20, submissionsCount: 89, totalStudents: 110 },
+    { id: 'asgn-8', subjectId: 'sub-me502', title: 'Helical Gear Tooth Stress Analysis (Lewis Equation)', description: 'Calculate module and face width for a 15 kW industrial gearbox.', virtualLabUrl: 'https://labs.classturn.edu/mech/gear-stress', dueDate: '2027-01-07', maxMarks: 25, submissionsCount: 82, totalStudents: 110 },
+    { id: 'asgn-9', subjectId: 'sub-ce501', title: 'Limit State Design of Two-Way RCC Slab (IS 456)', description: 'Compute reinforcement detailing and deflection check for a 5m x 6m classroom slab.', virtualLabUrl: 'https://labs.classturn.edu/civil/rcc-slab', dueDate: '2027-01-03', maxMarks: 25, submissionsCount: 79, totalStudents: 95 },
+    { id: 'asgn-10', subjectId: 'sub-ce502', title: 'Triaxial Shear Test & Bearing Capacity Report', description: 'Determine Terzaghi safe bearing capacity from lab shear-stress readings.', virtualLabUrl: 'https://labs.classturn.edu/civil/geotech', dueDate: '2027-01-09', maxMarks: 20, submissionsCount: 71, totalStudents: 95 },
+    { id: 'asgn-11', subjectId: 'sub-ee501', title: 'Gauss-Seidel Load Flow Study for 5-Bus Grid', description: 'Compute bus voltages and slack bus active/reactive power losses.', virtualLabUrl: 'https://labs.classturn.edu/eee/load-flow', dueDate: '2027-01-04', maxMarks: 25, submissionsCount: 74, totalStudents: 85 },
+    { id: 'asgn-12', subjectId: 'sub-ee502', title: 'Three-Phase PWM Inverter Harmonic Spectrum', description: 'Evaluate THD reduction with sinusoidal PWM modulation index 0.85.', virtualLabUrl: 'https://labs.classturn.edu/eee/pwm-inverter', dueDate: '2027-01-10', maxMarks: 20, submissionsCount: 68, totalStudents: 85 },
   ];
 
   // 8. WING 3: EXAMS, 6 SCHEDULES, 560+ MARKS, 6 OBE OUTCOMES, 6 ONLINE MCQs
@@ -590,13 +631,14 @@ export function createInitialSeedState(): ErpState {
     { id: 'sch-6', examId: 'exam-sem5', subjectId: 'sub-ee501', examDate: '2027-01-08', session: 'AN', maxMarks: 100, passMarks: 40, roomNo: 'Block-B Halls 207–210' },
   ];
 
+  const hodByDeptId = new Map(departments.map((d) => [d.id, d.hodName]));
   const examMarks: ExamMark[] = [
     { id: 'mk-1', examScheduleId: 'sch-1', studentId: 'stu-1', marksObtained: 91, grade: 'O', isAbsent: false, moderatedBy: 'Dr. Ramesh Babu' },
     { id: 'mk-2', examScheduleId: 'sch-1', studentId: 'stu-2', marksObtained: 78, grade: 'A', isAbsent: false, moderatedBy: 'Dr. Ramesh Babu' },
-    { id: 'mk-3', examScheduleId: 'sch-1', studentId: 'stu-3', marksObtained: 64, grade: 'B+', isAbsent: false },
-    { id: 'mk-4', examScheduleId: 'sch-1', studentId: 'stu-4', marksObtained: 85, grade: 'A+', isAbsent: false },
-    { id: 'mk-5', examScheduleId: 'sch-1', studentId: 'stu-5', marksObtained: 94, grade: 'O', isAbsent: false },
-    { id: 'mk-6', examScheduleId: 'sch-1', studentId: 'stu-6', marksObtained: 72, grade: 'A', isAbsent: false },
+    { id: 'mk-3', examScheduleId: 'sch-1', studentId: 'stu-3', marksObtained: 64, grade: 'B+', isAbsent: false, moderatedBy: 'Dr. Ramesh Babu' },
+    { id: 'mk-4', examScheduleId: 'sch-1', studentId: 'stu-4', marksObtained: 85, grade: 'A+', isAbsent: false, moderatedBy: 'Prof. Lakshmi Narayana' },
+    { id: 'mk-5', examScheduleId: 'sch-1', studentId: 'stu-5', marksObtained: 94, grade: 'O', isAbsent: false, moderatedBy: 'Prof. Lakshmi Narayana' },
+    { id: 'mk-6', examScheduleId: 'sch-1', studentId: 'stu-6', marksObtained: 72, grade: 'A', isAbsent: false, moderatedBy: 'Dr. Suresh Kumar' },
   ];
 
   // Populate marks for all remaining 554 students in sch-1 so Gradebook & analytics are 100% populated
@@ -612,7 +654,7 @@ export function createInitialSeedState(): ErpState {
       marksObtained: rawScore,
       grade: gr.grade,
       isAbsent,
-      moderatedBy: i < 40 ? 'Dr. Ramesh Babu' : undefined,
+      moderatedBy: hodByDeptId.get(stu.departmentId) ?? 'Prof. K. Srinivasulu',
     });
   }
 
@@ -764,22 +806,22 @@ export function createInitialSeedState(): ErpState {
     { id: 'exp-18', voucherNo: 'VCH-2026-218', category: 'Medical Dispensary First-Aid Stock', vendorName: 'Apollo Pharmacy Institutional', amount: 14800, expenseDate: '2026-12-23', tallyExported: false },
   ];
 
-  // 10. WING 5: 14 EMPLOYEE LEAVES + 42 PAYROLL RUNS (DEC 2026)
+  // 10. WING 5: 14 EMPLOYEE LEAVES + 68 PAYROLL RUNS (DEC 2026)
   const employeeLeaves: EmployeeLeave[] = [
-    { id: 'lv-1', employeeId: 'emp-2', leaveType: 'CL', startDate: '2026-12-25', endDate: '2026-12-26', reason: 'Family function in Vijayawada', status: 'HOD_APPROVED' },
-    { id: 'lv-2', employeeId: 'emp-3', leaveType: 'ON_DUTY', startDate: '2026-12-28', endDate: '2026-12-29', reason: 'AICTE ATAL FDP Workshop Attendee', status: 'PENDING' },
-    { id: 'lv-3', employeeId: 'emp-14', leaveType: 'MEDICAL', startDate: '2026-12-24', endDate: '2026-12-26', reason: 'Viral fever medical rest', status: 'APPROVED', approvedBy: 'Principal' },
-    { id: 'lv-4', employeeId: 'emp-20', leaveType: 'ON_DUTY', startDate: '2026-12-27', endDate: '2026-12-28', reason: 'External Practical Examiner at JNTUA', status: 'HOD_APPROVED' },
-    { id: 'lv-5', employeeId: 'emp-26', leaveType: 'CL', startDate: '2026-12-29', endDate: '2026-12-29', reason: 'Personal bank documentation', status: 'PENDING' },
-    { id: 'lv-6', employeeId: 'emp-31', leaveType: 'EL', startDate: '2026-12-30', endDate: '2027-01-02', reason: 'Year-end family travel', status: 'HOD_APPROVED' },
-    { id: 'lv-7', employeeId: 'emp-9', leaveType: 'CL', startDate: '2026-12-18', endDate: '2026-12-19', reason: 'Home shifting', status: 'APPROVED', approvedBy: 'Principal' },
-    { id: 'lv-8', employeeId: 'emp-16', leaveType: 'ON_DUTY', startDate: '2026-12-15', endDate: '2026-12-17', reason: 'IEEE Conference Paper Presentation', status: 'APPROVED', approvedBy: 'Principal' },
-    { id: 'lv-9', employeeId: 'emp-22', leaveType: 'CL', startDate: '2026-12-22', endDate: '2026-12-22', reason: 'Medical checkup for parent', status: 'APPROVED', approvedBy: 'Principal' },
-    { id: 'lv-10', employeeId: 'emp-28', leaveType: 'MEDICAL', startDate: '2026-12-11', endDate: '2026-12-12', reason: 'Migraine recovery', status: 'APPROVED', approvedBy: 'Principal' },
-    { id: 'lv-11', employeeId: 'emp-33', leaveType: 'CL', startDate: '2026-12-26', endDate: '2026-12-27', reason: 'Sister wedding preparation', status: 'PENDING' },
-    { id: 'lv-12', employeeId: 'emp-36', leaveType: 'CL', startDate: '2026-12-20', endDate: '2026-12-20', reason: 'Urgent domestic work', status: 'REJECTED', approvedBy: 'Principal' },
-    { id: 'lv-13', employeeId: 'emp-11', leaveType: 'ON_DUTY', startDate: '2026-12-28', endDate: '2026-12-30', reason: 'SBTET Question Paper Scrutiny', status: 'HOD_APPROVED' },
-    { id: 'lv-14', employeeId: 'emp-18', leaveType: 'CL', startDate: '2026-12-29', endDate: '2026-12-30', reason: 'Personal travel', status: 'PENDING' },
+    { id: 'lv-1', employeeId: 'emp-2', leaveType: 'CL', startDate: '2026-12-25', endDate: '2026-12-26', reason: 'Family function in Vijayawada', status: 'HOD_APPROVED', approvedBy: 'Dr. Ramesh Babu' },
+    { id: 'lv-2', employeeId: 'emp-3', leaveType: 'ON_DUTY', startDate: '2026-12-28', endDate: '2026-12-29', reason: 'AICTE ATAL FDP Workshop Attendee', status: 'PENDING', approvedBy: 'Awaiting HOD Review' },
+    { id: 'lv-3', employeeId: 'emp-14', leaveType: 'MEDICAL', startDate: '2026-12-24', endDate: '2026-12-26', reason: 'Viral fever medical rest', status: 'APPROVED', approvedBy: 'Dr. S. Venkateswara Rao (Principal)' },
+    { id: 'lv-4', employeeId: 'emp-20', leaveType: 'ON_DUTY', startDate: '2026-12-27', endDate: '2026-12-28', reason: 'External Practical Examiner at JNTUA', status: 'HOD_APPROVED', approvedBy: 'Dr. Suresh Kumar' },
+    { id: 'lv-5', employeeId: 'emp-26', leaveType: 'CL', startDate: '2026-12-29', endDate: '2026-12-29', reason: 'Personal bank documentation', status: 'PENDING', approvedBy: 'Awaiting HOD Review' },
+    { id: 'lv-6', employeeId: 'emp-31', leaveType: 'EL', startDate: '2026-12-30', endDate: '2027-01-02', reason: 'Year-end family travel', status: 'HOD_APPROVED', approvedBy: 'Dr. Venkataramana Murthy' },
+    { id: 'lv-7', employeeId: 'emp-9', leaveType: 'CL', startDate: '2026-12-18', endDate: '2026-12-19', reason: 'Home shifting', status: 'APPROVED', approvedBy: 'Dr. S. Venkateswara Rao (Principal)' },
+    { id: 'lv-8', employeeId: 'emp-16', leaveType: 'ON_DUTY', startDate: '2026-12-15', endDate: '2026-12-17', reason: 'IEEE Conference Paper Presentation', status: 'APPROVED', approvedBy: 'Dr. S. Venkateswara Rao (Principal)' },
+    { id: 'lv-9', employeeId: 'emp-22', leaveType: 'CL', startDate: '2026-12-22', endDate: '2026-12-22', reason: 'Medical checkup for parent', status: 'APPROVED', approvedBy: 'Dr. S. Venkateswara Rao (Principal)' },
+    { id: 'lv-10', employeeId: 'emp-28', leaveType: 'MEDICAL', startDate: '2026-12-11', endDate: '2026-12-12', reason: 'Migraine recovery', status: 'APPROVED', approvedBy: 'Dr. S. Venkateswara Rao (Principal)' },
+    { id: 'lv-11', employeeId: 'emp-33', leaveType: 'CL', startDate: '2026-12-26', endDate: '2026-12-27', reason: 'Sister wedding preparation', status: 'PENDING', approvedBy: 'Awaiting HOD Review' },
+    { id: 'lv-12', employeeId: 'emp-36', leaveType: 'CL', startDate: '2026-12-20', endDate: '2026-12-20', reason: 'Urgent domestic work', status: 'REJECTED', approvedBy: 'Dr. S. Venkateswara Rao (Principal)' },
+    { id: 'lv-13', employeeId: 'emp-11', leaveType: 'ON_DUTY', startDate: '2026-12-28', endDate: '2026-12-30', reason: 'SBTET Question Paper Scrutiny', status: 'HOD_APPROVED', approvedBy: 'Dr. Ramesh Babu' },
+    { id: 'lv-14', employeeId: 'emp-18', leaveType: 'CL', startDate: '2026-12-29', endDate: '2026-12-30', reason: 'Personal travel', status: 'PENDING', approvedBy: 'Awaiting HOD Review' },
   ];
 
   const payrollRuns: PayrollRun[] = employees.map((emp, idx) => {
@@ -849,30 +891,55 @@ export function createInitialSeedState(): ErpState {
     };
   });
 
+  const femaleHostelPool = students.filter((s) => s.gender === 'Female' && !['stu-1', 'stu-3', 'stu-5'].includes(s.id));
+  const maleHostelPool = students.filter((s) => s.gender === 'Male' && !['stu-2', 'stu-4', 'stu-6'].includes(s.id));
+  let fHostelCursor = 0;
+  let mHostelCursor = 0;
+
   const hostelRooms: HostelRoom[] = [];
   for (let i = 1; i <= 10; i++) {
-    const named = i === 1 ? ['stu-1', 'stu-3'] : i === 2 ? ['stu-5'] : [];
-    const occ = named.length > 0 ? named.length : i % 4 === 0 ? 2 : 3;
+    let named: string[];
+    if (i === 1) {
+      named = ['stu-1', 'stu-3'];
+    } else if (i === 2) {
+      named = ['stu-5', femaleHostelPool[fHostelCursor++]?.id].filter(Boolean);
+    } else {
+      const targetOcc = i % 4 === 0 ? 2 : 3;
+      named = [];
+      for (let k = 0; k < targetOcc && fHostelCursor < femaleHostelPool.length; k++) {
+        named.push(femaleHostelPool[fHostelCursor++].id);
+      }
+    }
     hostelRooms.push({
       id: `hr-g${i}`,
       blockName: 'Narmada Girls Block',
       roomNo: `G-${100 + i}`,
       capacity: 3,
-      occupiedCount: occ,
+      occupiedCount: named.length,
       studentIds: named,
       wardenName: 'Smt. Sujatha Reddy',
       monthlyMessFee: 3800,
     });
   }
   for (let i = 1; i <= 10; i++) {
-    const named = i === 1 ? ['stu-2', 'stu-4'] : i === 2 ? ['stu-6'] : [];
-    const occ = named.length > 0 ? named.length : i % 3 === 0 ? 2 : 3;
+    let named: string[];
+    if (i === 1) {
+      named = ['stu-2', 'stu-4'];
+    } else if (i === 2) {
+      named = ['stu-6', maleHostelPool[mHostelCursor++]?.id].filter(Boolean);
+    } else {
+      const targetOcc = i % 3 === 0 ? 2 : 3;
+      named = [];
+      for (let k = 0; k < targetOcc && mHostelCursor < maleHostelPool.length; k++) {
+        named.push(maleHostelPool[mHostelCursor++].id);
+      }
+    }
     hostelRooms.push({
       id: `hr-b${i}`,
       blockName: 'Godavari Boys Block',
       roomNo: `B-${200 + i}`,
       capacity: 3,
-      occupiedCount: occ,
+      occupiedCount: named.length,
       studentIds: named,
       wardenName: 'Sri Raghuveer Singh',
       monthlyMessFee: 3800,
@@ -885,30 +952,35 @@ export function createInitialSeedState(): ErpState {
     { id: 'hrc-3', date: '2026-12-25', roomId: 'hr-g2', studentId: 'stu-5', status: 'OUT' },
     { id: 'hrc-4', date: '2026-12-25', roomId: 'hr-b1', studentId: 'stu-2', status: 'IN_ROOM' },
     { id: 'hrc-5', date: '2026-12-25', roomId: 'hr-b1', studentId: 'stu-4', status: 'HOME' },
+    { id: 'hrc-6', date: '2026-12-25', roomId: 'hr-b2', studentId: 'stu-6', status: 'IN_ROOM' },
   ];
 
   const hostelGatePasses: HostelGatePass[] = [
-    { id: 'hgp-1', passNo: 'OUT-2026-011', studentId: 'stu-1', roomNo: 'G-101', reason: 'Going home for weekend', outDate: '2026-12-26', returnDate: '2026-12-28', status: 'APPROVED', approvedBy: 'Warden' },
-    { id: 'hgp-2', passNo: 'OUT-2026-012', studentId: 'stu-5', roomNo: 'G-102', reason: 'Medical checkup with parent', outDate: '2026-12-25', returnDate: '2026-12-25', status: 'OUT', approvedBy: 'Warden', outTime: '10:15' },
-    { id: 'hgp-3', passNo: 'OUT-2026-013', studentId: 'stu-2', roomNo: 'B-201', reason: 'Project hardware purchase in town', outDate: '2026-12-26', returnDate: '2026-12-26', status: 'PENDING' },
-    { id: 'hgp-4', passNo: 'OUT-2026-014', studentId: 'stu-6', roomNo: 'B-202', reason: 'Family function at Tirupati', outDate: '2026-12-27', returnDate: '2026-12-29', status: 'APPROVED', approvedBy: 'Warden' },
+    { id: 'hgp-1', passNo: 'OUT-2026-011', studentId: 'stu-1', roomNo: 'G-101', reason: 'Going home for weekend', outDate: '2026-12-26', returnDate: '2026-12-28', status: 'APPROVED', approvedBy: 'Smt. Sujatha Reddy', outTime: '08:30', inTime: 'Scheduled 18:00' },
+    { id: 'hgp-2', passNo: 'OUT-2026-012', studentId: 'stu-5', roomNo: 'G-102', reason: 'Medical checkup with parent', outDate: '2026-12-25', returnDate: '2026-12-25', status: 'OUT', approvedBy: 'Smt. Sujatha Reddy', outTime: '10:15', inTime: 'Due 17:30' },
+    { id: 'hgp-3', passNo: 'OUT-2026-013', studentId: 'stu-2', roomNo: 'B-201', reason: 'Project hardware purchase in town', outDate: '2026-12-26', returnDate: '2026-12-26', status: 'PENDING', approvedBy: 'Pending Warden Review', outTime: 'Planned 14:00', inTime: 'Planned 17:00' },
+    { id: 'hgp-4', passNo: 'OUT-2026-014', studentId: 'stu-6', roomNo: 'B-202', reason: 'Family function at Tirupati', outDate: '2026-12-27', returnDate: '2026-12-29', status: 'APPROVED', approvedBy: 'Sri Raghuveer Singh', outTime: '09:00', inTime: 'Scheduled 19:00' },
+    { id: 'hgp-5', passNo: 'OUT-2026-015', studentId: 'stu-4', roomNo: 'B-201', reason: 'Library book binding & stationery', outDate: '2026-12-23', returnDate: '2026-12-23', status: 'RETURNED', approvedBy: 'Sri Raghuveer Singh', outTime: '15:10', inTime: '17:45' },
   ];
 
   const transportRoutes: TransportRoute[] = [
-    { id: 'tr-1', routeName: 'Route 01 — Tirupati RTC Bus Stand', vehicleNo: 'AP-03-TE-4412', driverName: 'M. Subramanyam', driverPhone: '+91 98480 41101', capacity: 52, assignedSeats: 48, riderStudentIds: ['stu-1', 'stu-2'], riderStops: { 'stu-1': 'Alipiri Gate', 'stu-2': 'Leela Mahal' }, insuranceExpiry: '2027-06-15', fitnessExpiry: '2027-04-30', permitExpiry: '2027-08-01', stops: ['RTC Bus Stand', 'Leela Mahal', 'Alipiri Gate', 'SVPEI Campus'] },
-    { id: 'tr-2', routeName: 'Route 02 — Renigunta Junction', vehicleNo: 'AP-03-TE-4419', driverName: 'K. Venkatesh', driverPhone: '+91 98480 41102', capacity: 52, assignedSeats: 44, riderStudentIds: ['stu-4'], riderStops: { 'stu-4': 'Settipalli' }, insuranceExpiry: '2027-01-18', fitnessExpiry: '2027-05-10', permitExpiry: '2027-07-20', stops: ['Renigunta Rly Stn', 'Settipalli', 'Karakambadi', 'SVPEI Campus'] },
-    { id: 'tr-3', routeName: 'Route 03 — Chandragiri SVU', vehicleNo: 'AP-03-TE-4425', driverName: 'P. Ramesh Naidu', driverPhone: '+91 98480 41103', capacity: 52, assignedSeats: 41, riderStudentIds: ['stu-3'], riderStops: { 'stu-3': 'SVU Main Gate' }, insuranceExpiry: '2027-09-12', fitnessExpiry: '2027-02-05', permitExpiry: '2027-09-12', stops: ['Chandragiri Fort', 'SVU Main Gate', 'MR Palli', 'SVPEI Campus'] },
-    { id: 'tr-4', routeName: 'Route 04 — Tiruchanoor Padmavathi Nagar', vehicleNo: 'AP-03-TE-4431', driverName: 'S. Govindaraj', driverPhone: '+91 98480 41104', capacity: 52, assignedSeats: 49, riderStudentIds: ['stu-5'], riderStops: { 'stu-5': 'AIR Bypass' }, insuranceExpiry: '2027-08-22', fitnessExpiry: '2027-06-30', permitExpiry: '2027-10-01', stops: ['Tiruchanoor Arch', 'Padmavathi Puram', 'AIR Bypass', 'SVPEI Campus'] },
-    { id: 'tr-5', routeName: 'Route 05 — Srikalahasti Highway', vehicleNo: 'AP-03-TE-4438', driverName: 'B. Srinivasulu', driverPhone: '+91 98480 41105', capacity: 52, assignedSeats: 37, riderStudentIds: ['stu-6'], riderStops: { 'stu-6': 'Yerpedu' }, insuranceExpiry: '2027-01-05', fitnessExpiry: '2027-01-12', permitExpiry: '2027-06-15', stops: ['Srikalahasti Bus Stn', 'Yerpedu', 'IIT Tirupati Jn', 'SVPEI Campus'] },
-    { id: 'tr-6', routeName: 'Route 06 — Puttur Town Express', vehicleNo: 'AP-03-TE-4444', driverName: 'N. Chandrasekhar', driverPhone: '+91 98480 41106', capacity: 52, assignedSeats: 35, riderStudentIds: [], riderStops: {}, insuranceExpiry: '2027-07-10', fitnessExpiry: '2027-07-10', permitExpiry: '2027-11-30', stops: ['Puttur Bypass', 'Vadamalapeta', 'Renigunta Toll', 'SVPEI Campus'] },
-    { id: 'tr-7', routeName: 'Route 07 — Korlagunta Kapila Theertham', vehicleNo: 'AP-03-TE-4452', driverName: 'V. Murali', driverPhone: '+91 98480 41107', capacity: 45, assignedSeats: 42, riderStudentIds: [], riderStops: {}, insuranceExpiry: '2027-05-18', fitnessExpiry: '2027-05-18', permitExpiry: '2027-09-01', stops: ['Kapila Theertham', 'KT Road', 'Korlagunta', 'SVPEI Campus'] },
-    { id: 'tr-8', routeName: 'Route 08 — Mangalam Bairagipatteda', vehicleNo: 'AP-03-TE-4460', driverName: 'G. Narasimha', driverPhone: '+91 98480 41108', capacity: 45, assignedSeats: 39, riderStudentIds: [], riderStops: {}, insuranceExpiry: '2027-04-25', fitnessExpiry: '2027-04-25', permitExpiry: '2027-08-15', stops: ['Mangalam Quarters', 'Bairagipatteda', 'Ramanuja Circle', 'SVPEI Campus'] },
+    { id: 'tr-1', routeName: 'Route 01 — Tirupati RTC Bus Stand', vehicleNo: 'AP-03-TE-4412', driverName: 'Sri M. Subramanyam', driverPhone: '+91 98480 41101', capacity: 52, assignedSeats: 48, riderStudentIds: ['stu-1', 'stu-2', 'stu-7'], riderStops: { 'stu-1': 'Alipiri Gate', 'stu-2': 'Leela Mahal', 'stu-7': 'RTC Bus Stand' }, insuranceExpiry: '2027-06-15', fitnessExpiry: '2027-04-30', permitExpiry: '2027-08-01', stops: ['RTC Bus Stand', 'Leela Mahal', 'Alipiri Gate', 'SVPEI Campus'] },
+    { id: 'tr-2', routeName: 'Route 02 — Renigunta Junction', vehicleNo: 'AP-03-TE-4419', driverName: 'Sri K. Venkatesh', driverPhone: '+91 98480 41102', capacity: 52, assignedSeats: 44, riderStudentIds: ['stu-4', 'stu-8'], riderStops: { 'stu-4': 'Settipalli', 'stu-8': 'Karakambadi' }, insuranceExpiry: '2027-01-18', fitnessExpiry: '2027-05-10', permitExpiry: '2027-07-20', stops: ['Renigunta Rly Stn', 'Settipalli', 'Karakambadi', 'SVPEI Campus'] },
+    { id: 'tr-3', routeName: 'Route 03 — Chandragiri SVU', vehicleNo: 'AP-03-TE-4425', driverName: 'Sri P. Ramesh Naidu', driverPhone: '+91 98480 41103', capacity: 52, assignedSeats: 41, riderStudentIds: ['stu-3', 'stu-9'], riderStops: { 'stu-3': 'SVU Main Gate', 'stu-9': 'MR Palli' }, insuranceExpiry: '2027-09-12', fitnessExpiry: '2027-02-05', permitExpiry: '2027-09-12', stops: ['Chandragiri Fort', 'SVU Main Gate', 'MR Palli', 'SVPEI Campus'] },
+    { id: 'tr-4', routeName: 'Route 04 — Tiruchanoor Padmavathi Nagar', vehicleNo: 'AP-03-TE-4431', driverName: 'Sri S. Govindaraj', driverPhone: '+91 98480 41104', capacity: 52, assignedSeats: 49, riderStudentIds: ['stu-5', 'stu-10'], riderStops: { 'stu-5': 'AIR Bypass', 'stu-10': 'Padmavathi Puram' }, insuranceExpiry: '2027-08-22', fitnessExpiry: '2027-06-30', permitExpiry: '2027-10-01', stops: ['Tiruchanoor Arch', 'Padmavathi Puram', 'AIR Bypass', 'SVPEI Campus'] },
+    { id: 'tr-5', routeName: 'Route 05 — Srikalahasti Highway', vehicleNo: 'AP-03-TE-4438', driverName: 'Sri B. Srinivasulu', driverPhone: '+91 98480 41105', capacity: 52, assignedSeats: 37, riderStudentIds: ['stu-6', 'stu-11'], riderStops: { 'stu-6': 'Yerpedu', 'stu-11': 'IIT Tirupati Jn' }, insuranceExpiry: '2027-01-05', fitnessExpiry: '2027-01-12', permitExpiry: '2027-06-15', stops: ['Srikalahasti Bus Stn', 'Yerpedu', 'IIT Tirupati Jn', 'SVPEI Campus'] },
+    { id: 'tr-6', routeName: 'Route 06 — Puttur Town Express', vehicleNo: 'AP-03-TE-4444', driverName: 'Sri N. Chandrasekhar', driverPhone: '+91 98480 41106', capacity: 52, assignedSeats: 35, riderStudentIds: ['stu-12', 'stu-13'], riderStops: { 'stu-12': 'Puttur Bypass', 'stu-13': 'Vadamalapeta' }, insuranceExpiry: '2027-07-10', fitnessExpiry: '2027-07-10', permitExpiry: '2027-11-30', stops: ['Puttur Bypass', 'Vadamalapeta', 'Renigunta Toll', 'SVPEI Campus'] },
+    { id: 'tr-7', routeName: 'Route 07 — Korlagunta Kapila Theertham', vehicleNo: 'AP-03-TE-4452', driverName: 'Sri V. Murali', driverPhone: '+91 98480 41107', capacity: 45, assignedSeats: 42, riderStudentIds: ['stu-14', 'stu-15'], riderStops: { 'stu-14': 'Kapila Theertham', 'stu-15': 'KT Road' }, insuranceExpiry: '2027-05-18', fitnessExpiry: '2027-05-18', permitExpiry: '2027-09-01', stops: ['Kapila Theertham', 'KT Road', 'Korlagunta', 'SVPEI Campus'] },
+    { id: 'tr-8', routeName: 'Route 08 — Mangalam Bairagipatteda', vehicleNo: 'AP-03-TE-4460', driverName: 'Sri G. Narasimha', driverPhone: '+91 98480 41108', capacity: 45, assignedSeats: 39, riderStudentIds: ['stu-16', 'stu-17'], riderStops: { 'stu-16': 'Mangalam Quarters', 'stu-17': 'Ramanuja Circle' }, insuranceExpiry: '2027-04-25', fitnessExpiry: '2027-04-25', permitExpiry: '2027-08-15', stops: ['Mangalam Quarters', 'Bairagipatteda', 'Ramanuja Circle', 'SVPEI Campus'] },
   ];
 
   const busLogs: BusLog[] = [
     { id: 'bl-1', routeId: 'tr-1', date: '2026-12-24', kind: 'FUEL', liters: 60, cost: 5760, odometerKm: 84210, notes: 'Diesel full tank at HP Pump' },
-    { id: 'bl-2', routeId: 'tr-5', date: '2026-12-22', kind: 'SERVICE', cost: 4200, odometerKm: 91340, notes: 'Engine oil and air filter service' },
+    { id: 'bl-2', routeId: 'tr-5', date: '2026-12-22', kind: 'SERVICE', liters: 0, cost: 4200, odometerKm: 91340, notes: 'Engine oil and air filter service' },
     { id: 'bl-3', routeId: 'tr-2', date: '2026-12-23', kind: 'FUEL', liters: 55, cost: 5280, odometerKm: 76500, notes: 'Weekly diesel fill' },
+    { id: 'bl-4', routeId: 'tr-3', date: '2026-12-21', kind: 'FUEL', liters: 50, cost: 4800, odometerKm: 68920, notes: 'Diesel top-up before exam week' },
+    { id: 'bl-5', routeId: 'tr-4', date: '2026-12-20', kind: 'SERVICE', liters: 0, cost: 3650, odometerKm: 81450, notes: 'Tyre rotation and brake check' },
+    { id: 'bl-6', routeId: 'tr-6', date: '2026-12-24', kind: 'FUEL', liters: 58, cost: 5568, odometerKm: 72110, notes: 'Highway route diesel refill' },
   ];
 
   const vendors: VendorRecord[] = [
@@ -1201,10 +1273,11 @@ export function createInitialSeedState(): ErpState {
       assetId: 'ast-1',
       issueSummary: 'Ceiling projector HDMI signal flickers and drops during DBMS lab demos.',
       urgency: 'URGENT',
-      assignedToName: 'Sri Balaji Goud (IT Technician)',
+      assignedToName: 'Sri R. Rajasekhar (IT & Network Engineer)',
       assignedType: 'INTERNAL',
       linkedIndentId: 'ind-5',
       repairNotes: 'Checked projector port; armored 10m HDMI cable indented from Stores.',
+      repairCost: 1850,
       status: 'WAITING_PARTS',
       createdAt: '2026-12-22',
     },
@@ -1221,6 +1294,7 @@ export function createInitialSeedState(): ErpState {
       assignedToName: 'Sri R. Narasimha (Plumber)',
       assignedType: 'INTERNAL',
       repairNotes: 'Air-release valve needs descaling and washer replacement.',
+      repairCost: 650,
       status: 'ASSIGNED',
       createdAt: '2026-12-23',
     },
@@ -1235,6 +1309,8 @@ export function createInitialSeedState(): ErpState {
       urgency: 'NORMAL',
       assignedToName: 'Sri T. Shankarachari (Electrician)',
       assignedType: 'INTERNAL',
+      repairNotes: 'Scheduled replacement with 20W LED fixtures from Stores stock.',
+      repairCost: 440,
       status: 'OPEN',
       createdAt: '2026-12-24',
     },
@@ -1334,20 +1410,20 @@ export function createInitialSeedState(): ErpState {
   ];
 
   const gateVisitors: GateVisitor[] = [
-    { id: 'gv-1', visitorName: 'Srinivas Reddy (Parent)', phone: '+91 98480 11223', purpose: 'Meet CSE HOD regarding semester project', hostEmployeeId: 'emp-1', checkInAt: '2026-12-24T09:40:00Z' },
-    { id: 'gv-2', visitorName: 'K. Mahesh (AICTE Observer)', phone: '+91 94401 33112', purpose: 'NBA Pre-visit lab verification', hostEmployeeId: 'emp-4', checkInAt: '2026-12-24T10:15:00Z', checkOutAt: '2026-12-24T11:45:00Z' },
-    { id: 'gv-3', visitorName: 'Anil Kumar (TCS Campus HR)', phone: '+91 98490 77812', purpose: 'Finalize Jan 18 campus drive auditorium setup', hostEmployeeId: 'emp-38', checkInAt: '2026-12-24T10:30:00Z' },
-    { id: 'gv-4', visitorName: 'Subrahmanya Sharma (Parent)', phone: '+91 98482 33410', purpose: 'Fee installment clearance & accounts enquiry', hostEmployeeId: 'emp-35', checkInAt: '2026-12-24T10:55:00Z' },
-    { id: 'gv-5', visitorName: 'P. Ramesh (Bharat Scientific)', phone: '+91 97015 44109', purpose: 'Deliver calibrated digital storage oscilloscopes', hostEmployeeId: 'emp-18', checkInAt: '2026-12-24T09:10:00Z', checkOutAt: '2026-12-24T10:20:00Z' },
-    { id: 'gv-6', visitorName: 'Dr. S. Vidyasagar (JNTUA)', phone: '+91 94405 19022', purpose: 'Guest lecture on Sustainable Smart Grids', hostEmployeeId: 'emp-7', checkInAt: '2026-12-24T11:05:00Z' },
-    { id: 'gv-7', visitorName: 'M. Lakshmi (Parent)', phone: '+91 98661 23874', purpose: 'Girls hostel leave pass sign-off', hostEmployeeId: 'emp-40', checkInAt: '2026-12-24T08:50:00Z', checkOutAt: '2026-12-24T09:35:00Z' },
-    { id: 'gv-8', visitorName: 'V. Kranthi (BSNL Engineer)', phone: '+91 94400 88210', purpose: '1 Gbps leased line router optical test', hostEmployeeId: 'emp-12', checkInAt: '2026-12-24T11:20:00Z' },
-    { id: 'gv-9', visitorName: 'R. Prasad (Alumni 2021)', phone: '+91 99492 61209', purpose: 'Collect provisional degree transcript', hostEmployeeId: 'emp-34', checkInAt: '2026-12-23T14:10:00Z', checkOutAt: '2026-12-23T15:00:00Z' },
-    { id: 'gv-10', visitorName: 'S. Naresh (Tirumala Press)', phone: '+91 98485 51029', purpose: 'Deliver sealed exam answer booklet cartons', hostEmployeeId: 'emp-34', checkInAt: '2026-12-23T11:00:00Z', checkOutAt: '2026-12-23T11:40:00Z' },
-    { id: 'gv-11', visitorName: 'D. Kavitha (Parent)', phone: '+91 98494 31900', purpose: 'Admission enquiry for lateral entry ECE', hostEmployeeId: 'emp-39', checkInAt: '2026-12-23T10:15:00Z', checkOutAt: '2026-12-23T11:10:00Z' },
-    { id: 'gv-12', visitorName: 'G. Sekhar (APC UPS Tech)', phone: '+91 90008 44129', purpose: 'Quarterly battery health audit in Server Room', hostEmployeeId: 'emp-12', checkInAt: '2026-12-22T15:00:00Z', checkOutAt: '2026-12-22T16:30:00Z' },
-    { id: 'gv-13', visitorName: 'K. Venu (AquaPure RO)', phone: '+91 98489 20114', purpose: 'Replace RO membranes in Boys Hostel block', hostEmployeeId: 'emp-41', checkInAt: '2026-12-22T10:00:00Z', checkOutAt: '2026-12-22T12:15:00Z' },
-    { id: 'gv-14', visitorName: 'T. Sravan (Qualcomm Recruiter)', phone: '+91 98480 65120', purpose: 'Pre-placement talk coordination for ECE/EEE', hostEmployeeId: 'emp-38', checkInAt: '2026-12-21T11:30:00Z', checkOutAt: '2026-12-21T13:05:00Z' },
+    { id: 'gv-1', visitorName: 'Srinivas Reddy (Parent)', phone: '+91 98480 11223', idProofNo: 'DL-AP03-44219', vehicleNo: 'AP-03-BZ-4120', purpose: 'Meet CSE HOD regarding semester project', hostEmployeeId: 'emp-1', checkInAt: '2026-12-24T09:40:00Z' },
+    { id: 'gv-2', visitorName: 'K. Mahesh (AICTE Observer)', phone: '+91 94401 33112', idProofNo: 'GOV-AICTE-881', vehicleNo: 'AP-03-CA-9012', purpose: 'NBA Pre-visit lab verification', hostEmployeeId: 'emp-4', checkInAt: '2026-12-24T10:15:00Z', checkOutAt: '2026-12-24T11:45:00Z' },
+    { id: 'gv-3', visitorName: 'Anil Kumar (TCS Campus HR)', phone: '+91 98490 77812', idProofNo: 'CORP-TCS-1129', vehicleNo: 'TS-07-EW-2280', purpose: 'Finalize Jan 18 campus drive auditorium setup', hostEmployeeId: 'emp-38', checkInAt: '2026-12-24T10:30:00Z' },
+    { id: 'gv-4', visitorName: 'Subrahmanya Sharma (Parent)', phone: '+91 98482 33410', idProofNo: 'PAN-ABFPS9012K', vehicleNo: 'AP-03-AK-5531', purpose: 'Fee installment clearance & accounts enquiry', hostEmployeeId: 'emp-35', checkInAt: '2026-12-24T10:55:00Z' },
+    { id: 'gv-5', visitorName: 'P. Ramesh (Bharat Scientific)', phone: '+91 97015 44109', idProofNo: 'VND-BSI-204', vehicleNo: 'TS-09-UB-7741', purpose: 'Deliver calibrated digital storage oscilloscopes', hostEmployeeId: 'emp-18', checkInAt: '2026-12-24T09:10:00Z', checkOutAt: '2026-12-24T10:20:00Z' },
+    { id: 'gv-6', visitorName: 'Dr. S. Vidyasagar (JNTUA)', phone: '+91 94405 19022', idProofNo: 'UNIV-JNTUA-41', vehicleNo: 'AP-02-BD-1008', purpose: 'Guest lecture on Sustainable Smart Grids', hostEmployeeId: 'emp-7', checkInAt: '2026-12-24T11:05:00Z' },
+    { id: 'gv-7', visitorName: 'M. Lakshmi (Parent)', phone: '+91 98661 23874', idProofNo: 'ID-AAD-8834', vehicleNo: 'Walk-in', purpose: 'Girls hostel leave pass sign-off', hostEmployeeId: 'emp-41', checkInAt: '2026-12-24T08:50:00Z', checkOutAt: '2026-12-24T09:35:00Z' },
+    { id: 'gv-8', visitorName: 'V. Kranthi (BSNL Engineer)', phone: '+91 94400 88210', idProofNo: 'EMP-BSNL-612', vehicleNo: 'AP-03-CH-3109', purpose: '1 Gbps leased line router optical test', hostEmployeeId: 'emp-66', checkInAt: '2026-12-24T11:20:00Z' },
+    { id: 'gv-9', visitorName: 'R. Prasad (Alumni 2021)', phone: '+91 99492 61209', idProofNo: 'ALU-2021-094', vehicleNo: 'KA-01-MJ-6120', purpose: 'Collect provisional degree transcript', hostEmployeeId: 'emp-61', checkInAt: '2026-12-23T14:10:00Z', checkOutAt: '2026-12-23T15:00:00Z' },
+    { id: 'gv-10', visitorName: 'S. Naresh (Tirumala Press)', phone: '+91 98485 51029', idProofNo: 'VND-TP-519', vehicleNo: 'AP-03-TG-1904', purpose: 'Deliver sealed exam answer booklet cartons', hostEmployeeId: 'emp-61', checkInAt: '2026-12-23T11:00:00Z', checkOutAt: '2026-12-23T11:40:00Z' },
+    { id: 'gv-11', visitorName: 'D. Kavitha (Parent)', phone: '+91 98494 31900', idProofNo: 'ID-AAD-5521', vehicleNo: 'AP-03-DM-4402', purpose: 'Admission enquiry for lateral entry ECE', hostEmployeeId: 'emp-62', checkInAt: '2026-12-23T10:15:00Z', checkOutAt: '2026-12-23T11:10:00Z' },
+    { id: 'gv-12', visitorName: 'G. Sekhar (APC UPS Tech)', phone: '+91 90008 44129', idProofNo: 'SVC-APC-902', vehicleNo: 'AP-03-EF-7712', purpose: 'Quarterly battery health audit in Server Room', hostEmployeeId: 'emp-66', checkInAt: '2026-12-22T15:00:00Z', checkOutAt: '2026-12-22T16:30:00Z' },
+    { id: 'gv-13', visitorName: 'K. Venu (AquaPure RO)', phone: '+91 98489 20114', idProofNo: 'SVC-AQP-308', vehicleNo: 'AP-03-GH-2091', purpose: 'Replace RO membranes in Boys Hostel block', hostEmployeeId: 'emp-42', checkInAt: '2026-12-22T10:00:00Z', checkOutAt: '2026-12-22T12:15:00Z' },
+    { id: 'gv-14', visitorName: 'T. Sravan (Qualcomm Recruiter)', phone: '+91 98480 65120', idProofNo: 'CORP-QCOM-77', vehicleNo: 'TS-08-JA-8890', purpose: 'Pre-placement talk coordination for ECE/EEE', hostEmployeeId: 'emp-38', checkInAt: '2026-12-21T11:30:00Z', checkOutAt: '2026-12-21T13:05:00Z' },
   ];
 
   const gateMaterials: GateMaterialLog[] = [
@@ -1357,37 +1433,47 @@ export function createInitialSeedState(): ErpState {
   ];
 
   const lessonPlans: LessonPlan[] = [
-    { id: 'lp-1', subjectId: 'sub-cs501', unitTitle: 'Unit 1: ER Diagrams and Keys', notes: 'Covered primary keys, foreign keys, and schema design examples.', plannedDate: '2026-09-12', status: 'DONE' },
+    { id: 'lp-1', subjectId: 'sub-cs501', unitTitle: 'Unit 1: ER Diagrams and Keys', notes: 'Covered primary keys, foreign keys, and schema design examples.', linkUrl: 'https://labs.classturn.edu/notes/er-diagrams', plannedDate: '2026-09-12', status: 'DONE' },
     { id: 'lp-2', subjectId: 'sub-cs501', unitTitle: 'Unit 2: SQL Joins and Subqueries', notes: 'Inner, left, and nested SQL queries practiced in lab.', linkUrl: 'https://labs.classturn.edu/notes/sql-joins', plannedDate: '2026-10-08', status: 'DONE' },
-    { id: 'lp-3', subjectId: 'sub-cs501', unitTitle: 'Unit 3: Normalization (1NF to BCNF)', notes: 'Step-by-step table split rules and practice sheet.', plannedDate: '2026-11-04', status: 'DONE' },
-    { id: 'lp-4', subjectId: 'sub-cs501', unitTitle: 'Unit 4: Transactions and Locking', notes: 'ACID rules, 2PL, and deadlock prevention.', plannedDate: '2026-12-29', status: 'PLANNED' },
-    { id: 'lp-5', subjectId: 'sub-cs502', unitTitle: 'Unit 1: Process Scheduling', notes: 'FCFS, SJF, and Round Robin examples.', plannedDate: '2026-09-20', status: 'DONE' },
-    { id: 'lp-6', subjectId: 'sub-cs502', unitTitle: 'Unit 2: Virtual Memory and Paging', notes: 'Page faults, LRU, and FIFO replacement.', plannedDate: '2026-12-30', status: 'PLANNED' },
+    { id: 'lp-3', subjectId: 'sub-cs501', unitTitle: 'Unit 3: Normalization (1NF to BCNF)', notes: 'Step-by-step table split rules and practice sheet.', linkUrl: 'https://labs.classturn.edu/notes/bcnf-sheet', plannedDate: '2026-11-04', status: 'DONE' },
+    { id: 'lp-4', subjectId: 'sub-cs501', unitTitle: 'Unit 4: Transactions and Locking', notes: 'ACID rules, 2PL, and deadlock prevention.', linkUrl: 'https://labs.classturn.edu/notes/acid-2pl', plannedDate: '2026-12-29', status: 'PLANNED' },
+    { id: 'lp-5', subjectId: 'sub-cs502', unitTitle: 'Unit 1: Process Scheduling', notes: 'FCFS, SJF, and Round Robin examples.', linkUrl: 'https://labs.classturn.edu/notes/os-scheduling', plannedDate: '2026-09-20', status: 'DONE' },
+    { id: 'lp-6', subjectId: 'sub-cs502', unitTitle: 'Unit 2: Virtual Memory and Paging', notes: 'Page faults, LRU, and FIFO replacement.', linkUrl: 'https://labs.classturn.edu/notes/os-paging', plannedDate: '2026-12-30', status: 'PLANNED' },
   ];
 
   const assignmentSubmissions: AssignmentSubmission[] = [
     { id: 'subm-1', assignmentId: 'asgn-1', studentId: 'stu-1', answerText: 'Completed BCNF decomposition and verified all 5 SQL queries.', linkUrl: 'https://labs.classturn.edu/work/24CSE001-dbms', submittedAt: '2026-12-22', marks: 19, remarks: 'Clean SQL queries and clear ER steps.', status: 'GRADED' },
-    { id: 'subm-2', assignmentId: 'asgn-1', studentId: 'stu-2', answerText: 'Submitted ER diagram and join query outputs.', linkUrl: 'https://labs.classturn.edu/work/24CSE002-dbms', submittedAt: '2026-12-23', status: 'SUBMITTED' },
+    { id: 'subm-2', assignmentId: 'asgn-1', studentId: 'stu-2', answerText: 'Submitted ER diagram and join query outputs.', linkUrl: 'https://labs.classturn.edu/work/24CSE002-dbms', submittedAt: '2026-12-23', marks: 17, remarks: 'Good normalization steps; add index benchmark table.', status: 'SUBMITTED' },
+    { id: 'subm-3', assignmentId: 'asgn-2', studentId: 'stu-1', answerText: 'Implemented Round Robin simulator with Gantt chart output.', linkUrl: 'https://labs.classturn.edu/work/24CSE001-os', submittedAt: '2026-12-23', marks: 24, remarks: 'Excellent turnaround time comparison.', status: 'GRADED' },
+    { id: 'subm-4', assignmentId: 'asgn-4', studentId: 'stu-5', answerText: 'Completed 45nm CMOS inverter layout and SPICE delay sweep.', linkUrl: 'https://labs.classturn.edu/work/24ECE002-vlsi', submittedAt: '2026-12-24', marks: 24, remarks: 'Accurate rise/fall plots verified.', status: 'GRADED' },
+    { id: 'subm-5', assignmentId: 'asgn-7', studentId: 'stu-6', answerText: 'Submitted Rankine cycle thermal efficiency spreadsheet and enthalpy chart.', linkUrl: 'https://labs.classturn.edu/work/24MECH001-thermal', submittedAt: '2026-12-24', marks: 18, remarks: 'Well-structured calculation steps.', status: 'GRADED' },
   ];
 
   const studentLeaves: StudentLeave[] = [
-    { id: 'slv-1', studentId: 'stu-1', leaveType: 'ON_DUTY', startDate: '2026-12-26', endDate: '2026-12-27', reason: 'Inter-college coding contest at IIT Tirupati', status: 'PENDING', createdAt: '2026-12-24' },
-    { id: 'slv-2', studentId: 'stu-3', leaveType: 'MEDICAL', startDate: '2026-12-20', endDate: '2026-12-21', reason: 'Fever recovery with doctor note', status: 'APPROVED', approvedBy: 'HOD', createdAt: '2026-12-19' },
+    { id: 'slv-1', studentId: 'stu-1', leaveType: 'ON_DUTY', startDate: '2026-12-26', endDate: '2026-12-27', reason: 'Inter-college coding contest at IIT Tirupati', status: 'PENDING', approvedBy: 'Pending HOD Review', createdAt: '2026-12-24' },
+    { id: 'slv-2', studentId: 'stu-3', leaveType: 'MEDICAL', startDate: '2026-12-20', endDate: '2026-12-21', reason: 'Fever recovery with doctor note', status: 'APPROVED', approvedBy: 'Dr. Ramesh Babu', createdAt: '2026-12-19' },
+    { id: 'slv-3', studentId: 'stu-4', leaveType: 'ON_DUTY', startDate: '2026-12-22', endDate: '2026-12-23', reason: 'IEEE Robotics Workshop at SV University', status: 'APPROVED', approvedBy: 'Prof. Lakshmi Narayana', createdAt: '2026-12-20' },
+    { id: 'slv-4', studentId: 'stu-6', leaveType: 'LEAVE', startDate: '2026-12-27', endDate: '2026-12-28', reason: 'Family travel to hometown', status: 'PENDING', approvedBy: 'Pending HOD Review', createdAt: '2026-12-24' },
   ];
 
-  const staffAttendance: StaffAttendanceRecord[] = employees.slice(0, 14).map((emp, idx) => ({
+  const staffAttendance: StaffAttendanceRecord[] = employees.map((emp, idx) => ({
     id: `sa-${emp.id}`,
     employeeId: emp.id,
     date: '2026-12-25',
-    status: idx === 2 ? 'LEAVE' : idx === 11 ? 'HALF_DAY' : 'PRESENT',
+    status: idx === 2 || idx === 13 ? 'LEAVE' : idx === 11 || idx === 24 ? 'HALF_DAY' : 'PRESENT',
   }));
 
   const staffShifts: StaffShift[] = [
-    { id: 'sh-1', employeeId: 'emp-51', shiftName: 'Morning', dutyPost: 'Main Gate', effectiveDate: '2026-12-25' },
-    { id: 'sh-2', employeeId: 'emp-52', shiftName: 'Night', dutyPost: 'Main Gate', effectiveDate: '2026-12-25' },
-    { id: 'sh-3', employeeId: 'emp-41', shiftName: 'Evening', dutyPost: 'Girls Hostel', effectiveDate: '2026-12-25' },
-    { id: 'sh-4', employeeId: 'emp-42', shiftName: 'Night', dutyPost: 'Boys Hostel', effectiveDate: '2026-12-25' },
-    { id: 'sh-5', employeeId: 'emp-55', shiftName: 'Morning', dutyPost: 'Electrical Block', effectiveDate: '2026-12-25' },
+    { id: 'sh-1', employeeId: 'emp-53', shiftName: 'Morning', dutyPost: 'Main Gate Security', effectiveDate: '2026-12-25' },
+    { id: 'sh-2', employeeId: 'emp-54', shiftName: 'Night', dutyPost: 'Hostel Gate Security', effectiveDate: '2026-12-25' },
+    { id: 'sh-3', employeeId: 'emp-41', shiftName: 'Evening', dutyPost: 'Narmada Girls Hostel', effectiveDate: '2026-12-25' },
+    { id: 'sh-4', employeeId: 'emp-42', shiftName: 'Night', dutyPost: 'Godavari Boys Hostel', effectiveDate: '2026-12-25' },
+    { id: 'sh-5', employeeId: 'emp-55', shiftName: 'Morning', dutyPost: 'Electrical & UPS Block', effectiveDate: '2026-12-25' },
+    { id: 'sh-6', employeeId: 'emp-56', shiftName: 'Morning', dutyPost: 'Plumbing & Water Lines', effectiveDate: '2026-12-25' },
+    { id: 'sh-7', employeeId: 'emp-66', shiftName: 'Morning', dutyPost: 'Server Room & Campus Wi-Fi', effectiveDate: '2026-12-25' },
+    { id: 'sh-8', employeeId: 'emp-50', shiftName: 'Morning', dutyPost: 'Transport Bay & Route Dispatch', effectiveDate: '2026-12-25' },
+    { id: 'sh-9', employeeId: 'emp-38', shiftName: 'Morning', dutyPost: 'Central Library Reading Hall', effectiveDate: '2026-12-25' },
+    { id: 'sh-10', employeeId: 'emp-49', shiftName: 'Morning', dutyPost: 'Campus Medical Dispensary', effectiveDate: '2026-12-25' },
   ];
 
   const backlogRegistrations: BacklogRegistration[] = [
@@ -1397,12 +1483,18 @@ export function createInitialSeedState(): ErpState {
 
   const examRechecks: ExamRecheckRequest[] = [
     { id: 'erc-1', studentId: 'stu-2', subjectId: 'sub-cs501', kind: 'RECHECK', oldMarks: 74, newMarks: 78, notes: 'Question 4b totalling updated by evaluator.', status: 'DONE', createdAt: '2026-12-23' },
-    { id: 'erc-2', studentId: 'stu-3', subjectId: 'sub-cs503', kind: 'RECHECK', oldMarks: 41, notes: 'Requested answer book re-check.', status: 'OPEN', createdAt: '2026-12-24' },
+    { id: 'erc-2', studentId: 'stu-3', subjectId: 'sub-cs503', kind: 'RECHECK', oldMarks: 41, newMarks: 41, notes: 'Assigned to external examiner for answer book verification.', status: 'OPEN', createdAt: '2026-12-24' },
   ];
 
   const noDuesRecords: NoDuesClearance[] = [
     { studentId: 'stu-1', libraryOk: true, hostelOk: true, accountsOk: true, labOk: true, sportsOk: true, updatedAt: '2026-12-24' },
     { studentId: 'stu-2', libraryOk: true, hostelOk: true, accountsOk: false, labOk: true, sportsOk: true, updatedAt: '2026-12-24' },
+    { studentId: 'stu-3', libraryOk: true, hostelOk: true, accountsOk: true, labOk: true, sportsOk: true, updatedAt: '2026-12-23' },
+    { studentId: 'stu-4', libraryOk: true, hostelOk: true, accountsOk: true, labOk: true, sportsOk: true, updatedAt: '2026-12-23' },
+    { studentId: 'stu-5', libraryOk: true, hostelOk: true, accountsOk: true, labOk: true, sportsOk: true, updatedAt: '2026-12-24' },
+    { studentId: 'stu-6', libraryOk: true, hostelOk: true, accountsOk: false, labOk: true, sportsOk: true, updatedAt: '2026-12-24' },
+    { studentId: 'stu-7', libraryOk: true, hostelOk: true, accountsOk: true, labOk: true, sportsOk: true, updatedAt: '2026-12-22' },
+    { studentId: 'stu-8', libraryOk: false, hostelOk: true, accountsOk: true, labOk: true, sportsOk: true, updatedAt: '2026-12-22' },
   ];
 
   const holidays: CampusHoliday[] = [
@@ -1515,7 +1607,8 @@ export function createInitialSeedState(): ErpState {
       date: '2026-12-20',
       organization: 'Affiliating University Exam Branch',
       subject: 'Semester-V External Exam Seating Capacity & Invigilator List',
-      assignedDesk: 'Exam Cell',
+      assignedDesk: 'Exam Cell (Prof. K. Srinivasulu)',
+      replyDueDate: '2026-12-22',
       status: 'REPLIED',
       notes: 'Dispatched with signed room plans.',
     },
@@ -1548,6 +1641,45 @@ export function createInitialSeedState(): ErpState {
       evaluationGrade: 'A',
       status: 'EVALUATED',
     },
+    {
+      id: 'int-3',
+      studentId: 'stu-6',
+      organization: 'Ashok Leyland Technical Centre',
+      roleTitle: 'CAD & Thermal Testing Trainee',
+      startDate: '2026-12-05',
+      endDate: '2027-02-20',
+      industryMentor: 'Rajeshwari Natarajan',
+      facultyGuideId: 'emp-5',
+      visitNotes: 'Completed engine dynamometer safety orientation and CAD assembly.',
+      evaluationGrade: 'A',
+      status: 'ACTIVE',
+    },
+    {
+      id: 'int-4',
+      studentId: 'stu-7',
+      organization: 'NCC Infrastructure Projects',
+      roleTitle: 'Site Structural QA Intern',
+      startDate: '2026-11-20',
+      endDate: '2027-01-25',
+      industryMentor: 'Sridhar Rao K',
+      facultyGuideId: 'emp-6',
+      visitNotes: 'Cube testing and reinforcement bar inspection logs verified.',
+      evaluationGrade: 'A+',
+      status: 'COMPLETED',
+    },
+    {
+      id: 'int-5',
+      studentId: 'stu-8',
+      organization: 'ABB Power Grids India',
+      roleTitle: 'Substation Protection Trainee',
+      startDate: '2026-12-02',
+      endDate: '2027-02-15',
+      industryMentor: 'Vijaya Lakshmi N',
+      facultyGuideId: 'emp-7',
+      visitNotes: 'Relay coordination simulations approved by site engineer.',
+      evaluationGrade: 'A',
+      status: 'ACTIVE',
+    },
   ];
 
   const studentProjects: StudentProject[] = [
@@ -1575,10 +1707,31 @@ export function createInitialSeedState(): ErpState {
       id: 'prj-3',
       title: 'Low-Cost Recycled Concrete Structural Block Testing',
       departmentId: 'dept-civil',
-      studentIds: ['stu-7'],
-      facultyGuideId: 'emp-7',
-      milestone: 'PROPOSED',
+      studentIds: ['stu-7', 'stu-8'],
+      facultyGuideId: 'emp-6',
+      milestone: 'MID_EVAL',
       abstract: 'Compressive strength trials comparing fly-ash and recycled aggregate mixes.',
+      score: 84,
+    },
+    {
+      id: 'prj-4',
+      title: 'Regenerative Braking Test Rig for Two-Wheeler EVs',
+      departmentId: 'dept-mech',
+      studentIds: ['stu-6', 'stu-9'],
+      facultyGuideId: 'emp-5',
+      milestone: 'IN_REVIEW',
+      abstract: 'Bench-scale flywheel rig measuring battery recovery efficiency during urban braking.',
+      score: 86,
+    },
+    {
+      id: 'prj-5',
+      title: 'Microgrid Harmonic Filter & Smart Load Balancer',
+      departmentId: 'dept-eee',
+      studentIds: ['stu-10', 'stu-11'],
+      facultyGuideId: 'emp-7',
+      milestone: 'FINAL_DONE',
+      abstract: 'Active power filter prototype reducing harmonic distortion below 3% under nonlinear lab loads.',
+      score: 91,
     },
   ];
 
@@ -1588,7 +1741,13 @@ export function createInitialSeedState(): ErpState {
       name: 'Campus Safety & Anti-Bullying Committee',
       category: 'SAFETY',
       chairName: 'Dr. Ramesh Babu',
-      members: ['Dr. Ramesh Babu (Chair)', 'Prof. Lakshmi Narayana', 'Hostel Warden', 'Student Rep (CSE)'],
+      members: [
+        'Dr. Ramesh Babu (CSE HOD, Chair)',
+        'Prof. Lakshmi Narayana (ECE HOD)',
+        'Smt. Sujatha Reddy (Girls Hostel Warden)',
+        'Sri Raghuveer Singh (Boys Hostel Warden)',
+        'Ananya Reddy (CSE Student Rep)',
+      ],
       showOnWebsite: true,
       meetings: [
         {
@@ -1603,8 +1762,13 @@ export function createInitialSeedState(): ErpState {
       id: 'com-2',
       name: 'Equal Opportunity & Ethics Cell',
       category: 'ETHICS',
-      chairName: 'Dr. Padmavathi Devi',
-      members: ['Dr. Padmavathi Devi (Chair)', 'HR Manager', 'External Legal Advisor', 'Senior Faculty Member'],
+      chairName: 'Prof. Padmavathi Devi',
+      members: [
+        'Prof. Padmavathi Devi (Civil HOD, Chair)',
+        'Smt. P. Sujatha Kumari (HR Manager)',
+        'Adv. K. Janaki Ram (External Legal Advisor)',
+        'Prof. Swathi Krishnan (Senior Faculty)',
+      ],
       showOnWebsite: true,
       meetings: [
         {
@@ -1619,8 +1783,14 @@ export function createInitialSeedState(): ErpState {
       id: 'com-3',
       name: 'Internal Quality Assurance Cell (IQAC)',
       category: 'QUALITY',
-      chairName: 'Principal',
-      members: ['Principal (Chair)', 'All Department HODs', 'Exam Controller', 'Alumni Representative'],
+      chairName: 'Dr. S. Venkateswara Rao',
+      members: [
+        'Dr. S. Venkateswara Rao (Principal, Chair)',
+        'Prof. K. Srinivasulu (Controller of Examinations)',
+        'Dr. Suresh Kumar (MECH HOD)',
+        'Dr. Venkataramana Murthy (EEE HOD)',
+        'Pranav Kulkarni (Alumni Representative, 2023)',
+      ],
       showOnWebsite: true,
       meetings: [
         {
@@ -1650,7 +1820,7 @@ export function createInitialSeedState(): ErpState {
       title: 'Community Blood Donation & Green Campus Drive',
       category: 'SERVICE',
       date: '2027-01-10',
-      coordinator: 'NSS / Community Service Coordinator',
+      coordinator: 'Smt. R. Annapurna',
       budget: 8000,
       participantStudentIds: ['stu-1', 'stu-3', 'stu-6'],
       showOnWebsite: true,
@@ -1661,7 +1831,7 @@ export function createInitialSeedState(): ErpState {
       title: 'Inter-Department Athletics & Volleyball Cup',
       category: 'SPORTS',
       date: '2027-02-06',
-      coordinator: 'Physical Education Director',
+      coordinator: 'Sri K. Pratap Varma',
       budget: 18000,
       participantStudentIds: ['stu-2', 'stu-6', 'stu-7'],
       showOnWebsite: true,
@@ -1675,7 +1845,7 @@ export function createInitialSeedState(): ErpState {
       facilityName: 'Main Auditorium',
       date: '2027-01-16',
       timeSlot: '10:00 - 12:30',
-      bookedByName: 'Placement Officer',
+      bookedByName: 'Sri Vikramaditya Sen',
       bookedByRole: 'Placement',
       purpose: 'TCS Digital Pre-Placement Talk',
       equipmentNeeded: ['Projector', 'Mic / Sound', 'Stage Seating'],
@@ -1697,7 +1867,7 @@ export function createInitialSeedState(): ErpState {
       facilityName: 'Campus Guest Van',
       date: '2027-01-24',
       timeSlot: '08:00 - 17:00',
-      bookedByName: 'Admissions Office',
+      bookedByName: 'Smt. M. Deepika Rani',
       bookedByRole: 'Admissions',
       purpose: 'Industry Judge & Guest Pickup for Hackathon',
       equipmentNeeded: ['Driver Assigned'],
@@ -1811,11 +1981,11 @@ export function createInitialSeedState(): ErpState {
     { id: 'grv-3', reportedBy: '25MECH042 (B-Section Rep)', category: 'Academic', description: 'Request extra CAD/CAM lab open hours on Saturday mornings prior to external practicals.', status: 'RESOLVED', actionTaken: 'MECH HOD approved Saturday 9:30 AM – 1:00 PM open lab supervised by Sri Gopal Krishna.', createdAt: '2026-12-19' },
     { id: 'grv-4', reportedBy: '24CSE068 (Parent Portal)', category: 'Fees', description: 'UTR 435190812992 paid via UPI took 10 minutes to appear on fee receipt history.', status: 'RESOLVED', actionTaken: 'Accounts Officer verified bank passbook entry and issued digital receipt RCT-2026-1142.', createdAt: '2026-12-18' },
     { id: 'grv-5', reportedBy: '25CIVIL014 (Class Rep)', category: 'Infrastructure', description: 'Drinking water cooler near Civil Block ground floor needs RO filter cartridge replacement.', status: 'RESOLVED', actionTaken: 'AquaPure RO technician replaced sediment & carbon cartridges on Dec 22.', createdAt: '2026-12-17' },
-    { id: 'grv-6', reportedBy: '24EEE027 (Student)', category: 'Academic', description: 'Library needs 5 additional reference copies of Hadi Saadat Power System Analysis before exams.', status: 'OPEN', createdAt: '2026-12-23' },
-    { id: 'grv-7', reportedBy: '26CSE081 (First Year)', category: 'Hostel', description: 'Wi-Fi access point in Narmada Girls Block Wing-B drops signal during evening study hours.', status: 'UNDER_REVIEW', actionTaken: 'Network engineer relocating dual-band ceiling AP to corridor center.', createdAt: '2026-12-23' },
-    { id: 'grv-8', reportedBy: '24MECH033 (Student)', category: 'Infrastructure', description: 'Bus Route 05 seats are nearly full near Yerpedu stop during exam weeks.', status: 'OPEN', createdAt: '2026-12-24' },
-    { id: 'grv-9', reportedBy: '23ECE088 (Final Year)', category: 'Academic', description: 'Request mock technical interview slot with Qualcomm alumni mentor prior to Feb drive.', status: 'RESOLVED', actionTaken: 'TPO scheduled alumni mentorship session with Sneha Vemuri on Jan 11.', createdAt: '2026-12-16' },
-    { id: 'grv-10', reportedBy: '25EEE012 (Student)', category: 'Fees', description: 'Apply state merit scholarship ₹5,000 concession on Semester-V tuition ledger.', status: 'RESOLVED', actionTaken: 'Verified AP E-Pass sanction memo and updated concession in Fees & Finance.', createdAt: '2026-12-15' },
+    { id: 'grv-6', reportedBy: '24EEE027 (Student)', category: 'Academic', description: 'Library needs 5 additional reference copies of Hadi Saadat Power System Analysis before exams.', status: 'OPEN', actionTaken: 'Assigned to Dr. Saraswathi Devi (Chief Librarian) for urgent book procurement.', createdAt: '2026-12-23' },
+    { id: 'grv-7', reportedBy: '26CSE081 (First Year)', category: 'Hostel', description: 'Wi-Fi access point in Narmada Girls Block Wing-B drops signal during evening study hours.', status: 'UNDER_REVIEW', actionTaken: 'Sri R. Rajasekhar relocating dual-band ceiling AP to corridor center.', createdAt: '2026-12-23' },
+    { id: 'grv-8', reportedBy: '24MECH033 (Student)', category: 'Infrastructure', description: 'Bus Route 05 seats are nearly full near Yerpedu stop during exam weeks.', status: 'OPEN', actionTaken: 'Logged with Transport Office (Sri P. Ramana Reddy) to add relief shuttle during exam week.', createdAt: '2026-12-24' },
+    { id: 'grv-9', reportedBy: '23ECE088 (Final Year)', category: 'Academic', description: 'Request mock technical interview slot with Qualcomm alumni mentor prior to Feb drive.', status: 'RESOLVED', actionTaken: 'Sri Vikramaditya Sen scheduled alumni mentorship session with Sneha Vemuri on Jan 11.', createdAt: '2026-12-16' },
+    { id: 'grv-10', reportedBy: '25EEE012 (Student)', category: 'Fees', description: 'Apply state merit scholarship ₹5,000 concession on Semester-V tuition ledger.', status: 'RESOLVED', actionTaken: 'Smt. Hemalatha Rao verified sanction memo and updated concession in Fees & Finance.', createdAt: '2026-12-15' },
   ];
 
   // 13. SETTINGS & BACKUP: IMMUTABLE AUDIT LOGS
@@ -1969,6 +2139,7 @@ export function createInitialSeedState(): ErpState {
     examSchedules,
     examMarks,
     examRooms: DEFAULT_EXAM_ROOMS.map((r) => ({ ...r })),
+    examBoardHeader: { ...DEFAULT_EXAM_BOARD_HEADER },
     invigilationRatio: 24,
     invigilationBuffer: 1,
     invigilationOverrides: {},
@@ -1977,7 +2148,7 @@ export function createInitialSeedState(): ErpState {
     onlineQuestions,
     backlogRegistrations,
     examRechecks,
-    transcriptArchive: students.slice(0, 4).map((st, i) => ({
+    transcriptArchive: students.slice(0, 12).map((st, i) => ({
       id: `arch-2025-${st.id}`,
       studentId: st.id,
       pinOrRollNo: st.pinOrRollNo,
@@ -1989,15 +2160,52 @@ export function createInitialSeedState(): ErpState {
       attendancePct: 86 + (i % 4) * 3,
       outcome: 'PROMOTED',
       subjectGrades: [
-        { subjectCode: 'CORE401', subjectName: 'Core Theory Paper I', totalMarks: 84 - i * 3, grade: 'A' },
-        { subjectCode: 'CORE402', subjectName: 'Applied Systems & Lab', totalMarks: 89 - i * 2, grade: 'A+' },
+        { subjectCode: 'CORE401', subjectName: 'Core Theory Paper I', totalMarks: 84 - (i % 5) * 3, grade: 'A' },
+        { subjectCode: 'CORE402', subjectName: 'Applied Systems & Lab', totalMarks: 89 - (i % 4) * 2, grade: 'A+' },
       ],
       archivedAt: '2026-05-18T10:30:00Z',
     })),
     feeStructures,
     feeDues,
     feePayments,
-    feeRefunds: [],
+    feeRefunds: [
+      {
+        id: 'ref-1',
+        voucherNo: 'RFV-2026-001',
+        studentId: 'stu-4',
+        dueId: 'due-4',
+        categoryName: 'Merit Scholarship Excess Refund',
+        amount: 5000,
+        refundMode: 'BANK_TRANSFER',
+        referenceNo: 'NEFT26122000841',
+        reason: 'National Merit Grant credited after student paid full tuition.',
+        refundedAt: '2026-12-20T11:30:00Z',
+      },
+      {
+        id: 'ref-2',
+        voucherNo: 'RFV-2026-002',
+        studentId: 'stu-5',
+        dueId: 'due-5',
+        categoryName: 'Hostel Caution Deposit Adjustment',
+        amount: 2500,
+        refundMode: 'UPI',
+        referenceNo: 'UPI435512900412',
+        reason: 'Annual hostel room caution deposit adjustment for final-year resident.',
+        refundedAt: '2026-12-22T15:10:00Z',
+      },
+      {
+        id: 'ref-3',
+        voucherNo: 'RFV-2026-003',
+        studentId: 'stu-1',
+        dueId: 'due-1',
+        categoryName: 'Duplicate Lab Fee Reversal',
+        amount: 1500,
+        refundMode: 'BANK_TRANSFER',
+        referenceNo: 'NEFT26122300918',
+        reason: 'Verified duplicate UPI attempt refunded to guardian bank account.',
+        refundedAt: '2026-12-23T10:05:00Z',
+      },
+    ] as FeeRefund[],
     ledgerExpenses,
     scholarships,
     employees,

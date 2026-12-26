@@ -1,8 +1,10 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Plus, Printer, Search } from 'lucide-react';
+import { Download, Plus, Printer, Search } from 'lucide-react';
 import { useErp } from '../../state/ErpContext';
-import { BusLog, StoreInventoryItem } from '../../types/erp';
+import { BusLog, ReceiptProof, StoreInventoryItem } from '../../types/erp';
+import { exportTableCsv, exportTableExcel } from '../../utils/tableExport';
 import { PaginationBar } from '../PaginationBar';
+import { ReceiptProofPicker } from '../ReceiptProofPicker';
 import { Wing6StoresMaintenancePanel } from './Wing6StoresMaintenancePanel';
 import { Wing6BookingsPanel } from './Wing6BookingsPanel';
 
@@ -160,6 +162,7 @@ export const Wing6CampusOps: React.FC = () => {
   const [logCost, setLogCost] = useState('4200');
   const [logOdometer, setLogOdometer] = useState('48500');
   const [logNotes, setLogNotes] = useState('');
+  const [logProof, setLogProof] = useState<ReceiptProof | undefined>(undefined);
 
   // Stores quick add
   const [itemName, setItemName] = useState('');
@@ -307,6 +310,8 @@ export const Wing6CampusOps: React.FC = () => {
       subtitle: `${activeTenant.name} · Hostel Office`,
       serialNo: p.passNo,
       issuedDate: p.outDate,
+      photoUrl: stu?.photoUrl,
+      photoName: stu?.fullName,
       fields: [
         { label: 'Student Name', value: stu?.fullName ?? p.studentId },
         { label: 'Roll No', value: stu?.pinOrRollNo ?? '-' },
@@ -334,6 +339,8 @@ export const Wing6CampusOps: React.FC = () => {
       subtitle: `${activeTenant.name} · Transport Desk`,
       serialNo: `BUS-${route.vehicleNo.replace(/\s+/g, '')}-${stu?.pinOrRollNo.slice(-4) ?? '001'}`,
       issuedDate: new Date().toISOString().slice(0, 10),
+      photoUrl: stu?.photoUrl,
+      photoName: stu?.fullName,
       fields: [
         { label: 'Student Name', value: stu?.fullName ?? studentId },
         { label: 'Roll No', value: stu?.pinOrRollNo ?? '-' },
@@ -493,6 +500,61 @@ export const Wing6CampusOps: React.FC = () => {
                   )}
                 </>
               )}
+              <button
+                type="button"
+                onClick={() =>
+                  exportTableCsv(
+                    `${activeTenant.shortCode}_Library_Books`,
+                    ['Barcode', 'Rack', 'Title', 'Author', 'ISBN', 'Status', 'Borrower', 'Due Date'],
+                    filteredBooks.map((bk) => {
+                      const stu = bk.issuedToStudentId ? studentMap.get(bk.issuedToStudentId) : null;
+                      const emp = bk.issuedToEmployeeId ? empMap.get(bk.issuedToEmployeeId) : null;
+                      return [
+                        bk.barcode,
+                        bk.rackLocation,
+                        bk.title,
+                        bk.author,
+                        bk.isbn,
+                        bk.status,
+                        stu ? `${stu.fullName} (${stu.pinOrRollNo})` : emp ? `${emp.fullName} (Staff)` : 'On Shelf',
+                        bk.dueDate ?? '',
+                      ];
+                    })
+                  )
+                }
+                className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+              >
+                <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                CSV
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  exportTableExcel(
+                    `${activeTenant.shortCode}_Library_Books`,
+                    'Library Books',
+                    ['Barcode', 'Rack', 'Title', 'Author', 'ISBN', 'Status', 'Borrower', 'Due Date'],
+                    filteredBooks.map((bk) => {
+                      const stu = bk.issuedToStudentId ? studentMap.get(bk.issuedToStudentId) : null;
+                      const emp = bk.issuedToEmployeeId ? empMap.get(bk.issuedToEmployeeId) : null;
+                      return [
+                        bk.barcode,
+                        bk.rackLocation,
+                        bk.title,
+                        bk.author,
+                        bk.isbn,
+                        bk.status,
+                        stu ? `${stu.fullName} (${stu.pinOrRollNo})` : emp ? `${emp.fullName} (Staff)` : 'On Shelf',
+                        bk.dueDate ?? '',
+                      ];
+                    })
+                  )
+                }
+                className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+              >
+                <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                Excel
+              </button>
             </div>
           </div>
 
@@ -674,27 +736,144 @@ export const Wing6CampusOps: React.FC = () => {
                 Assign students to rooms, take night check, and approve student out passes.
               </p>
             </div>
-            <div className="inline-flex items-center gap-1 rounded-lg bg-slate-100 p-1">
-              {(
-                [
-                  ['ROOMS', 'Rooms'],
-                  ['NIGHT_CHECK', 'Night Check'],
-                  ['OUT_PASS', 'Out Pass'],
-                ] as const
-              ).map(([k, lbl]) => (
-                <button
-                  key={k}
-                  type="button"
-                  onClick={() => setHostelView(k)}
-                  className={`rounded-md px-3 py-1.5 text-xs font-medium whitespace-nowrap ${
-                    hostelView === k
-                      ? 'bg-white text-[#167c73] shadow-xs'
-                      : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  {lbl}
-                </button>
-              ))}
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="inline-flex items-center gap-1 rounded-lg bg-slate-100 p-1">
+                {(
+                  [
+                    ['ROOMS', 'Rooms'],
+                    ['NIGHT_CHECK', 'Night Check'],
+                    ['OUT_PASS', 'Out Pass'],
+                  ] as const
+                ).map(([k, lbl]) => (
+                  <button
+                    key={k}
+                    type="button"
+                    onClick={() => setHostelView(k)}
+                    className={`rounded-md px-3 py-1.5 text-xs font-medium whitespace-nowrap ${
+                      hostelView === k
+                        ? 'bg-white text-[#167c73] shadow-xs'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    {lbl}
+                  </button>
+                ))}
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  if (hostelView === 'ROOMS') {
+                    exportTableCsv(
+                      `${activeTenant.shortCode}_Hostel_Rooms`,
+                      ['Block', 'Room No', 'Warden', 'Occupied', 'Capacity', 'Monthly Mess Fee', 'Residents'],
+                      state.hostelRooms.map((r) => [
+                        r.blockName,
+                        r.roomNo,
+                        r.wardenName,
+                        r.occupiedCount,
+                        r.capacity,
+                        r.monthlyMessFee,
+                        (r.studentIds ?? []).map((sid) => studentMap.get(sid)?.fullName ?? sid).join('; '),
+                      ])
+                    );
+                  } else if (hostelView === 'NIGHT_CHECK') {
+                    exportTableCsv(
+                      `${activeTenant.shortCode}_Hostel_NightCheck_${rollDate}`,
+                      ['Date', 'Block', 'Room No', 'Roll No', 'Student', 'Status'],
+                      hostellers.map((h) => {
+                        const stu = studentMap.get(h.studentId);
+                        return [
+                          rollDate,
+                          h.blockName,
+                          h.roomNo,
+                          stu?.pinOrRollNo ?? h.studentId,
+                          stu?.fullName ?? '',
+                          rollCallByStudent.get(h.studentId) ?? 'NOT_MARKED',
+                        ];
+                      })
+                    );
+                  } else {
+                    exportTableCsv(
+                      `${activeTenant.shortCode}_Hostel_OutPasses`,
+                      ['Pass No', 'Student', 'Room', 'Reason', 'Out Date', 'Return Date', 'Status', 'Out Time', 'In Time'],
+                      state.hostelGatePasses.map((p) => [
+                        p.passNo,
+                        studentMap.get(p.studentId)?.fullName ?? p.studentId,
+                        p.roomNo,
+                        p.reason,
+                        p.outDate,
+                        p.returnDate,
+                        p.status,
+                        p.outTime ?? '',
+                        p.inTime ?? '',
+                      ])
+                    );
+                  }
+                }}
+                className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+              >
+                <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                CSV
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  if (hostelView === 'ROOMS') {
+                    exportTableExcel(
+                      `${activeTenant.shortCode}_Hostel_Rooms`,
+                      'Hostel Rooms',
+                      ['Block', 'Room No', 'Warden', 'Occupied', 'Capacity', 'Monthly Mess Fee', 'Residents'],
+                      state.hostelRooms.map((r) => [
+                        r.blockName,
+                        r.roomNo,
+                        r.wardenName,
+                        r.occupiedCount,
+                        r.capacity,
+                        r.monthlyMessFee,
+                        (r.studentIds ?? []).map((sid) => studentMap.get(sid)?.fullName ?? sid).join('; '),
+                      ])
+                    );
+                  } else if (hostelView === 'NIGHT_CHECK') {
+                    exportTableExcel(
+                      `${activeTenant.shortCode}_Hostel_NightCheck_${rollDate}`,
+                      'Night Check',
+                      ['Date', 'Block', 'Room No', 'Roll No', 'Student', 'Status'],
+                      hostellers.map((h) => {
+                        const stu = studentMap.get(h.studentId);
+                        return [
+                          rollDate,
+                          h.blockName,
+                          h.roomNo,
+                          stu?.pinOrRollNo ?? h.studentId,
+                          stu?.fullName ?? '',
+                          rollCallByStudent.get(h.studentId) ?? 'NOT_MARKED',
+                        ];
+                      })
+                    );
+                  } else {
+                    exportTableExcel(
+                      `${activeTenant.shortCode}_Hostel_OutPasses`,
+                      'Out Passes',
+                      ['Pass No', 'Student', 'Room', 'Reason', 'Out Date', 'Return Date', 'Status', 'Out Time', 'In Time'],
+                      state.hostelGatePasses.map((p) => [
+                        p.passNo,
+                        studentMap.get(p.studentId)?.fullName ?? p.studentId,
+                        p.roomNo,
+                        p.reason,
+                        p.outDate,
+                        p.returnDate,
+                        p.status,
+                        p.outTime ?? '',
+                        p.inTime ?? '',
+                      ])
+                    );
+                  }
+                }}
+                className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+              >
+                <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                Excel
+              </button>
             </div>
           </div>
 
@@ -1160,26 +1339,120 @@ export const Wing6CampusOps: React.FC = () => {
                 Assign students to bus stops, print bus passes, and track fuel or service logs.
               </p>
             </div>
-            <div className="inline-flex items-center gap-1 rounded-lg bg-slate-100 p-1">
-              {(
-                [
-                  ['ROUTES', 'Bus Routes'],
-                  ['BUS_LOG', 'Bus Log'],
-                ] as const
-              ).map(([k, lbl]) => (
-                <button
-                  key={k}
-                  type="button"
-                  onClick={() => setBusView(k)}
-                  className={`rounded-md px-3 py-1.5 text-xs font-medium whitespace-nowrap ${
-                    busView === k
-                      ? 'bg-white text-[#167c73] shadow-xs'
-                      : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  {lbl}
-                </button>
-              ))}
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="inline-flex items-center gap-1 rounded-lg bg-slate-100 p-1">
+                {(
+                  [
+                    ['ROUTES', 'Bus Routes'],
+                    ['BUS_LOG', 'Bus Log'],
+                  ] as const
+                ).map(([k, lbl]) => (
+                  <button
+                    key={k}
+                    type="button"
+                    onClick={() => setBusView(k)}
+                    className={`rounded-md px-3 py-1.5 text-xs font-medium whitespace-nowrap ${
+                      busView === k
+                        ? 'bg-white text-[#167c73] shadow-xs'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    {lbl}
+                  </button>
+                ))}
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  if (busView === 'ROUTES') {
+                    exportTableCsv(
+                      `${activeTenant.shortCode}_Bus_Routes`,
+                      ['Route Name', 'Bus No', 'Driver', 'Driver Phone', 'Assigned Seats', 'Capacity', 'Stops', 'Insurance Expiry', 'Fitness Expiry', 'Permit Expiry'],
+                      state.transportRoutes.map((r) => [
+                        r.routeName,
+                        r.vehicleNo,
+                        r.driverName,
+                        r.driverPhone,
+                        r.assignedSeats,
+                        r.capacity,
+                        r.stops.join(' -> '),
+                        r.insuranceExpiry ?? '',
+                        r.fitnessExpiry ?? '',
+                        r.permitExpiry ?? '',
+                      ])
+                    );
+                  } else {
+                    exportTableCsv(
+                      `${activeTenant.shortCode}_Bus_Logs`,
+                      ['Date', 'Bus No', 'Route', 'Type', 'Liters', 'Odometer (km)', 'Cost', 'Notes'],
+                      state.busLogs.map((lg) => {
+                        const route = routeMap.get(lg.routeId);
+                        return [
+                          lg.date,
+                          route?.vehicleNo ?? lg.routeId,
+                          route?.routeName ?? '',
+                          lg.kind,
+                          lg.liters ?? '',
+                          lg.odometerKm,
+                          lg.cost,
+                          lg.notes,
+                        ];
+                      })
+                    );
+                  }
+                }}
+                className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+              >
+                <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                CSV
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  if (busView === 'ROUTES') {
+                    exportTableExcel(
+                      `${activeTenant.shortCode}_Bus_Routes`,
+                      'Bus Routes',
+                      ['Route Name', 'Bus No', 'Driver', 'Driver Phone', 'Assigned Seats', 'Capacity', 'Stops', 'Insurance Expiry', 'Fitness Expiry', 'Permit Expiry'],
+                      state.transportRoutes.map((r) => [
+                        r.routeName,
+                        r.vehicleNo,
+                        r.driverName,
+                        r.driverPhone,
+                        r.assignedSeats,
+                        r.capacity,
+                        r.stops.join(' -> '),
+                        r.insuranceExpiry ?? '',
+                        r.fitnessExpiry ?? '',
+                        r.permitExpiry ?? '',
+                      ])
+                    );
+                  } else {
+                    exportTableExcel(
+                      `${activeTenant.shortCode}_Bus_Logs`,
+                      'Bus Logs',
+                      ['Date', 'Bus No', 'Route', 'Type', 'Liters', 'Odometer (km)', 'Cost', 'Notes'],
+                      state.busLogs.map((lg) => {
+                        const route = routeMap.get(lg.routeId);
+                        return [
+                          lg.date,
+                          route?.vehicleNo ?? lg.routeId,
+                          route?.routeName ?? '',
+                          lg.kind,
+                          lg.liters ?? '',
+                          lg.odometerKm,
+                          lg.cost,
+                          lg.notes,
+                        ];
+                      })
+                    );
+                  }
+                }}
+                className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+              >
+                <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                Excel
+              </button>
             </div>
           </div>
 
@@ -1447,16 +1720,23 @@ export const Wing6CampusOps: React.FC = () => {
                   onSubmit={(e) => {
                     e.preventDefault();
                     if (!logRouteId || !logNotes.trim()) return;
-                    addBusLog({
-                      routeId: logRouteId,
-                      date: logDate,
-                      kind: logKind,
-                      liters: logKind === 'FUEL' ? Math.max(0, Number(logLiters) || 0) : undefined,
-                      cost: Math.max(0, Number(logCost) || 0),
-                      odometerKm: Math.max(0, Number(logOdometer) || 0),
-                      notes: logNotes.trim(),
-                    });
-                    setLogNotes('');
+                    addBusLog(
+                      {
+                        routeId: logRouteId,
+                        date: logDate,
+                        kind: logKind,
+                        liters: logKind === 'FUEL' ? Math.max(0, Number(logLiters) || 0) : undefined,
+                        cost: Math.max(0, Number(logCost) || 0),
+                        odometerKm: Math.max(0, Number(logOdometer) || 0),
+                        notes: logNotes.trim(),
+                        proofAttachment: logProof,
+                      },
+                      { requireProof: true }
+                    );
+                    if (logProof) {
+                      setLogNotes('');
+                      setLogProof(undefined);
+                    }
                   }}
                   className="grid grid-cols-1 gap-2 border-b border-slate-200 bg-slate-50/70 px-5 py-3.5 md:grid-cols-12"
                 >
@@ -1523,11 +1803,20 @@ export const Wing6CampusOps: React.FC = () => {
                     value={logNotes}
                     onChange={(e) => setLogNotes(e.target.value)}
                     placeholder="Notes (e.g., Diesel fill at HP bunk / Oil change)"
-                    className="md:col-span-10 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs"
+                    className="md:col-span-6 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs"
                   />
+                  <div className="md:col-span-4">
+                    <ReceiptProofPicker
+                      label="Fuel / Garage Bill Photo"
+                      required
+                      value={logProof}
+                      onChange={setLogProof}
+                      compact
+                    />
+                  </div>
                   <button
                     type="submit"
-                    className="md:col-span-2 inline-flex items-center justify-center gap-1 rounded-lg bg-[#167c73] px-3 py-1.5 text-xs font-medium text-white hover:bg-[#11635b] whitespace-nowrap"
+                    className="md:col-span-2 self-end inline-flex items-center justify-center gap-1 rounded-lg bg-[#167c73] px-3 py-2 text-xs font-medium text-white hover:bg-[#11635b] whitespace-nowrap"
                   >
                     <Plus className="h-3.5 w-3.5" aria-hidden="true" />
                     Save Log
@@ -1560,10 +1849,17 @@ export const Wing6CampusOps: React.FC = () => {
                             <div className="text-slate-500">{route?.routeName}</div>
                           </td>
                           <td className="px-4 py-3 text-xs text-slate-700">
-                            <span className="font-semibold text-slate-900">
-                              {lg.kind === 'FUEL' ? `Fuel (${lg.liters ?? 0} L)` : 'Service'}
-                            </span>{' '}
-                            — {lg.notes}
+                            <div>
+                              <span className="font-semibold text-slate-900">
+                                {lg.kind === 'FUEL' ? `Fuel (${lg.liters ?? 0} L)` : 'Service'}
+                              </span>{' '}
+                              — {lg.notes}
+                            </div>
+                            {lg.proofAttachment && (
+                              <div className="mt-0.5 text-[11px] font-medium text-emerald-700">
+                                Bill proof attached ({lg.proofAttachment.fileName})
+                              </div>
+                            )}
                           </td>
                           <td className="px-4 py-3 text-right font-mono text-xs text-slate-700 tabular-nums">
                             {lg.odometerKm.toLocaleString()} km
@@ -1585,8 +1881,59 @@ export const Wing6CampusOps: React.FC = () => {
       {/* STORES INVENTORY (ACTIVE STOCK) */}
       {tab === 'STORES' && (
         <section className="rounded-xl border border-slate-200 bg-white overflow-hidden">
-          <div className="border-b border-slate-200 px-5 py-4">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 px-5 py-4">
             <h2 className="text-base font-semibold text-slate-900">Stores Stock Register</h2>
+            <div className="inline-flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() =>
+                  exportTableCsv(
+                    `${activeTenant.shortCode}_Stores_Stock`,
+                    ['Item Code', 'Item Name', 'Category', 'In Stock', 'Reorder Level', 'Unit Price', 'Status'],
+                    state.storeItems
+                      .filter((i) => i.status === 'ACTIVE')
+                      .map((i) => [
+                        i.itemCode,
+                        i.name,
+                        i.category,
+                        i.quantityInStock,
+                        i.reorderLevel,
+                        i.unitPrice,
+                        i.status,
+                      ])
+                  )
+                }
+                className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+              >
+                <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                CSV
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  exportTableExcel(
+                    `${activeTenant.shortCode}_Stores_Stock`,
+                    'Stores Stock',
+                    ['Item Code', 'Item Name', 'Category', 'In Stock', 'Reorder Level', 'Unit Price', 'Status'],
+                    state.storeItems
+                      .filter((i) => i.status === 'ACTIVE')
+                      .map((i) => [
+                        i.itemCode,
+                        i.name,
+                        i.category,
+                        i.quantityInStock,
+                        i.reorderLevel,
+                        i.unitPrice,
+                        i.status,
+                      ])
+                  )
+                }
+                className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+              >
+                <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                Excel
+              </button>
+            </div>
           </div>
           {canManageStock && (
             <form
@@ -1732,11 +2079,48 @@ export const Wing6CampusOps: React.FC = () => {
       {/* E-WASTE */}
       {tab === 'EWASTE' && (
         <section className="rounded-xl border border-slate-200 bg-white overflow-hidden">
-          <div className="border-b border-slate-200 px-5 py-4">
-            <h2 className="text-base font-semibold text-slate-900">Scrap / E-Waste Register</h2>
-            <p className="text-xs text-slate-500">
-              Track damaged items and mark safe e-waste disposal.
-            </p>
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 px-5 py-4">
+            <div>
+              <h2 className="text-base font-semibold text-slate-900">Scrap / E-Waste Register</h2>
+              <p className="text-xs text-slate-500">
+                Track damaged items and mark safe e-waste disposal.
+              </p>
+            </div>
+            <div className="inline-flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() =>
+                  exportTableCsv(
+                    `${activeTenant.shortCode}_EWaste_Register`,
+                    ['Item Code', 'Item Name', 'Category', 'Units', 'Status'],
+                    state.storeItems
+                      .filter((i) => i.status !== 'ACTIVE')
+                      .map((i) => [i.itemCode, i.name, i.category, i.quantityInStock, i.status])
+                  )
+                }
+                className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+              >
+                <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                CSV
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  exportTableExcel(
+                    `${activeTenant.shortCode}_EWaste_Register`,
+                    'E-Waste',
+                    ['Item Code', 'Item Name', 'Category', 'Units', 'Status'],
+                    state.storeItems
+                      .filter((i) => i.status !== 'ACTIVE')
+                      .map((i) => [i.itemCode, i.name, i.category, i.quantityInStock, i.status])
+                  )
+                }
+                className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+              >
+                <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                Excel
+              </button>
+            </div>
           </div>
           <div className="overflow-x-auto">
             <table className="w-full text-left text-sm">
@@ -1821,6 +2205,119 @@ export const Wing6CampusOps: React.FC = () => {
                   {lbl}
                 </button>
               ))}
+            </div>
+            <div className="inline-flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => {
+                  if (gateView === 'VISITORS') {
+                    exportTableCsv(
+                      `${activeTenant.shortCode}_Gate_Visitors`,
+                      ['Visitor Name', 'Phone', 'ID Proof', 'Vehicle No', 'Meeting With', 'Purpose', 'Check In', 'Check Out'],
+                      state.gateVisitors.map((v) => [
+                        v.visitorName,
+                        v.phone,
+                        v.idProofNo ?? '',
+                        v.vehicleNo ?? '',
+                        empMap.get(v.hostEmployeeId)?.fullName ?? v.hostEmployeeId,
+                        v.purpose,
+                        v.checkInAt,
+                        v.checkOutAt ?? 'Inside Campus',
+                      ])
+                    );
+                  } else if (gateView === 'ITEMS') {
+                    exportTableCsv(
+                      `${activeTenant.shortCode}_Gate_Materials`,
+                      ['Logged At', 'Direction', 'Item Name', 'Quantity', 'Vendor / Person', 'Vehicle / Bill No'],
+                      state.gateMaterials.map((m) => [
+                        m.loggedAt,
+                        m.direction,
+                        m.itemName,
+                        m.quantity,
+                        m.partyName,
+                        m.vehicleOrBillNo,
+                      ])
+                    );
+                  } else {
+                    exportTableCsv(
+                      `${activeTenant.shortCode}_Gate_OutPasses`,
+                      ['Pass No', 'Student', 'Room', 'Out Date', 'Return Date', 'Reason', 'Status', 'Out Time', 'In Time'],
+                      securityOutPasses.map((p) => [
+                        p.passNo,
+                        studentMap.get(p.studentId)?.fullName ?? p.studentId,
+                        p.roomNo,
+                        p.outDate,
+                        p.returnDate,
+                        p.reason,
+                        p.status,
+                        p.outTime ?? '',
+                        p.inTime ?? '',
+                      ])
+                    );
+                  }
+                }}
+                className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+              >
+                <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                CSV
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  if (gateView === 'VISITORS') {
+                    exportTableExcel(
+                      `${activeTenant.shortCode}_Gate_Visitors`,
+                      'Gate Visitors',
+                      ['Visitor Name', 'Phone', 'ID Proof', 'Vehicle No', 'Meeting With', 'Purpose', 'Check In', 'Check Out'],
+                      state.gateVisitors.map((v) => [
+                        v.visitorName,
+                        v.phone,
+                        v.idProofNo ?? '',
+                        v.vehicleNo ?? '',
+                        empMap.get(v.hostEmployeeId)?.fullName ?? v.hostEmployeeId,
+                        v.purpose,
+                        v.checkInAt,
+                        v.checkOutAt ?? 'Inside Campus',
+                      ])
+                    );
+                  } else if (gateView === 'ITEMS') {
+                    exportTableExcel(
+                      `${activeTenant.shortCode}_Gate_Materials`,
+                      'Gate Materials',
+                      ['Logged At', 'Direction', 'Item Name', 'Quantity', 'Vendor / Person', 'Vehicle / Bill No'],
+                      state.gateMaterials.map((m) => [
+                        m.loggedAt,
+                        m.direction,
+                        m.itemName,
+                        m.quantity,
+                        m.partyName,
+                        m.vehicleOrBillNo,
+                      ])
+                    );
+                  } else {
+                    exportTableExcel(
+                      `${activeTenant.shortCode}_Gate_OutPasses`,
+                      'Gate Out Passes',
+                      ['Pass No', 'Student', 'Room', 'Out Date', 'Return Date', 'Reason', 'Status', 'Out Time', 'In Time'],
+                      securityOutPasses.map((p) => [
+                        p.passNo,
+                        studentMap.get(p.studentId)?.fullName ?? p.studentId,
+                        p.roomNo,
+                        p.outDate,
+                        p.returnDate,
+                        p.reason,
+                        p.status,
+                        p.outTime ?? '',
+                        p.inTime ?? '',
+                      ])
+                    );
+                  }
+                }}
+                className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+              >
+                <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                Excel
+              </button>
             </div>
           </div>
 

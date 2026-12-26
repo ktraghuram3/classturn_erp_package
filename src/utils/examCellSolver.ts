@@ -1,5 +1,5 @@
-import * as XLSX from 'xlsx';
 import JSZip from 'jszip';
+import { addAoaWorksheet, createExcelWorkbook, writeWorkbookBytes } from './excelHelper';
 import {
   AttendanceRecord,
   Department,
@@ -642,18 +642,18 @@ export function solveSessionRoomSeating(input: {
           }
         }
       } else if (perBench >= 2 && nonEmpty.length >= 2) {
+        // Pull 1 balanced pair at a time from the two largest remaining branches so
+        // every room (including tail rooms) stays balanced with zero branch skew.
         const qA = nonEmpty[0];
         const qB = nonEmpty[1];
         const stillNeed = takeCount - pickedForRoom;
-        const takeA = Math.min(qA.items.length, Math.min(benches, Math.ceil(stillNeed / 2)));
-        const takeB = Math.min(qB.items.length, Math.min(benches, stillNeed - takeA));
-        if (takeA > 0) {
-          roomQueues.push({ groupKey: qA.groupKey, items: qA.items.splice(0, takeA) });
-          pickedForRoom += takeA;
-        }
-        if (takeB > 0) {
-          roomQueues.push({ groupKey: qB.groupKey, items: qB.items.splice(0, takeB) });
-          pickedForRoom += takeB;
+        if (stillNeed >= 2) {
+          roomQueues.push({ groupKey: qA.groupKey, items: qA.items.splice(0, 1) });
+          roomQueues.push({ groupKey: qB.groupKey, items: qB.items.splice(0, 1) });
+          pickedForRoom += 2;
+        } else {
+          roomQueues.push({ groupKey: qA.groupKey, items: qA.items.splice(0, 1) });
+          pickedForRoom += 1;
         }
       } else {
         const q = nonEmpty[0];
@@ -787,14 +787,38 @@ export function solveSessionRoomSeating(input: {
       }
     } else {
       // PHASESHIFT (Default classturn.com flagship pattern):
-      // ABAB across bench slots with row-parity pair-swap so NO same branch sits side-by-side OR front-to-back!
+      // Dynamically picks from the largest non-conflicting branch so NO same branch sits
+      // side-by-side on the same bench OR directly front-to-back across every hall.
       for (let col = 0; col < room.cols; col++) {
         for (let row = 0; row < room.rows; row++) {
-          const phase = (row + col) % Math.min(2, groupCount);
+          const usedOnBench = new Set<string>();
           for (let slot = 0; slot < perBench; slot++) {
-            const pref = (slot + phase) % Math.min(2, groupCount);
-            const cand = popFromGroup(pref);
-            if (cand) assigned.set(`${row}|${col}|${slot}`, cand);
+            const nonEmptyLocal = localGroups
+              .filter((g) => g.items.length > 0)
+              .sort((a, b) => b.items.length - a.items.length);
+            if (nonEmptyLocal.length === 0) break;
+
+            const frontCand = row > 0 ? assigned.get(`${row - 1}|${col}|${slot}`) : undefined;
+            const frontKey = frontCand ? `${frontCand.departmentCode}|${frontCand.subjectCode}` : null;
+
+            // Tier 1: distinct from same-bench neighbor(s) AND distinct from student directly in front
+            let chosen = nonEmptyLocal.find(
+              (g) => !usedOnBench.has(g.groupKey) && (!frontKey || g.groupKey !== frontKey)
+            );
+            // Tier 2: at minimum, distinct from same-bench neighbor(s)
+            if (!chosen) {
+              chosen = nonEmptyLocal.find((g) => !usedOnBench.has(g.groupKey));
+            }
+            // Tier 3: fallback only if mathematically forced
+            if (!chosen) {
+              chosen = nonEmptyLocal[0];
+            }
+
+            const cand = chosen.items.shift();
+            if (cand) {
+              assigned.set(`${row}|${col}|${slot}`, cand);
+              usedOnBench.add(chosen.groupKey);
+            }
           }
         }
       }
@@ -1075,29 +1099,28 @@ export function buildExamCellOutputs(
  * Generates a multi-sheet Excel workbook (.xlsx) for an exam session (Display Board, Room Lists,
  * Duty Sheet, Bundle Slips, Absentees Statement, and per-room visual seating matrices).
  */
-export function buildSessionExcelBuffer(input: {
+export async function buildSessionExcelBuffer(input: {
   instituteName: string;
   examName: string;
   session: ExamSessionSummary;
   rooms: RoomSeatingPlan[];
   outputs: ExamCellOutputs;
   boardHeader?: ExamBoardHeaderConfig;
-}): Uint8Array {
+}): Promise<Uint8Array> {
   const { instituteName, examName, session, rooms, outputs, boardHeader } = input;
-  const wb = XLSX.utils.book_new();
+  const wb = createExcelWorkbook();
 
   // Sheet 1: Display Board
-  const dbSheet = XLSX.utils.aoa_to_sheet([
+  addAoaWorksheet(wb, 'Display_Board', [
     [instituteName],
     [`${examName} — DISPLAY BOARD (${session.examDate} · ${session.session} · ${session.timeWindow})`],
     [],
     ['S.No', 'Branch / Subject', 'From PIN', 'To PIN', 'Nos', 'Exam Hall'],
     ...outputs.displayBoard.map((r) => [r.sno, r.branchSubject, r.fromPin, r.toPin, r.nos, r.hall]),
   ]);
-  XLSX.utils.book_append_sheet(wb, dbSheet, 'Display_Board');
 
   // Sheet 2: Room-Wise Duty Sheet
-  const dutySheet = XLSX.utils.aoa_to_sheet([
+  addAoaWorksheet(wb, 'Duty_Sheet', [
     [instituteName],
     [`${examName} — ROOM-WISE INVIGILATION DUTY SHEET (${session.examDate} · ${session.session})`],
     [],
@@ -1111,9 +1134,8 @@ export function buildSessionExcelBuffer(input: {
       '',
     ]),
   ]);
-  XLSX.utils.book_append_sheet(wb, dutySheet, 'Duty_Sheet');
 
-  // Sheet 3: Bundle Slips & Absentees Statement (includes official Board / Speed Post Header)
+  // Sheet 3: Bundle Slips & Absentees Statement
   const bundleHeaderRows: Array<Array<string | number>> = [
     [instituteName],
     [`${examName} — BUNDLE SLIPS / ABSENTEES STATEMENT (${session.examDate} · ${session.session})`],
@@ -1137,7 +1159,7 @@ export function buildSessionExcelBuffer(input: {
     'Absent',
     'Halls',
   ]);
-  const bundleSheet = XLSX.utils.aoa_to_sheet([
+  addAoaWorksheet(wb, 'Bundle_Absentees', [
     ...bundleHeaderRows,
     ...outputs.bundleSlips.map((b) => [
       b.sno,
@@ -1152,9 +1174,8 @@ export function buildSessionExcelBuffer(input: {
       b.halls,
     ]),
   ]);
-  XLSX.utils.book_append_sheet(wb, bundleSheet, 'Bundle_Absentees');
 
-  // Sheet 4: Room-Wise Attendance Sheets (with Student Signature & Booklet No columns)
+  // Sheet 4: Room-Wise Attendance Sheets
   const attRows: Array<Array<string | number>> = [
     [instituteName],
     [`${examName} — ROOM-WISE ATTENDANCE SHEETS (${session.examDate} · ${session.session})`],
@@ -1186,7 +1207,7 @@ export function buildSessionExcelBuffer(input: {
       ]);
     });
   });
-  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(attRows), 'Attendance_Sheets');
+  addAoaWorksheet(wb, 'Attendance_Sheets', attRows);
 
   // Per-Room Seating Plan sheets (up to 15 rooms)
   rooms.slice(0, 15).forEach((room) => {
@@ -1222,12 +1243,10 @@ export function buildSessionExcelBuffer(input: {
       }
       aoa.push(rowArr);
     }
-    const safeName = room.roomName.replace(/[\\/*?:[\]]/g, '').slice(0, 28);
-    XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(aoa), safeName);
+    addAoaWorksheet(wb, room.roomName.slice(0, 28), aoa);
   });
 
-  const out = XLSX.write(wb, { type: 'array', bookType: 'xlsx' });
-  return new Uint8Array(out as ArrayBuffer);
+  return writeWorkbookBytes(wb);
 }
 
 export interface ImportedExamScheduleRow {
@@ -1307,7 +1326,7 @@ export async function buildMasterExamZipBlob(input: {
   const zip = new JSZip();
 
   // 1. Day-Wise Strength Workbook
-  const dwWb = XLSX.utils.book_new();
+  const dwWb = createExcelWorkbook();
   const dwRows: Array<Array<string | number>> = [
     [instituteName],
     [`${examName} — DAY-WISE EXAMINATION STRENGTH`],
@@ -1328,11 +1347,11 @@ export async function buildMasterExamZipBlob(input: {
       ]);
     });
   });
-  XLSX.utils.book_append_sheet(dwWb, XLSX.utils.aoa_to_sheet(dwRows), 'DayWise_Strength');
-  zip.file('01_DayWise_Strength.xlsx', new Uint8Array(XLSX.write(dwWb, { type: 'array', bookType: 'xlsx' }) as ArrayBuffer));
+  addAoaWorksheet(dwWb, 'DayWise_Strength', dwRows);
+  zip.file('01_DayWise_Strength.xlsx', await writeWorkbookBytes(dwWb));
 
   // 2. Invigilation Duty Matrix Workbook
-  const invWb = XLSX.utils.book_new();
+  const invWb = createExcelWorkbook();
   const invHeader = [
     'S.No',
     'Staff Name',
@@ -1357,18 +1376,19 @@ export async function buildMasterExamZipBlob(input: {
       row.assignedDuties,
     ]),
   ];
-  XLSX.utils.book_append_sheet(invWb, XLSX.utils.aoa_to_sheet(invRows), 'Invigilation_Matrix');
-  zip.file('02_Invigilation_Duty_Matrix.xlsx', new Uint8Array(XLSX.write(invWb, { type: 'array', bookType: 'xlsx' }) as ArrayBuffer));
+  addAoaWorksheet(invWb, 'Invigilation_Matrix', invRows);
+  zip.file('02_Invigilation_Duty_Matrix.xlsx', await writeWorkbookBytes(invWb));
 
   // 3. Per-Session Seating & Official Printables Workbooks
-  sessions.forEach((sess, idx) => {
+  for (let idx = 0; idx < sessions.length; idx += 1) {
+    const sess = sessions[idx];
     const existing = savedSeatingSessions[sess.sessionKey]?.rooms;
     const roomPlans = existing ?? solveSessionRoomSeating({ session: sess, rooms }).roomPlans;
     const assignedStaff = invMatrix.staffRows
       .filter((r) => r.cells.find((c) => c.sessionKey === sess.sessionKey)?.assigned)
       .map((r) => r.employee);
     const outputs = buildExamCellOutputs(roomPlans, assignedStaff);
-    const buf = buildSessionExcelBuffer({
+    const buf = await buildSessionExcelBuffer({
       instituteName,
       examName,
       session: sess,
@@ -1377,7 +1397,7 @@ export async function buildMasterExamZipBlob(input: {
     });
     const safeSess = `${String(idx + 3).padStart(2, '0')}_Session_${sess.examDate}_${sess.session}.xlsx`;
     zip.file(safeSess, buf);
-  });
+  }
 
   return zip.generateAsync({ type: 'blob' });
 }

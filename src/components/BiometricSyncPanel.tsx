@@ -13,26 +13,6 @@ export const BiometricSyncPanel: React.FC<BiometricSyncPanelProps> = ({ kind, de
   const [csvText, setCsvText] = useState('');
   const [lastResult, setLastResult] = useState<{ matched: number; skipped: number } | null>(null);
 
-  const handleDemoSync = () => {
-    const sampleRows =
-      kind === 'STUDENT'
-        ? state.students.slice(0, 8).map((s, idx) => ({
-            codeOrRoll: s.pinOrRollNo,
-            date: defaultDate,
-            status: (idx === 6 ? 'LATE' : idx === 7 ? 'ABSENT' : 'PRESENT') as
-              | 'PRESENT'
-              | 'LATE'
-              | 'ABSENT',
-          }))
-        : state.employees.slice(0, 8).map((e, idx) => ({
-            codeOrRoll: e.employeeCode,
-            date: defaultDate,
-            status: (idx === 7 ? 'LATE' : 'PRESENT') as 'PRESENT' | 'LATE' | 'ABSENT',
-          }));
-    const res = importBiometricAttendance(kind, sampleRows);
-    setLastResult(res);
-  };
-
   const handleImportCsv = (e: React.FormEvent) => {
     e.preventDefault();
     const lines = csvText
@@ -68,26 +48,17 @@ export const BiometricSyncPanel: React.FC<BiometricSyncPanelProps> = ({ kind, de
         <div className="flex items-center gap-2">
           <Fingerprint className="h-4 w-4 text-[#167c73]" aria-hidden="true" />
           <span className="text-xs font-semibold text-slate-900">
-            Biometric / RFID Punch Sync ({kind === 'STUDENT' ? 'Students' : 'Staff'})
+            Biometric / RFID Punch Import ({kind === 'STUDENT' ? 'Students' : 'Staff'})
           </span>
         </div>
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={handleDemoSync}
-            className="rounded-lg bg-[#167c73] px-3 py-1.5 text-xs font-medium text-white hover:bg-[#11635b] whitespace-nowrap"
-          >
-            Run Demo Punch Sync
-          </button>
-          <button
-            type="button"
-            onClick={() => setOpen((v) => !v)}
-            className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap"
-          >
-            <Upload className="h-3.5 w-3.5" aria-hidden="true" />
-            {open ? 'Hide CSV' : 'Paste Punch CSV'}
-          </button>
-        </div>
+        <button
+          type="button"
+          onClick={() => setOpen((v) => !v)}
+          className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+        >
+          <Upload className="h-3.5 w-3.5" aria-hidden="true" />
+          {open ? 'Hide CSV Import' : 'Import Punch CSV'}
+        </button>
       </div>
 
       {lastResult && (

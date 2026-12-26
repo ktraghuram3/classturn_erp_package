@@ -5,33 +5,12 @@
       "description": "Private user account profile isolated per authenticated user.",
       "type": "object",
       "properties": {
-        "uid": {
-          "type": "string",
-          "maxLength": 128,
-          "pattern": "^[a-zA-Z0-9_\\-]+$"
-        },
-        "displayName": {
-          "type": "string",
-          "maxLength": 120
-        },
-        "email": {
-          "type": "string",
-          "format": "email",
-          "maxLength": 160
-        },
-        "activeTenantId": {
-          "type": "string",
-          "maxLength": 128,
-          "pattern": "^[a-zA-Z0-9_\\-]+$"
-        },
-        "createdAt": {
-          "type": "string",
-          "format": "date-time"
-        },
-        "updatedAt": {
-          "type": "string",
-          "format": "date-time"
-        }
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "maxLength": 120 },
+        "email": { "type": "string", "format": "email", "maxLength": 160 },
+        "activeTenantId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["uid", "displayName", "email", "activeTenantId", "createdAt", "updatedAt"]
     },
@@ -40,175 +19,141 @@
       "description": "Trusted server-validated registry of platform admin UIDs.",
       "type": "object",
       "properties": {
-        "uid": {
-          "type": "string",
-          "maxLength": 128,
-          "pattern": "^[a-zA-Z0-9_\\-]+$"
-        },
-        "email": {
-          "type": "string",
-          "format": "email",
-          "maxLength": 160
-        },
-        "createdAt": {
-          "type": "string",
-          "format": "date-time"
-        }
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 160 },
+        "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["uid", "email", "createdAt"]
     },
     "Workspace": {
       "title": "Workspace",
-      "description": "Root multi-tenant ERP workspace owned by an authenticated institute administrator.",
+      "description": "Legacy single-owner workspace configuration maintained for backward compatibility.",
       "type": "object",
       "properties": {
-        "ownerId": {
-          "type": "string",
-          "maxLength": 128,
-          "pattern": "^[a-zA-Z0-9_\\-]+$"
-        },
-        "activeTenantId": {
-          "type": "string",
-          "maxLength": 128,
-          "pattern": "^[a-zA-Z0-9_\\-]+$"
-        },
-        "activeRole": {
-          "type": "string",
-          "enum": [
-            "Super Admin",
-            "Principal",
-            "HOD",
-            "Faculty",
-            "Exam Cell",
-            "Admissions",
-            "Accounts",
-            "HR",
-            "Placement",
-            "Librarian",
-            "Warden",
-            "Transport",
-            "Security",
-            "Stores",
-            "Maintenance",
-            "Staff",
-            "Student",
-            "Parent",
-            "Student / Parent"
-          ],
-          "maxLength": 40
-        },
-        "academicYear": {
-          "type": "string",
-          "maxLength": 20
-        },
-        "upiVpa": {
-          "type": "string",
-          "maxLength": 100
-        },
-        "upiPayeeName": {
-          "type": "string",
-          "maxLength": 120
-        },
-        "createdAt": {
-          "type": "string",
-          "format": "date-time"
-        },
-        "updatedAt": {
-          "type": "string",
-          "format": "date-time"
-        }
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "activeTenantId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "activeRole": { "type": "string", "maxLength": 40 },
+        "academicYear": { "type": "string", "maxLength": 20 },
+        "upiVpa": { "type": "string", "maxLength": 100 },
+        "upiPayeeName": { "type": "string", "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["ownerId", "activeTenantId", "activeRole", "academicYear", "upiVpa", "upiPayeeName", "createdAt", "updatedAt"]
     },
     "WorkspaceModule": {
       "title": "WorkspaceModule",
-      "description": "Normalized per-wing state document stored as native Firestore maps inside a workspace.",
+      "description": "Legacy per-wing state document inside a workspace.",
       "type": "object",
       "properties": {
-        "ownerId": {
-          "type": "string",
-          "maxLength": 128,
-          "pattern": "^[a-zA-Z0-9_\\-]+$"
-        },
-        "moduleKey": {
-          "type": "string",
-          "enum": ["core", "wing1", "wing2", "wing3", "wing4", "wing5", "wing6", "wing7"],
-          "maxLength": 16
-        },
-        "data": {
-          "type": "object"
-        },
-        "createdAt": {
-          "type": "string",
-          "format": "date-time"
-        },
-        "updatedAt": {
-          "type": "string",
-          "format": "date-time"
-        }
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "moduleKey": { "type": "string", "enum": ["core", "wing1", "wing2", "wing3", "wing4", "wing5", "wing6", "wing7"], "maxLength": 16 },
+        "data": { "type": "object" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["ownerId", "moduleKey", "data", "createdAt", "updatedAt"]
     },
-    "ImmutableAuditLog": {
-      "title": "ImmutableAuditLog",
-      "description": "Append-only security and financial audit trail entry. Updates and deletes are permanently forbidden.",
+    "Institute": {
+      "title": "Institute",
+      "description": "Scalable multi-user institute root document supporting delegated college admins and server-enforced roles.",
       "type": "object",
       "properties": {
-        "ownerId": {
-          "type": "string",
-          "maxLength": 128,
-          "pattern": "^[a-zA-Z0-9_\\-]+$"
-        },
-        "actorRole": {
-          "type": "string",
-          "enum": [
-            "Super Admin",
-            "Principal",
-            "HOD",
-            "Faculty",
-            "Exam Cell",
-            "Admissions",
-            "Accounts",
-            "HR",
-            "Placement",
-            "Librarian",
-            "Warden",
-            "Transport",
-            "Security",
-            "Stores",
-            "Maintenance",
-            "Staff",
-            "Student",
-            "Parent",
-            "Student / Parent"
-          ],
-          "maxLength": 40
-        },
-        "moduleWing": {
-          "type": "string",
-          "enum": ["WING_1", "WING_2", "WING_3", "WING_4", "WING_5", "WING_6", "WING_7", "WING_8"],
-          "maxLength": 16
-        },
-        "action": {
-          "type": "string",
-          "maxLength": 80
-        },
-        "entityTable": {
-          "type": "string",
-          "maxLength": 80
-        },
-        "entityId": {
-          "type": "string",
-          "maxLength": 128
-        },
-        "summary": {
-          "type": "string",
-          "maxLength": 500
-        },
-        "createdAt": {
-          "type": "string",
-          "format": "date-time"
-        }
+        "instituteId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "maxLength": 160 },
+        "shortCode": { "type": "string", "maxLength": 24 },
+        "academicYear": { "type": "string", "maxLength": 20 },
+        "roleLockEnabled": { "type": "boolean" },
+        "schemaVersion": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["instituteId", "ownerId", "name", "shortCode", "academicYear", "roleLockEnabled", "schemaVersion", "createdAt", "updatedAt"]
+    },
+    "InstituteMemberDoc": {
+      "title": "InstituteMemberDoc",
+      "description": "Per-user server-enforced role membership for multi-user simultaneous access across 300k+ users.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "instituteId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 160 },
+        "displayName": { "type": "string", "maxLength": 120 },
+        "role": { "type": "string", "maxLength": 40 },
+        "isActive": { "type": "boolean" },
+        "addedBy": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "instituteId", "email", "displayName", "role", "isActive", "addedBy", "createdAt", "updatedAt"]
+    },
+    "InstituteRecord": {
+      "title": "InstituteRecord",
+      "description": "Individual per-entity record document avoiding the 1 MB Firestore document cap with optimistic version locking.",
+      "type": "object",
+      "properties": {
+        "recordId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "entityType": { "type": "string", "maxLength": 48 },
+        "entityId": { "type": "string", "maxLength": 128 },
+        "wingCode": { "type": "string", "enum": ["WING_1", "WING_2", "WING_3", "WING_4", "WING_5", "WING_6", "WING_7", "WING_8"], "maxLength": 16 },
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "updatedByUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "version": { "type": "number" },
+        "payload": { "type": "object" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["recordId", "entityType", "entityId", "wingCode", "ownerId", "updatedByUid", "version", "payload", "createdAt", "updatedAt"]
+    },
+    "CloudSnapshotMeta": {
+      "title": "CloudSnapshotMeta",
+      "description": "Immutable daily/automated cloud snapshot checkpoint metadata.",
+      "type": "object",
+      "properties": {
+        "snapshotId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdByUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "triggerKind": { "type": "string", "enum": ["AUTO_DAILY", "MANUAL", "ROLLOVER"], "maxLength": 24 },
+        "checksum": { "type": "string", "maxLength": 64 },
+        "recordCount": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["snapshotId", "ownerId", "createdByUid", "triggerKind", "checksum", "recordCount", "createdAt"]
+    },
+    "SupportTicketDoc": {
+      "title": "SupportTicketDoc",
+      "description": "Delegated college support ticket routed to self-service or college Super Admin before platform escalation.",
+      "type": "object",
+      "properties": {
+        "ticketId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "collegeCode": { "type": "string", "maxLength": 24 },
+        "createdByUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdByRole": { "type": "string", "maxLength": 40 },
+        "category": { "type": "string", "maxLength": 40 },
+        "subject": { "type": "string", "maxLength": 160 },
+        "description": { "type": "string", "maxLength": 800 },
+        "autoDeflected": { "type": "boolean" },
+        "handledBy": { "type": "string", "enum": ["SELF_SERVICE_BOT", "COLLEGE_SUPER_ADMIN", "PLATFORM_OWNER"], "maxLength": 32 },
+        "status": { "type": "string", "enum": ["RESOLVED", "OPEN_COLLEGE", "ESCALATED_PLATFORM"], "maxLength": 32 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ticketId", "collegeCode", "createdByUid", "createdByRole", "category", "subject", "description", "autoDeflected", "handledBy", "status", "createdAt", "updatedAt"]
+    },
+    "ImmutableAuditLog": {
+      "title": "ImmutableAuditLog",
+      "description": "Append-only security and financial audit trail entry.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "actorRole": { "type": "string", "maxLength": 40 },
+        "moduleWing": { "type": "string", "enum": ["WING_1", "WING_2", "WING_3", "WING_4", "WING_5", "WING_6", "WING_7", "WING_8"], "maxLength": 16 },
+        "action": { "type": "string", "maxLength": 80 },
+        "entityTable": { "type": "string", "maxLength": 80 },
+        "entityId": { "type": "string", "maxLength": 128 },
+        "summary": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["ownerId", "actorRole", "moduleWing", "action", "entityTable", "entityId", "summary", "createdAt"]
     }
@@ -220,19 +165,43 @@
     },
     "/admins/{userId}": {
       "schema": { "$ref": "#/entities/AdminRegistry" },
-      "description": "Trusted admin role registry."
+      "description": "Trusted platform admin role registry."
     },
     "/workspaces/{workspaceId}": {
       "schema": { "$ref": "#/entities/Workspace" },
-      "description": "Root multi-tenant institute workspace configuration owned by an administrator."
+      "description": "Legacy root institute workspace configuration."
     },
     "/workspaces/{workspaceId}/modules/{moduleId}": {
       "schema": { "$ref": "#/entities/WorkspaceModule" },
-      "description": "Per-wing ERP data stored as native Firestore maps."
+      "description": "Legacy per-wing state maps."
     },
     "/workspaces/{workspaceId}/auditLogs/{logId}": {
       "schema": { "$ref": "#/entities/ImmutableAuditLog" },
-      "description": "Append-only immutable audit logs (no updates or deletes permitted)."
+      "description": "Legacy append-only audit logs."
+    },
+    "/institutes/{instituteId}": {
+      "schema": { "$ref": "#/entities/Institute" },
+      "description": "Scalable multi-user institute root config."
+    },
+    "/institutes/{instituteId}/members/{memberUid}": {
+      "schema": { "$ref": "#/entities/InstituteMemberDoc" },
+      "description": "Per-user server-enforced institute RBAC membership."
+    },
+    "/institutes/{instituteId}/records/{recordId}": {
+      "schema": { "$ref": "#/entities/InstituteRecord" },
+      "description": "Per-entity scalable documents with optimistic version locking (prevents 1 MB doc wall and concurrent clerk overwrites)."
+    },
+    "/institutes/{instituteId}/snapshots/{snapshotId}": {
+      "schema": { "$ref": "#/entities/CloudSnapshotMeta" },
+      "description": "Immutable daily/automated cloud recovery snapshot checkpoints."
+    },
+    "/institutes/{instituteId}/supportTickets/{ticketId}": {
+      "schema": { "$ref": "#/entities/SupportTicketDoc" },
+      "description": "Delegated college support tickets with self-service deflection."
+    },
+    "/institutes/{instituteId}/auditLogs/{logId}": {
+      "schema": { "$ref": "#/entities/ImmutableAuditLog" },
+      "description": "Append-only immutable audit logs per institute."
     }
   }
 }

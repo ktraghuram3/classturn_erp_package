@@ -662,8 +662,8 @@ export const Wing2TimetableStudio: React.FC<Wing2TimetableStudioProps> = ({ mode
               </button>
             <button
               type="button"
-              onClick={() => {
-                const buf = buildMasterTimetableExcelBuffer({
+              onClick={async () => {
+                const buf = await buildMasterTimetableExcelBuffer({
                   instituteName: activeTenant.name,
                   departments: state.departments,
                   subjects: state.subjects,

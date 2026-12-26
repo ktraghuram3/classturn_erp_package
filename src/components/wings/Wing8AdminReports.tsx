@@ -25,6 +25,7 @@ import {
   REGION_PROFILES,
 } from '../../utils/globalLocale';
 import { triggerFileDownload } from '../../utils/downloads';
+import { exportTableCsv, exportTableExcel } from '../../utils/tableExport';
 import { PaginationBar } from '../PaginationBar';
 import { Wing8MasterSetup } from './Wing8MasterSetup';
 import { Wing8DataSafetyVault } from './Wing8DataSafetyVault';
@@ -241,6 +242,27 @@ export const Wing8AdminReports: React.FC = () => {
     );
   };
 
+  const handleExportCustomReportExcel = () => {
+    const colMeta = tableColumns[reportTable].filter((c) => selectedCols.includes(c.key));
+    const headers = colMeta.map((c) => c.label);
+    const rows = reportRows.map((r) =>
+      colMeta.map((c) => {
+        const val = r[c.key];
+        return typeof val === 'number' || typeof val === 'boolean' || typeof val === 'string'
+          ? val
+          : val == null
+            ? ''
+            : String(val);
+      })
+    );
+    exportTableExcel(
+      `${activeTenant.shortCode}_CustomReport_${reportTable}`,
+      reportTable,
+      headers,
+      rows
+    );
+  };
+
   const handleApplyRegionPreset = (nextRegion: RegionCode) => {
     const preset = REGION_PROFILES[nextRegion];
     updateTenantRegion({
@@ -354,11 +376,44 @@ export const Wing8AdminReports: React.FC = () => {
       {/* TAB 0B: CAMPUS CALENDAR & HOLIDAYS */}
       {tab === 'HOLIDAYS' && (
         <section className="rounded-xl border border-slate-200 bg-white overflow-hidden">
-          <div className="border-b border-slate-200 px-5 py-4">
-            <h2 className="text-base font-semibold text-slate-900">Campus Holidays Calendar</h2>
-            <p className="text-xs text-slate-500">
-              Add official holidays, exam dates, and campus events shown across Noticeboard and Overview.
-            </p>
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 px-5 py-4">
+            <div>
+              <h2 className="text-base font-semibold text-slate-900">Campus Holidays Calendar</h2>
+              <p className="text-xs text-slate-500">
+                Add official holidays, exam dates, and campus events shown across Noticeboard and Overview.
+              </p>
+            </div>
+            <div className="inline-flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() =>
+                  exportTableCsv(
+                    `${activeTenant.shortCode}_Holidays_Calendar`,
+                    ['Date', 'Title', 'Type'],
+                    state.holidays.map((h) => [h.date, h.title, h.kind])
+                  )
+                }
+                className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+              >
+                <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                CSV
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  exportTableExcel(
+                    `${activeTenant.shortCode}_Holidays_Calendar`,
+                    'Holidays',
+                    ['Date', 'Title', 'Type'],
+                    state.holidays.map((h) => [h.date, h.title, h.kind])
+                  )
+                }
+                className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+              >
+                <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                Excel
+              </button>
+            </div>
           </div>
           <form
             onSubmit={(e) => {
@@ -728,13 +783,64 @@ export const Wing8AdminReports: React.FC = () => {
             </section>
 
           <section className="lg:col-span-7 rounded-xl border border-slate-200 bg-white overflow-hidden">
-            <div className="border-b border-slate-200 px-5 py-4">
-              <h2 className="text-base font-semibold text-slate-900">
-                Registered Campuses ({state.tenants.length})
-              </h2>
-              <p className="text-xs text-slate-500">
-                Switch active campus anytime from the top-left Institute dropdown.
-              </p>
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 px-5 py-4">
+              <div>
+                <h2 className="text-base font-semibold text-slate-900">
+                  Registered Campuses ({state.tenants.length})
+                </h2>
+                <p className="text-xs text-slate-500">
+                  Switch active campus anytime from the top-left Institute dropdown.
+                </p>
+              </div>
+              <div className="inline-flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() =>
+                    exportTableCsv(
+                      'ClassTurn_Registered_Campuses',
+                      ['Code', 'Institute Name', 'Type', 'City', 'Region', 'Currency', 'Subdomain', 'Academic Year'],
+                      state.tenants.map((t) => [
+                        t.shortCode,
+                        t.name,
+                        t.instituteType,
+                        t.city,
+                        t.regionCode ?? 'IN',
+                        t.currencyCode ?? 'INR',
+                        t.subdomain,
+                        t.academicYear,
+                      ])
+                    )
+                  }
+                  className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+                >
+                  <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                  CSV
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    exportTableExcel(
+                      'ClassTurn_Registered_Campuses',
+                      'Campuses',
+                      ['Code', 'Institute Name', 'Type', 'City', 'Region', 'Currency', 'Subdomain', 'Academic Year'],
+                      state.tenants.map((t) => [
+                        t.shortCode,
+                        t.name,
+                        t.instituteType,
+                        t.city,
+                        t.regionCode ?? 'IN',
+                        t.currencyCode ?? 'INR',
+                        t.subdomain,
+                        t.academicYear,
+                      ])
+                    )
+                  }
+                  className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+                >
+                  <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                  Excel
+                </button>
+              </div>
             </div>
             <div className="overflow-x-auto">
               <table className="w-full text-left text-sm">
@@ -784,14 +890,24 @@ export const Wing8AdminReports: React.FC = () => {
                   Pick any ERP table, select columns, filter rows, and export directly to Excel/CSV.
                 </p>
               </div>
-              <button
-                type="button"
-                onClick={handleExportCustomReport}
-                className="inline-flex items-center gap-2 rounded-lg bg-[#167c73] px-3.5 py-2 text-xs font-medium text-white hover:bg-[#11635b] whitespace-nowrap"
-              >
-                <Download className="h-3.5 w-3.5" aria-hidden="true" />
-                Export Report CSV ({reportRows.length} rows)
-              </button>
+              <div className="inline-flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={handleExportCustomReport}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-800 hover:bg-slate-50 whitespace-nowrap"
+                >
+                  <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                  Export CSV ({reportRows.length})
+                </button>
+                <button
+                  type="button"
+                  onClick={handleExportCustomReportExcel}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-[#167c73] px-3.5 py-2 text-xs font-medium text-white hover:bg-[#11635b] whitespace-nowrap"
+                >
+                  <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                  Export Excel ({reportRows.length})
+                </button>
+              </div>
             </div>
             <div className="flex flex-wrap items-center gap-4">
               <div>
@@ -897,10 +1013,53 @@ export const Wing8AdminReports: React.FC = () => {
                 Append-only log capturing all fee collections, receipt reversals, exam mark edits, enrollments, and leave approvals.
               </p>
             </div>
-            <span className="inline-flex items-center gap-1.5 text-xs font-medium text-emerald-700">
-              <ShieldCheck className="h-4 w-4" aria-hidden="true" />
-              Append-Only Protected
-            </span>
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="inline-flex items-center gap-1.5 text-xs font-medium text-emerald-700 mr-1">
+                <ShieldCheck className="h-4 w-4" aria-hidden="true" />
+                Append-Only Protected
+              </span>
+              <button
+                type="button"
+                onClick={() =>
+                  exportTableCsv(
+                    `${activeTenant.shortCode}_Audit_Logs`,
+                    ['Timestamp', 'Role', 'Module', 'Action', 'Summary'],
+                    state.auditLogs.map((l) => [
+                      l.createdAt,
+                      l.actorRole,
+                      MODULE_SHORT_LABELS[l.moduleWing] ?? l.moduleWing,
+                      l.action,
+                      l.summary,
+                    ])
+                  )
+                }
+                className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+              >
+                <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                CSV
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  exportTableExcel(
+                    `${activeTenant.shortCode}_Audit_Logs`,
+                    'Audit Logs',
+                    ['Timestamp', 'Role', 'Module', 'Action', 'Summary'],
+                    state.auditLogs.map((l) => [
+                      l.createdAt,
+                      l.actorRole,
+                      MODULE_SHORT_LABELS[l.moduleWing] ?? l.moduleWing,
+                      l.action,
+                      l.summary,
+                    ])
+                  )
+                }
+                className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+              >
+                <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                Excel
+              </button>
+            </div>
           </div>
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
@@ -1025,7 +1184,7 @@ export const Wing8AdminReports: React.FC = () => {
                 }}
                 className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-900"
               >
-                <option value={5}>Sem 5 (Demo Final)</option>
+                <option value={5}>Sem 5 (5-Semester Program)</option>
                 <option value={6}>Sem 6 (Polytechnic Diploma)</option>
                 <option value={8}>Sem 8 (B.Tech / Engineering)</option>
               </select>

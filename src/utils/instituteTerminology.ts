@@ -1252,7 +1252,20 @@ export function buildBlankInstituteState(input: BlankInstituteInput): ErpState {
     websiteConfig: {
       published: true,
       customDomain: '',
+      siteSlug: shortCode.toLowerCase(),
+      urlMode: 'SUBDOMAIN',
+      whiteLabelMode: true,
+      layoutTemplate:
+        input.instituteType === 'SCHOOL'
+          ? 'K12_SCHOOL'
+          : input.instituteType === 'UNIVERSITY'
+            ? 'CLASSIC_UNIVERSITY'
+            : input.instituteType === 'TRAINING'
+              ? 'COACHING_ACADEMY'
+              : 'MODERN_COLLEGE',
       theme: 'CLASSIC_TEAL',
+      customPrimaryHex: '#167c73',
+      customAccentHex: '#0f4c5c',
       tagline: `Official Campus Portal of ${newTenant.name}`,
       aboutText: `${newTenant.name} (${input.city}, ${profile.countryName}) delivers modern education with transparent academics, labs, and student support.`,
       contactEmail: `admissions@${shortCode.toLowerCase()}.edu`,
@@ -1262,7 +1275,12 @@ export function buildBlankInstituteState(input: BlankInstituteInput): ErpState {
       showPlacements: true,
       showFeeSummary: true,
       showPublicTenders: false,
-      heroBannerStyle: 'CAMPUS',
+      heroBannerStyle:
+        input.instituteType === 'SCHOOL'
+          ? 'SCHOOL'
+          : input.instituteType === 'TRAINING'
+            ? 'ACADEMY'
+            : 'CAMPUS',
     },
     notices: [
       {

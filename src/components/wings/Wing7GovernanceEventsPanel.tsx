@@ -3,6 +3,7 @@ import {
   Award,
   Briefcase,
   Calendar,
+  Download,
   FileText,
   Globe,
   Mail,
@@ -11,7 +12,8 @@ import {
   ShieldCheck,
 } from 'lucide-react';
 import { useErp } from '../../state/ErpContext';
-import { CampusEvent, GovernanceCommittee, OfficeMailRecord, StudentProject } from '../../types/erp';
+import { CampusEvent, GovernanceCommittee, StudentProject } from '../../types/erp';
+import { exportTableCsv, exportTableExcel } from '../../utils/tableExport';
 
 interface Wing7GovernanceEventsPanelProps {
   mode: 'MAIL_LOG' | 'INTERNSHIPS' | 'EVENTS' | 'COMMITTEES';
@@ -107,6 +109,8 @@ export const Wing7GovernanceEventsPanel: React.FC<Wing7GovernanceEventsPanelProp
       subtitle: `${activeTenant.name} · Career and Training Office`,
       serialNo: `REL-${item.id.slice(-5).toUpperCase()}`,
       issuedDate: new Date().toISOString().slice(0, 10),
+      photoUrl: stu?.photoUrl,
+      photoName: stu?.fullName,
       fields: [
         { label: 'Student Name', value: stu?.fullName ?? item.studentId },
         { label: 'Student ID / Roll No', value: stu?.pinOrRollNo ?? '' },
@@ -130,6 +134,8 @@ export const Wing7GovernanceEventsPanel: React.FC<Wing7GovernanceEventsPanelProp
       subtitle: `${activeTenant.name} · Student Activities Office`,
       serialNo: `EVT-${ev.id.slice(-4).toUpperCase()}-${stu?.pinOrRollNo ?? 'STU'}`,
       issuedDate: new Date().toISOString().slice(0, 10),
+      photoUrl: stu?.photoUrl,
+      photoName: stu?.fullName,
       fields: [
         { label: 'Awarded To', value: stu?.fullName ?? 'Participant' },
         { label: 'Student ID / Roll No', value: stu?.pinOrRollNo ?? '' },
@@ -257,7 +263,62 @@ export const Wing7GovernanceEventsPanel: React.FC<Wing7GovernanceEventsPanelProp
           </form>
         )}
 
-        <div className="rounded-xl border border-slate-200 bg-white overflow-x-auto">
+        <div className="rounded-xl border border-slate-200 bg-white overflow-hidden">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 px-5 py-3.5">
+            <h2 className="text-sm font-semibold text-slate-900">
+              Inward and Outward Register ({state.officeMail.length})
+            </h2>
+            <div className="inline-flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() =>
+                  exportTableCsv(
+                    `${activeTenant.shortCode}_Office_Mail`,
+                    ['Ref No', 'Direction', 'Date', 'Organization', 'Subject', 'Assigned Desk', 'Reply Due', 'Status'],
+                    state.officeMail.map((m) => [
+                      m.refNo,
+                      m.direction,
+                      m.date,
+                      m.organization,
+                      m.subject,
+                      m.assignedDesk,
+                      m.replyDueDate ?? '',
+                      m.status,
+                    ])
+                  )
+                }
+                className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+              >
+                <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                CSV
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  exportTableExcel(
+                    `${activeTenant.shortCode}_Office_Mail`,
+                    'Office Mail',
+                    ['Ref No', 'Direction', 'Date', 'Organization', 'Subject', 'Assigned Desk', 'Reply Due', 'Status'],
+                    state.officeMail.map((m) => [
+                      m.refNo,
+                      m.direction,
+                      m.date,
+                      m.organization,
+                      m.subject,
+                      m.assignedDesk,
+                      m.replyDueDate ?? '',
+                      m.status,
+                    ])
+                  )
+                }
+                className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+              >
+                <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                Excel
+              </button>
+            </div>
+          </div>
+          <div className="overflow-x-auto">
           <table className="w-full text-left text-xs">
             <thead className="border-b border-slate-200 bg-slate-50 text-slate-600">
               <tr>
@@ -336,6 +397,7 @@ export const Wing7GovernanceEventsPanel: React.FC<Wing7GovernanceEventsPanelProp
               )}
             </tbody>
           </table>
+          </div>
         </div>
       </section>
     );
@@ -345,29 +407,125 @@ export const Wing7GovernanceEventsPanel: React.FC<Wing7GovernanceEventsPanelProp
   if (mode === 'INTERNSHIPS') {
     return (
       <section className="space-y-5">
-        <div className="inline-flex items-center gap-1 rounded-lg bg-slate-100 p-1">
-          <button
-            type="button"
-            onClick={() => setIntSubView('INTERNSHIPS')}
-            className={`rounded-md px-3 py-1.5 text-xs font-medium ${
-              intSubView === 'INTERNSHIPS'
-                ? 'bg-white text-[#167c73] shadow-xs'
-                : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            Internships ({state.internships.length})
-          </button>
-          <button
-            type="button"
-            onClick={() => setIntSubView('PROJECTS')}
-            className={`rounded-md px-3 py-1.5 text-xs font-medium ${
-              intSubView === 'PROJECTS'
-                ? 'bg-white text-[#167c73] shadow-xs'
-                : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            Student Projects ({state.studentProjects.length})
-          </button>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="inline-flex items-center gap-1 rounded-lg bg-slate-100 p-1">
+            <button
+              type="button"
+              onClick={() => setIntSubView('INTERNSHIPS')}
+              className={`rounded-md px-3 py-1.5 text-xs font-medium ${
+                intSubView === 'INTERNSHIPS'
+                  ? 'bg-white text-[#167c73] shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              Internships ({state.internships.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setIntSubView('PROJECTS')}
+              className={`rounded-md px-3 py-1.5 text-xs font-medium ${
+                intSubView === 'PROJECTS'
+                  ? 'bg-white text-[#167c73] shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              Student Projects ({state.studentProjects.length})
+            </button>
+          </div>
+          <div className="inline-flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => {
+                if (intSubView === 'INTERNSHIPS') {
+                  exportTableCsv(
+                    `${activeTenant.shortCode}_Internships`,
+                    ['Roll No', 'Student', 'Organization', 'Role', 'Start Date', 'End Date', 'Industry Mentor', 'Faculty Guide', 'Status', 'Grade'],
+                    state.internships.map((i) => {
+                      const stu = studentMap.get(i.studentId);
+                      const guide = empMap.get(i.facultyGuideId);
+                      return [
+                        stu?.pinOrRollNo ?? i.studentId,
+                        stu?.fullName ?? '',
+                        i.organization,
+                        i.roleTitle,
+                        i.startDate,
+                        i.endDate,
+                        i.industryMentor,
+                        guide?.fullName ?? '',
+                        i.status,
+                        i.evaluationGrade ?? '',
+                      ];
+                    })
+                  );
+                } else {
+                  exportTableCsv(
+                    `${activeTenant.shortCode}_Student_Projects`,
+                    ['Title', 'Department', 'Team Members', 'Faculty Guide', 'Milestone', 'Score', 'Abstract'],
+                    state.studentProjects.map((p) => [
+                      p.title,
+                      deptMap.get(p.departmentId)?.code ?? p.departmentId,
+                      p.studentIds.map((id) => studentMap.get(id)?.fullName ?? id).join('; '),
+                      empMap.get(p.facultyGuideId)?.fullName ?? '',
+                      p.milestone,
+                      p.score ?? '',
+                      p.abstract,
+                    ])
+                  );
+                }
+              }}
+              className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+            >
+              <Download className="h-3.5 w-3.5" aria-hidden="true" />
+              CSV
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                if (intSubView === 'INTERNSHIPS') {
+                  exportTableExcel(
+                    `${activeTenant.shortCode}_Internships`,
+                    'Internships',
+                    ['Roll No', 'Student', 'Organization', 'Role', 'Start Date', 'End Date', 'Industry Mentor', 'Faculty Guide', 'Status', 'Grade'],
+                    state.internships.map((i) => {
+                      const stu = studentMap.get(i.studentId);
+                      const guide = empMap.get(i.facultyGuideId);
+                      return [
+                        stu?.pinOrRollNo ?? i.studentId,
+                        stu?.fullName ?? '',
+                        i.organization,
+                        i.roleTitle,
+                        i.startDate,
+                        i.endDate,
+                        i.industryMentor,
+                        guide?.fullName ?? '',
+                        i.status,
+                        i.evaluationGrade ?? '',
+                      ];
+                    })
+                  );
+                } else {
+                  exportTableExcel(
+                    `${activeTenant.shortCode}_Student_Projects`,
+                    'Student Projects',
+                    ['Title', 'Department', 'Team Members', 'Faculty Guide', 'Milestone', 'Score', 'Abstract'],
+                    state.studentProjects.map((p) => [
+                      p.title,
+                      deptMap.get(p.departmentId)?.code ?? p.departmentId,
+                      p.studentIds.map((id) => studentMap.get(id)?.fullName ?? id).join('; '),
+                      empMap.get(p.facultyGuideId)?.fullName ?? '',
+                      p.milestone,
+                      p.score ?? '',
+                      p.abstract,
+                    ])
+                  );
+                }
+              }}
+              className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+            >
+              <Download className="h-3.5 w-3.5" aria-hidden="true" />
+              Excel
+            </button>
+          </div>
         </div>
 
         {intSubView === 'INTERNSHIPS' ? (
@@ -790,6 +948,59 @@ export const Wing7GovernanceEventsPanel: React.FC<Wing7GovernanceEventsPanelProp
           </form>
         )}
 
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-sm font-semibold text-slate-900">
+            Campus Events Register ({state.campusEvents.length})
+          </h2>
+          <div className="inline-flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() =>
+                exportTableCsv(
+                  `${activeTenant.shortCode}_Campus_Events`,
+                  ['Date', 'Category', 'Title', 'Coordinator', 'Budget', 'Participants', 'On Website'],
+                  state.campusEvents.map((ev) => [
+                    ev.date,
+                    ev.category,
+                    ev.title,
+                    ev.coordinator,
+                    ev.budget,
+                    ev.participantStudentIds.length,
+                    ev.showOnWebsite ? 'Yes' : 'No',
+                  ])
+                )
+              }
+              className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+            >
+              <Download className="h-3.5 w-3.5" aria-hidden="true" />
+              CSV
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                exportTableExcel(
+                  `${activeTenant.shortCode}_Campus_Events`,
+                  'Campus Events',
+                  ['Date', 'Category', 'Title', 'Coordinator', 'Budget', 'Participants', 'On Website'],
+                  state.campusEvents.map((ev) => [
+                    ev.date,
+                    ev.category,
+                    ev.title,
+                    ev.coordinator,
+                    ev.budget,
+                    ev.participantStudentIds.length,
+                    ev.showOnWebsite ? 'Yes' : 'No',
+                  ])
+                )
+              }
+              className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+            >
+              <Download className="h-3.5 w-3.5" aria-hidden="true" />
+              Excel
+            </button>
+          </div>
+        </div>
+
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
           {state.campusEvents.map((ev) => {
             const chosenStuId =
@@ -944,6 +1155,57 @@ export const Wing7GovernanceEventsPanel: React.FC<Wing7GovernanceEventsPanelProp
           </div>
         </form>
       )}
+
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="text-sm font-semibold text-slate-900">
+          Statutory Committees ({state.committees.length})
+        </h2>
+        <div className="inline-flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() =>
+              exportTableCsv(
+                `${activeTenant.shortCode}_Committees`,
+                ['Committee Name', 'Category', 'Chair', 'Members', 'Meetings Logged', 'On Website'],
+                state.committees.map((c) => [
+                  c.name,
+                  c.category,
+                  c.chairName,
+                  c.members.join('; '),
+                  c.meetings.length,
+                  c.showOnWebsite ? 'Yes' : 'No',
+                ])
+              )
+            }
+            className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+          >
+            <Download className="h-3.5 w-3.5" aria-hidden="true" />
+            CSV
+          </button>
+          <button
+            type="button"
+            onClick={() =>
+              exportTableExcel(
+                `${activeTenant.shortCode}_Committees`,
+                'Committees',
+                ['Committee Name', 'Category', 'Chair', 'Members', 'Meetings Logged', 'On Website'],
+                state.committees.map((c) => [
+                  c.name,
+                  c.category,
+                  c.chairName,
+                  c.members.join('; '),
+                  c.meetings.length,
+                  c.showOnWebsite ? 'Yes' : 'No',
+                ])
+              )
+            }
+            className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+          >
+            <Download className="h-3.5 w-3.5" aria-hidden="true" />
+            Excel
+          </button>
+        </div>
+      </div>
 
       <div className="space-y-4">
         {state.committees.map((com) => {

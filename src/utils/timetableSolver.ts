@@ -1,4 +1,4 @@
-import * as XLSX from 'xlsx';
+import { addAoaWorksheet, createExcelWorkbook, writeWorkbookBytes } from './excelHelper';
 import {
   Department,
   Employee,
@@ -763,7 +763,7 @@ export function buildFreeStaffMatrix(input: {
  * 3. Staff Time Table (every teaching faculty member)
  * 4. Free Staff (period by period availability)
  */
-export function buildMasterTimetableExcelBuffer(input: {
+export async function buildMasterTimetableExcelBuffer(input: {
   instituteName: string;
   departments: Department[];
   subjects: Subject[];
@@ -772,7 +772,7 @@ export function buildMasterTimetableExcelBuffer(input: {
   slots: TimetableSlot[];
   config: TimetableConfig;
   unavailableKeys: string[];
-}): Uint8Array {
+}): Promise<Uint8Array> {
   const {
     instituteName,
     departments,
@@ -784,7 +784,7 @@ export function buildMasterTimetableExcelBuffer(input: {
     unavailableKeys,
   } = input;
 
-  const wb = XLSX.utils.book_new();
+  const wb = createExcelWorkbook();
   const clocks = computePeriodClockLabels(config);
   const days = WEEKDAY_LABELS.slice(0, Math.max(5, Math.min(6, config.days || 5)));
   const subMap = new Map(subjects.map((s) => [s.id, s]));
@@ -823,7 +823,7 @@ export function buildMasterTimetableExcelBuffer(input: {
       masterRows.push(row);
     });
   });
-  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(masterRows), 'Master Time Table');
+  addAoaWorksheet(wb, 'Master Time Table', masterRows);
 
   // 2. Per-Branch Full Week Sheets
   departments.forEach((dept) => {
@@ -847,8 +847,7 @@ export function buildMasterTimetableExcelBuffer(input: {
       });
       bRows.push(row);
     });
-    const safeName = `${dept.code} Time Table`.replace(/[\\/*?:[\]]/g, '').slice(0, 31);
-    XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(bRows), safeName);
+    addAoaWorksheet(wb, `${dept.code} Time Table`, bRows);
   });
 
   // 3. Staff Time Table
@@ -877,7 +876,7 @@ export function buildMasterTimetableExcelBuffer(input: {
       staffRows.push(row);
     });
   });
-  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(staffRows), 'Staff Time Table');
+  addAoaWorksheet(wb, 'Staff Time Table', staffRows);
 
   // 4. Free Staff Matrix
   const freeMatrix = buildFreeStaffMatrix({
@@ -902,8 +901,7 @@ export function buildMasterTimetableExcelBuffer(input: {
     });
     freeRows.push(row);
   });
-  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(freeRows), 'Free Staff');
+  addAoaWorksheet(wb, 'Free Staff', freeRows);
 
-  const out = XLSX.write(wb, { type: 'array', bookType: 'xlsx' });
-  return new Uint8Array(out as ArrayBuffer);
+  return writeWorkbookBytes(wb);
 }

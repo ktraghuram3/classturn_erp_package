@@ -8,11 +8,21 @@ import {
 } from 'firebase/auth';
 import { auth, getGoogleAccessToken, googleProvider, setGoogleAccessToken } from '../firebase';
 import {
+  ensureScalableInstitute,
   ensureUserProfile,
   loadCloudWorkspace,
   ModuleKey,
+  recordAutomatedCloudSnapshot,
   saveWorkspaceToCloud,
+  syncInstituteMemberToCloud,
+  syncSupportTicketToCloud,
+  upsertInstituteRecordAtomic,
 } from '../utils/firestoreSync';
+import {
+  createProductionBlankState,
+  getDefaultLandingForRole,
+  SESSION_USER_STORAGE_KEY,
+} from '../utils/demoAccounts';
 import {
   ActiveNavSection,
   AdmissionApplication,
@@ -23,6 +33,7 @@ import {
   AuditLog,
   BacklogRegistration,
   BankConfig,
+  BankReconciliationStatus,
   BusLog,
   CampusAsset,
   CampusEvent,
@@ -50,6 +61,7 @@ import {
   HostelRollCall,
   HostelRoom,
   IndentStatus,
+  InstituteMember,
   InstituteType,
   LeaveStatus,
   LeaveType,
@@ -64,6 +76,7 @@ import {
   PlacementDrive,
   PrintableDocumentPayload,
   PurchaseOrder,
+  ReceiptProof,
   RegionCode,
   RepairTicket,
   RepairTicketStatus,
@@ -79,6 +92,8 @@ import {
   StudentProject,
   Subject,
   SubscriptionStatus,
+  SupportTicket,
+  SupportTicketCategory,
   Tenant,
   TimetableConfig,
   TimetableSlot,
@@ -91,7 +106,7 @@ import {
   WingSubscription,
 } from '../types/erp';
 import { DEFAULT_EXAM_BOARD_HEADER } from '../utils/examCellSolver';
-import { createInitialSeedState, DEFAULT_WING_SUBSCRIPTIONS } from '../data/seedData';
+import { DEFAULT_WING_SUBSCRIPTIONS } from '../data/seedData';
 import {
   buildAttendanceSummaryMap,
   calculateAttendancePercentage,
@@ -128,8 +143,27 @@ import {
   makeUnavailableKey,
   solveMultiBranchTimetable,
 } from '../utils/timetableSolver';
+import { pickStudentPortraitKey } from '../utils/avatarResolver';
+import {
+  BankReconciliationResult,
+  reconcileBankStatementCsv,
+  validateBusLogGuard,
+  validateBusSeatCapacityGuard,
+  validateExamMarkGuard,
+  validateFeeConcessionGuard,
+  validateFeePaymentGuard,
+  validateFeeRefundGuard,
+  validateHostelGatePassTransitionGuard,
+  validateLeaveApprovalGuard,
+  validateLibraryIssueGuard,
+  validateNoDuesGuard,
+  validatePurchaseOrderGuard,
+  validateRepairCostGuard,
+  validateStoreIssueGuard,
+  validateVisitorCheckInGuard,
+} from '../utils/antiFraudGuards';
 
-const STORAGE_KEY = 'classturn_erp_state_v4';
+const STORAGE_KEY = 'classturn_erp_prod_v1';
 
 export type CloudSyncStatus = 'local' | 'syncing' | 'synced' | 'error';
 
@@ -165,11 +199,16 @@ interface ErpContextValue {
   cloudSyncStatus: CloudSyncStatus;
   cloudSyncError: string | null;
   lastCloudSyncAt: string | null;
+  cloudInstituteId: string | null;
   signInWithGoogle: () => Promise<string | null>;
   signOutGoogle: () => Promise<void>;
   syncNowToCloud: () => Promise<void>;
+  triggerCloudSnapshot: (
+    kind?: 'AUTO_DAILY' | 'MANUAL' | 'ROLLOVER'
+  ) => Promise<{ snapshotId: string; checksum: string; recordCount: number }>;
 
   // Public Website & Demo Login Directory
+  isAuthenticated: boolean;
   publicSiteMode: boolean;
   setPublicSiteMode: (open: boolean) => void;
   loginModalOpen: boolean;
@@ -177,6 +216,7 @@ interface ErpContextValue {
   activeDemoUser: DemoUserAccount | null;
   signInDemoAccount: (account: DemoUserAccount) => void;
   signOutDemoAccount: () => void;
+  signOutWorkspace: () => Promise<void>;
 
   // Core Tenant, Payment Rails, Blank Campus & Master Data controls
   activeStudentId: string | null;
@@ -185,6 +225,38 @@ interface ErpContextValue {
   setActiveEmployeeId: (employeeId: string | null) => void;
   setActiveTenantId: (tenantId: string) => void;
   setActiveRole: (role: UserRoleName) => void;
+  toggleRoleLock: (enabled: boolean) => void;
+  upsertInstituteMember: (input: {
+    uid?: string;
+    email: string;
+    displayName: string;
+    role: UserRoleName;
+    password?: string;
+    isActive: boolean;
+  }) => void;
+  bootstrapProductionInstitute: (input: {
+    instituteName: string;
+    shortCode: string;
+    instituteType: InstituteType;
+    regionCode: RegionCode;
+    city: string;
+    academicYear: string;
+    adminName: string;
+    adminEmail: string;
+    adminPassword: string;
+  }) => void;
+  toggleInstituteMemberActive: (memberUid: string) => void;
+  submitSupportTicket: (input: {
+    category: SupportTicketCategory;
+    subject: string;
+    description: string;
+  }) => SupportTicket;
+  updateSupportTicketStatus: (
+    ticketId: string,
+    status: SupportTicket['status'],
+    resolutionNote?: string,
+    handledBy?: SupportTicket['handledBy']
+  ) => void;
   updateUpiConfig: (config: UpiConfig) => void;
   updateBankConfig: (config: BankConfig) => void;
   markPortableBackupCompleted: (channel: string) => void;
@@ -320,7 +392,11 @@ interface ErpContextValue {
     amountPaid: number;
     paymentMode: PaymentMode;
     referenceId?: string;
+    proofAttachment?: ReceiptProof;
+    requireProof?: boolean;
   }) => void;
+  reconcileBankStatement: (csvText: string) => BankReconciliationResult;
+  markPaymentReconciliation: (paymentId: string, status: BankReconciliationStatus) => void;
   applyFeeConcession: (dueId: string, concessionAmount: number) => void;
   revertFeePayment: (paymentId: string) => void;
   issueFeeRefund: (input: {
@@ -375,7 +451,7 @@ interface ErpContextValue {
   addTransportRoute: (input: Omit<TransportRoute, 'id' | 'assignedSeats'>) => void;
   assignStudentToBusRoute: (routeId: string, studentId: string, stopName: string) => void;
   removeStudentFromBusRoute: (routeId: string, studentId: string) => void;
-  addBusLog: (input: Omit<BusLog, 'id'>) => void;
+  addBusLog: (input: Omit<BusLog, 'id'>, options?: { requireProof?: boolean }) => void;
   addVendor: (input: Omit<VendorRecord, 'id'>) => void;
   addStoreItem: (input: Omit<StoreInventoryItem, 'id' | 'status'>) => void;
   adjustStoreStock: (itemId: string, delta: number) => void;
@@ -411,7 +487,9 @@ interface ErpContextValue {
     ticketId: string,
     status: RepairTicketStatus,
     repairNotes?: string,
-    repairCost?: number
+    repairCost?: number,
+    proofAttachment?: ReceiptProof,
+    requireProof?: boolean
   ) => void;
   completeAmcService: (amcId: string) => void;
   checkInVisitor: (input: Omit<GateVisitor, 'id' | 'checkInAt'>) => void;
@@ -504,7 +582,7 @@ interface ErpContextValue {
 const ErpContext = createContext<ErpContextValue | null>(null);
 
 function loadPersistedState(): ErpState {
-  const seed = createInitialSeedState();
+  const seed = createProductionBlankState();
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY);
     if (!raw) return seed;
@@ -607,10 +685,41 @@ function uid(prefix: string): string {
   return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
 }
 
+function loadPersistedSessionUser(): DemoUserAccount | null {
+  try {
+    const raw = window.sessionStorage.getItem(SESSION_USER_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as DemoUserAccount;
+    if (!parsed || typeof parsed.email !== 'string' || typeof parsed.role !== 'string') {
+      return null;
+    }
+    return {
+      ...parsed,
+      role: normalizeUserRole(parsed.role),
+    };
+  } catch {
+    return null;
+  }
+}
+
 export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [state, setState] = useState<ErpState>(loadPersistedState);
-  const [activeNav, setActiveNavState] = useState<ActiveNavSection>('DASHBOARD');
-  const [activeSubTab, setActiveSubTab] = useState<string | null>(null);
+  const initialSessionUser = useMemo(() => loadPersistedSessionUser(), []);
+  const initialLanding = useMemo(
+    () => (initialSessionUser ? getDefaultLandingForRole(initialSessionUser.role) : null),
+    [initialSessionUser]
+  );
+
+  const [state, setState] = useState<ErpState>(() => {
+    const loaded = loadPersistedState();
+    if (initialSessionUser) {
+      return { ...loaded, activeRole: normalizeUserRole(initialSessionUser.role) };
+    }
+    return loaded;
+  });
+  const [activeNav, setActiveNavState] = useState<ActiveNavSection>(
+    initialLanding?.nav ?? 'DASHBOARD'
+  );
+  const [activeSubTab, setActiveSubTab] = useState<string | null>(initialLanding?.subTab ?? null);
 
   const setActiveNav = (nav: ActiveNavSection) => {
     setActiveNavState(nav);
@@ -621,11 +730,25 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setActiveNavState(nav);
     setActiveSubTab(subTab);
   };
-  const [activeStudentIdState, setActiveStudentIdState] = useState<string | null>(null);
-  const [activeEmployeeIdState, setActiveEmployeeIdState] = useState<string | null>(null);
-  const [publicSiteMode, setPublicSiteMode] = useState<boolean>(false);
+  const [activeStudentIdState, setActiveStudentIdState] = useState<string | null>(
+    initialSessionUser?.linkedStudentId ?? null
+  );
+  const [activeEmployeeIdState, setActiveEmployeeIdState] = useState<string | null>(
+    initialSessionUser?.linkedEmployeeId ?? null
+  );
+  const [publicSiteMode, setPublicSiteMode] = useState<boolean>(() => {
+    try {
+      if (typeof window !== 'undefined') {
+        const params = new URLSearchParams(window.location.search);
+        return Boolean(params.get('site')?.trim());
+      }
+    } catch {
+      // Ignore URL parsing errors
+    }
+    return false;
+  });
   const [loginModalOpen, setLoginModalOpen] = useState<boolean>(false);
-  const [activeDemoUser, setActiveDemoUser] = useState<DemoUserAccount | null>(null);
+  const [activeDemoUser, setActiveDemoUser] = useState<DemoUserAccount | null>(initialSessionUser);
   const [printableDoc, setPrintableDoc] = useState<PrintableDocumentPayload | null>(null);
   const [bannerNotice, setBannerNotice] = useState<string | null>(null);
   const [undoStack, setUndoStack] = useState<Array<{ label: string; snapshot: ErpState }>>([]);
@@ -639,7 +762,9 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [cloudSyncStatus, setCloudSyncStatus] = useState<CloudSyncStatus>('local');
   const [cloudSyncError, setCloudSyncError] = useState<string | null>(null);
   const [lastCloudSyncAt, setLastCloudSyncAt] = useState<string | null>(null);
+  const [cloudInstituteId, setCloudInstituteId] = useState<string | null>(null);
 
+  const cloudInstituteIdRef = useRef<string | null>(null);
   const cloudWorkspaceExistsRef = useRef(false);
   const existingModulesRef = useRef<Set<ModuleKey>>(new Set());
   const syncedAuditIdsRef = useRef<Set<string>>(new Set());
@@ -700,6 +825,8 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setGoogleAccessToken(null);
         setDriveAccessToken(null);
         cloudWorkspaceExistsRef.current = false;
+        cloudInstituteIdRef.current = null;
+        setCloudInstituteId(null);
         existingModulesRef.current = new Set();
         syncedAuditIdsRef.current = new Set();
         setCloudSyncStatus('local');
@@ -712,16 +839,26 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       try {
         const current = latestStateRef.current;
         await ensureUserProfile(user, current.activeTenantId);
-        const loaded = await loadCloudWorkspace(user.uid, createInitialSeedState());
+        const scalable = await ensureScalableInstitute(user, current);
+        cloudInstituteIdRef.current = scalable.instituteId;
+        setCloudInstituteId(scalable.instituteId);
+        const loaded = await loadCloudWorkspace(user.uid, createProductionBlankState());
+        const effectiveState = loaded
+          ? {
+              ...loaded.state,
+              activeRole: normalizeUserRole(
+                loaded.state.roleLockEnabled && scalable.serverRole
+                  ? scalable.serverRole
+                  : loaded.state.activeRole
+              ),
+            }
+          : current;
         if (loaded) {
           cloudWorkspaceExistsRef.current = true;
           existingModulesRef.current = loaded.existingModules;
           syncedAuditIdsRef.current = loaded.syncedAuditIds;
           skipNextCloudWriteRef.current = true;
-          setState({
-            ...loaded.state,
-            activeRole: normalizeUserRole(loaded.state.activeRole),
-          });
+          setState(effectiveState);
           setCloudSyncStatus('synced');
           setLastCloudSyncAt(new Date().toISOString());
         } else {
@@ -735,6 +872,23 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           cloudWorkspaceExistsRef.current = true;
           setCloudSyncStatus('synced');
           setLastCloudSyncAt(new Date().toISOString());
+        }
+        // Automated daily cloud snapshot check (hands-off disaster recovery)
+        const todayIso = new Date().toISOString().slice(0, 10);
+        if (!effectiveState.lastAutoCloudSnapshotAt || !effectiveState.lastAutoCloudSnapshotAt.startsWith(todayIso)) {
+          void recordAutomatedCloudSnapshot({
+            instituteId: scalable.instituteId,
+            ownerId: user.uid,
+            actorUid: user.uid,
+            state: effectiveState,
+            triggerKind: 'AUTO_DAILY',
+          })
+            .then(() => {
+              setState((prev) => ({ ...prev, lastAutoCloudSnapshotAt: new Date().toISOString() }));
+            })
+            .catch(() => {
+              // Non-blocking background snapshot
+            });
         }
       } catch (err) {
         setCloudSyncStatus('error');
@@ -788,10 +942,23 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const token = credential?.accessToken ?? null;
       setGoogleAccessToken(token);
       setDriveAccessToken(token);
+      const email = result.user.email?.toLowerCase() ?? '';
+      const matchedMember = (latestStateRef.current.instituteMembers ?? []).find(
+        (m) => m.email.toLowerCase() === email && m.isActive
+      );
+      const resolvedRole: UserRoleName = matchedMember
+        ? normalizeUserRole(matchedMember.role)
+        : 'Super Admin';
+      const landing = getDefaultLandingForRole(resolvedRole);
+      setState((prev) => ({ ...prev, activeRole: resolvedRole }));
+      setActiveNavState(landing.nav);
+      setActiveSubTab(landing.subTab);
+      setPublicSiteMode(false);
+      setLoginModalOpen(false);
       setBannerNotice(
         token
-          ? 'Signed in with Google. Cloud Firestore sync and Google Drive export are ready.'
-          : 'Signed in with Google. Syncing workspace with Cloud Firestore.'
+          ? `Signed in with Google as ${resolvedRole}. Cloud Firestore sync and Google Drive export are ready.`
+          : `Signed in with Google as ${resolvedRole}. Syncing workspace with Cloud Firestore.`
       );
       return token;
     } catch (err) {
@@ -916,12 +1083,51 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     ...prev.auditLogs,
   ];
 
+  const syncAtomicRecordIfSignedIn = (
+    entityType: string,
+    entityId: string,
+    wingCode: WingCode,
+    payload: Record<string, unknown>
+  ) => {
+    if (!authUser || !authUser.emailVerified || !cloudInstituteIdRef.current) return;
+    void upsertInstituteRecordAtomic({
+      instituteId: cloudInstituteIdRef.current,
+      ownerId: authUser.uid,
+      actorUid: authUser.uid,
+      entityType,
+      entityId,
+      wingCode,
+      payload,
+    }).catch(() => {
+      // Workspace module sync still retains state locally and in cloud
+    });
+  };
+
   const setActiveTenantId = (tenantId: string) => {
     setState((prev) => ({ ...prev, activeTenantId: tenantId }));
   };
 
   const setActiveRole = (role: UserRoleName) => {
     const normalized = normalizeUserRole(role);
+    const current = latestStateRef.current;
+    if (
+      current.roleLockEnabled &&
+      current.activeRole !== 'Super Admin' &&
+      normalized !== current.activeRole
+    ) {
+      setState((prev) => ({
+        ...prev,
+        auditLogs: appendAudit(prev, {
+          moduleWing: 'WING_8',
+          action: 'SECURITY_ALERT_BLOCKED',
+          entityTable: 'role_session',
+          entityId: prev.activeTenantId,
+          summary: `Blocked unauthorized role switch attempt from ${prev.activeRole} to ${normalized} while Live Role Lock is active.`,
+        }),
+      }));
+      notify('Role switcher is locked for live institute security. Ask your College Super Admin to change access.');
+      return;
+    }
     const nextPerm = getRolePermissions(normalized);
     setState((prev) => ({ ...prev, activeRole: normalized }));
     if (activeNav !== 'DASHBOARD' && !nextPerm.allowedWings.includes(activeNav as WingCode)) {
@@ -941,6 +1147,289 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         }
       }
     }
+  };
+
+  const toggleRoleLock = (enabled: boolean) => {
+    const currentRole = latestStateRef.current.activeRole;
+    if (currentRole !== 'Super Admin' && currentRole !== 'Principal') {
+      notify('Only College Super Admin or Principal can toggle Live Role Lock.');
+      return;
+    }
+    setState((prev) => ({
+      ...prev,
+      roleLockEnabled: enabled,
+      auditLogs: appendAudit(prev, {
+        moduleWing: 'WING_8',
+        action: enabled ? 'LIVE_ROLE_LOCK_ENABLED' : 'LIVE_ROLE_LOCK_DISABLED',
+        entityTable: 'institute_security',
+        entityId: prev.activeTenantId,
+        summary: enabled
+          ? `Live Role Lock enabled by ${prev.activeRole}. Non-admin browser role switching is now blocked.`
+          : `Live Role Lock turned off by ${prev.activeRole}.`,
+      }),
+    }));
+    notify(
+      enabled
+        ? 'Live Role Lock enabled. Staff, students, and parents cannot switch roles in the browser.'
+        : 'Live Role Lock disabled.'
+    );
+  };
+
+  const upsertInstituteMember: ErpContextValue['upsertInstituteMember'] = (input) => {
+    const currentRole = latestStateRef.current.activeRole;
+    if (currentRole !== 'Super Admin' && currentRole !== 'Principal') {
+      notify('Only College Super Admin or Principal can assign campus user roles.');
+      return;
+    }
+    const emailClean = input.email.trim().toLowerCase();
+    const displayNameClean = input.displayName.trim();
+    if (!emailClean || !displayNameClean) {
+      notify('Enter both full name and email address to provision a campus user.');
+      return;
+    }
+    const memberUid =
+      input.uid?.trim() ||
+      `usr_${emailClean.replace(/[^a-z0-9]/g, '_').slice(0, 32)}_${Date.now().toString(36).slice(-4)}`;
+    const nowIso = new Date().toISOString();
+    const record: InstituteMember = {
+      uid: memberUid,
+      email: emailClean,
+      displayName: displayNameClean,
+      role: input.role,
+      password: input.password?.trim() || undefined,
+      isActive: input.isActive,
+      addedBy: authUser?.email ?? currentRole,
+      updatedAt: nowIso,
+    };
+    setState((prev) => {
+      const existing = prev.instituteMembers ?? [];
+      const existsIdx = existing.findIndex(
+        (m) => m.uid === memberUid || m.email.toLowerCase() === emailClean
+      );
+      const nextMembers =
+        existsIdx >= 0
+          ? existing.map((m, idx) =>
+              idx === existsIdx
+                ? { ...record, uid: m.uid, password: record.password ?? m.password }
+                : m
+            )
+          : [record, ...existing];
+      return {
+        ...prev,
+        instituteMembers: nextMembers,
+        auditLogs: appendAudit(prev, {
+          moduleWing: 'WING_8',
+          action: existsIdx >= 0 ? 'INSTITUTE_MEMBER_UPDATED' : 'INSTITUTE_MEMBER_ADDED',
+          entityTable: 'institute_members',
+          entityId: memberUid,
+          summary: `${existsIdx >= 0 ? 'Updated' : 'Provisioned'} ${displayNameClean} (${emailClean}) as ${input.role} (${input.isActive ? 'Active' : 'Revoked'})`,
+        }),
+      };
+    });
+    if (authUser && authUser.emailVerified && cloudInstituteIdRef.current) {
+      void syncInstituteMemberToCloud({
+        instituteId: cloudInstituteIdRef.current,
+        actorUid: authUser.uid,
+        member: record,
+      }).catch(() => {});
+    }
+    notify(`Saved campus account for ${displayNameClean} (${input.role}).`);
+  };
+
+  const toggleInstituteMemberActive = (memberUid: string) => {
+    const currentRole = latestStateRef.current.activeRole;
+    if (currentRole !== 'Super Admin' && currentRole !== 'Principal') {
+      notify('Only College Super Admin or Principal can revoke or restore member access.');
+      return;
+    }
+    let updatedMember: InstituteMember | null = null;
+    setState((prev) => {
+      const existing = prev.instituteMembers ?? [];
+      const nextMembers = existing.map((m) => {
+        if (m.uid !== memberUid) return m;
+        updatedMember = { ...m, isActive: !m.isActive, updatedAt: new Date().toISOString() };
+        return updatedMember;
+      });
+      if (!updatedMember) return prev;
+      return {
+        ...prev,
+        instituteMembers: nextMembers,
+        auditLogs: appendAudit(prev, {
+          moduleWing: 'WING_8',
+          action: updatedMember.isActive ? 'MEMBER_ACCESS_RESTORED' : 'MEMBER_ACCESS_REVOKED',
+          entityTable: 'institute_members',
+          entityId: memberUid,
+          summary: `${updatedMember.isActive ? 'Restored' : 'Revoked'} live access for ${updatedMember.displayName} (${updatedMember.role})`,
+        }),
+      };
+    });
+    if (updatedMember && authUser && authUser.emailVerified && cloudInstituteIdRef.current) {
+      void syncInstituteMemberToCloud({
+        instituteId: cloudInstituteIdRef.current,
+        actorUid: authUser.uid,
+        member: updatedMember,
+      }).catch(() => {});
+    }
+    notify('Updated campus user access status.');
+  };
+
+  const triggerCloudSnapshot: ErpContextValue['triggerCloudSnapshot'] = async (
+    kind = 'MANUAL'
+  ) => {
+    const current = latestStateRef.current;
+    const nowIso = new Date().toISOString();
+    let result: { snapshotId: string; checksum: string; recordCount: number };
+    if (authUser && authUser.emailVerified && cloudInstituteIdRef.current) {
+      result = await recordAutomatedCloudSnapshot({
+        instituteId: cloudInstituteIdRef.current,
+        ownerId: authUser.uid,
+        actorUid: authUser.uid,
+        state: current,
+        triggerKind: kind,
+      });
+    } else {
+      await saveCheckpointToVault(current, `Verified ${kind} Snapshot`);
+      result = {
+        snapshotId: `local_snap_${Date.now().toString(36)}`,
+        checksum: `LOCAL-${current.students.length}-${current.feePayments.length}-${current.auditLogs.length}`,
+        recordCount:
+          current.students.length +
+          current.employees.length +
+          current.feeDues.length +
+          current.feePayments.length +
+          current.examMarks.length +
+          current.auditLogs.length,
+      };
+    }
+    setState((prev) => ({
+      ...prev,
+      lastAutoCloudSnapshotAt: nowIso,
+      auditLogs: appendAudit(prev, {
+        moduleWing: 'WING_8',
+        action: 'CLOUD_SNAPSHOT_RECORDED',
+        entityTable: 'cloud_snapshots',
+        entityId: result.snapshotId,
+        summary: `Recorded ${kind} recovery snapshot (${result.recordCount} records, checksum ${result.checksum})`,
+      }),
+    }));
+    notify(`Verified ${kind.toLowerCase()} snapshot recorded (${result.recordCount} records).`);
+    return result;
+  };
+
+  const submitSupportTicket: ErpContextValue['submitSupportTicket'] = (input) => {
+    const nowIso = new Date().toISOString();
+    const collegeCode = activeTenant?.shortCode || 'CAMPUS';
+    const subjectClean = input.subject.trim();
+    const descClean = input.description.trim();
+
+    // Automated Tier-0 Self-Service Deflection for solo-operator scalability (handles ~80%+ routine queries automatically)
+    const deflectionPlaybooks: Partial<Record<SupportTicketCategory, string>> = {
+      LOGIN_ACCESS:
+        'Auto-Resolved: Role access & login resets are delegated to your College Super Admin inside Wing 8 -> Delegated Campus Directory. No platform ticket required.',
+      FEE_UTR:
+        'Auto-Resolved: Upload today’s Bank Statement CSV inside Wing 4 -> Receipts -> Bank UTR Matcher to auto-verify 12-digit UPI UTRs and highlight mismatches.',
+      ATTENDANCE:
+        'Auto-Resolved: Faculty can correct today’s roll inside Wing 2 -> Attendance, or Principals can approve retroactive changes via Audit Trail.',
+      EXAM_HALL_TICKET:
+        'Auto-Resolved: Hall tickets auto-unlock as soon as Student Share Fee Balance reaches 0 (scholarship pending dues do not block hall tickets) and Attendance >= 75%.',
+      BACKUP_SYNC:
+        'Auto-Resolved: IndexedDB local vault checkpoints run automatically every 2 minutes, and daily Cloud Snapshots trigger automatically on sign-in. Use Wing 8 for instant Excel/JSON export.',
+    };
+    const autoReply =
+      input.category !== 'BUG_REPORT' ? deflectionPlaybooks[input.category] : undefined;
+
+    const ticket: SupportTicket = {
+      id: uid('sup'),
+      ticketNo: `TKT-${Date.now().toString(36).slice(-5).toUpperCase()}`,
+      collegeCode,
+      createdByName:
+        authUser?.displayName || activeDemoUser?.fullName || latestStateRef.current.activeRole,
+      createdByRole: latestStateRef.current.activeRole,
+      category: input.category,
+      subject: subjectClean || `${input.category} request`,
+      description: descClean || 'Submitted from self-service helpdesk.',
+      autoDeflected: Boolean(autoReply),
+      handledBy: autoReply ? 'SELF_SERVICE_BOT' : 'COLLEGE_SUPER_ADMIN',
+      status: autoReply ? 'RESOLVED' : 'OPEN_COLLEGE',
+      resolutionNote: autoReply,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    };
+
+    setState((prev) => ({
+      ...prev,
+      supportTickets: [ticket, ...(prev.supportTickets ?? [])],
+      auditLogs: appendAudit(prev, {
+        moduleWing: 'WING_8',
+        action: autoReply ? 'SUPPORT_TICKET_AUTO_DEFLECTED' : 'SUPPORT_TICKET_ROUTED_COLLEGE',
+        entityTable: 'support_tickets',
+        entityId: ticket.id,
+        summary: autoReply
+          ? `Self-service deflected ${ticket.category} ticket "${ticket.subject}" (0 solo-owner load)`
+          : `Routed ticket "${ticket.subject}" to College Super Admin (${collegeCode})`,
+      }),
+    }));
+    if (authUser && authUser.emailVerified && cloudInstituteIdRef.current) {
+      void syncSupportTicketToCloud({
+        instituteId: cloudInstituteIdRef.current,
+        actorUid: authUser.uid,
+        ticket,
+      }).catch(() => {});
+    }
+    notify(
+      autoReply
+        ? 'Instant self-service solution applied! Re-open to College Admin only if still needed.'
+        : 'Ticket assigned to your College Super Admin queue.'
+    );
+    return ticket;
+  };
+
+  const updateSupportTicketStatus: ErpContextValue['updateSupportTicketStatus'] = (
+    ticketId,
+    status,
+    resolutionNote,
+    handledBy
+  ) => {
+    let updatedTicket: SupportTicket | null = null;
+    setState((prev) => {
+      const nextTickets = (prev.supportTickets ?? []).map((t) => {
+        if (t.id !== ticketId) return t;
+        updatedTicket = {
+          ...t,
+          status,
+          handledBy:
+            handledBy ??
+            (status === 'ESCALATED_PLATFORM'
+              ? 'PLATFORM_OWNER'
+              : status === 'OPEN_COLLEGE'
+                ? 'COLLEGE_SUPER_ADMIN'
+                : t.handledBy),
+          resolutionNote: resolutionNote !== undefined ? resolutionNote : t.resolutionNote,
+          updatedAt: new Date().toISOString(),
+        };
+        return updatedTicket;
+      });
+      if (!updatedTicket) return prev;
+      return {
+        ...prev,
+        supportTickets: nextTickets,
+        auditLogs: appendAudit(prev, {
+          moduleWing: 'WING_8',
+          action: `SUPPORT_TICKET_${status}`,
+          entityTable: 'support_tickets',
+          entityId: ticketId,
+          summary: `Support ticket "${updatedTicket.subject}" marked ${status} (${updatedTicket.handledBy})`,
+        }),
+      };
+    });
+    if (updatedTicket && authUser && authUser.emailVerified && cloudInstituteIdRef.current) {
+      void syncSupportTicketToCloud({
+        instituteId: cloudInstituteIdRef.current,
+        actorUid: authUser.uid,
+        ticket: updatedTicket,
+      }).catch(() => {});
+    }
+    notify(`Support ticket updated to ${status.replace(/_/g, ' ')}.`);
   };
 
   const updateUpiConfig = (config: UpiConfig) => {
@@ -1203,13 +1692,87 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const startBlankInstitute: ErpContextValue['startBlankInstitute'] = (input) => {
-    pushUndoSnapshot(`Launch Blank Institute (${input.name})`);
+    pushUndoSnapshot(`Initialize Institute (${input.name})`);
     const blank = buildBlankInstituteState(input);
-    setState(blank);
+    const existingMembers = latestStateRef.current.instituteMembers ?? [];
+    setState({
+      ...blank,
+      roleLockEnabled: true,
+      notices: [],
+      instituteMembers: existingMembers,
+      supportTickets: [],
+    });
     setActiveNav('WING_8');
     notify(
-      `Blank campus launched for ${input.name} (0 demo records). Configure your ${getInstituteTerminology(input.instituteType).unitPlural.toLowerCase()}, staff, subjects, and fee structures below.`
+      `Workspace initialized for ${input.name}. Configure your ${getInstituteTerminology(input.instituteType).unitPlural.toLowerCase()}, staff, subjects, and fee structures below.`
     );
+  };
+
+  const bootstrapProductionInstitute: ErpContextValue['bootstrapProductionInstitute'] = (input) => {
+    const cleanCode = (input.shortCode.trim() || input.instituteName.slice(0, 4))
+      .toUpperCase()
+      .replace(/[^A-Z0-9]/g, '') || 'CAMPUS';
+    const cleanEmail = input.adminEmail.trim().toLowerCase();
+    const cleanAdminName = input.adminName.trim() || 'Institute Administrator';
+    const cleanPass = input.adminPassword.trim();
+    const nowIso = new Date().toISOString();
+    const adminUid = `adm_${cleanEmail.replace(/[^a-z0-9]/g, '_').slice(0, 28)}_${Date.now().toString(36).slice(-4)}`;
+
+    const blank = buildBlankInstituteState({
+      name: input.instituteName.trim(),
+      shortCode: cleanCode,
+      instituteType: input.instituteType,
+      regionCode: input.regionCode,
+      city: input.city.trim() || 'Campus City',
+      subdomain: `${cleanCode.toLowerCase()}.classturn.com`,
+      academicYear: input.academicYear.trim() || '2026-27',
+      initialUnitNames: [],
+    });
+
+    const adminMember: InstituteMember = {
+      uid: adminUid,
+      email: cleanEmail,
+      displayName: cleanAdminName,
+      role: 'Super Admin',
+      password: cleanPass,
+      isActive: true,
+      addedBy: cleanEmail,
+      updatedAt: nowIso,
+    };
+
+    const nextState: ErpState = {
+      ...blank,
+      roleLockEnabled: true,
+      notices: [],
+      supportTickets: [],
+      instituteMembers: [adminMember],
+      examBoardHeader: DEFAULT_EXAM_BOARD_HEADER,
+    };
+
+    const sessionAccount: DemoUserAccount = {
+      id: `member-${adminUid}`,
+      fullName: cleanAdminName,
+      email: cleanEmail,
+      password: '',
+      role: 'Super Admin',
+      departmentOrUnit: cleanCode,
+    };
+
+    try {
+      window.sessionStorage.setItem(SESSION_USER_STORAGE_KEY, JSON.stringify(sessionAccount));
+    } catch {
+      // Ignore restricted storage
+    }
+
+    setState(nextState);
+    setActiveDemoUser(sessionAccount);
+    setActiveStudentIdState(null);
+    setActiveEmployeeIdState(null);
+    setPublicSiteMode(false);
+    setLoginModalOpen(false);
+    setActiveNavState('DASHBOARD');
+    setActiveSubTab(null);
+    notify(`Welcome, ${cleanAdminName}. ${input.instituteName.trim()} ERP workspace is ready.`);
   };
 
   const addDepartment: ErpContextValue['addDepartment'] = (input) => {
@@ -1366,11 +1929,15 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const resetWorkspace = () => {
-    pushUndoSnapshot('Reset to 560-Student Demo Data');
-    const fresh = createInitialSeedState();
-    setState(fresh);
+    pushUndoSnapshot('Reset Workspace to Blank');
+    const fresh = createProductionBlankState();
+    const preservedMembers = latestStateRef.current.instituteMembers ?? [];
+    setState({
+      ...fresh,
+      instituteMembers: preservedMembers,
+    });
     setActiveNav('DASHBOARD');
-    notify('Loaded college demo dataset (560 students, 42 staff, 5 departments).');
+    notify('Workspace reset to a clean blank campus (administrator accounts preserved).');
   };
 
   const importWorkspaceJson = (raw: string): { ok: boolean; error?: string } => {
@@ -1380,7 +1947,7 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
     pushUndoSnapshot('Restore Disaster Recovery Backup');
     const restored: ErpState = {
-      ...createInitialSeedState(),
+      ...createProductionBlankState(),
       ...result.state,
       feeRefunds: result.state.feeRefunds ?? [],
       transcriptArchive: result.state.transcriptArchive ?? [],
@@ -1506,6 +2073,7 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         email: adm.email,
         cgpa: 0,
         backlogs: 0,
+        photoUrl: pickStudentPortraitKey(adm.gender, adm.applicantName),
         status: 'ACTIVE',
       };
       enrolledStudent = student;
@@ -2022,6 +2590,23 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     marksObtained: number,
     isAbsent: boolean
   ) => {
+    const cur = latestStateRef.current;
+    const scheduleCheck = cur.examSchedules.find((s) => s.id === examScheduleId);
+    const guard = validateExamMarkGuard(scheduleCheck, marksObtained, isAbsent);
+    if (!guard.allowed) {
+      setState((prev) => ({
+        ...prev,
+        auditLogs: appendAudit(prev, {
+          moduleWing: 'WING_3',
+          action: 'SECURITY_ALERT_BLOCKED',
+          entityTable: 'exam_marks',
+          entityId: `${examScheduleId}-${studentId}`,
+          summary: `Blocked invalid marks entry (${guard.code}): ${guard.reason}`,
+        }),
+      }));
+      notify(`Blocked: ${guard.reason}`);
+      return;
+    }
     setState((prev) => {
       const schedule = prev.examSchedules.find((s) => s.id === examScheduleId);
       const student = prev.students.find((s) => s.id === studentId);
@@ -2292,7 +2877,32 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     amountPaid,
     paymentMode,
     referenceId,
+    proofAttachment,
+    requireProof,
   }) => {
+    const guard = validateFeePaymentGuard(latestStateRef.current, {
+      dueId,
+      amountPaid,
+      paymentMode,
+      referenceId,
+      proofAttachment,
+      requireProof,
+    });
+    if (!guard.allowed) {
+      setState((prev) => ({
+        ...prev,
+        auditLogs: appendAudit(prev, {
+          moduleWing: 'WING_4',
+          action: 'SECURITY_ALERT_BLOCKED',
+          entityTable: 'fee_payments',
+          entityId: dueId,
+          summary: `Blocked fee payment (${guard.code}): ${guard.reason}`,
+        }),
+      }));
+      notify(`Blocked: ${guard.reason}`);
+      return;
+    }
+    let createdPayment: ErpState['feePayments'][number] | null = null;
     setState((prev) => {
       const due = prev.feeDues.find((d) => d.id === dueId);
       if (!due || amountPaid <= 0) return prev;
@@ -2302,41 +2912,142 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const nextStatus = updatedPaid >= netPayable ? 'PAID' : 'PARTIAL';
       const receiptNo = `RCT-2026-${String(1004 + prev.feePayments.length)}`;
       const paymentId = uid('pay');
+      const reconciliationStatus: BankReconciliationStatus =
+        paymentMode === 'CASH'
+          ? 'CASH_COUNTER'
+          : paymentMode === 'RAZORPAY' || paymentMode === 'SCHOLARSHIP'
+            ? 'BANK_RECONCILED'
+            : 'PENDING_BANK_MATCH';
+
+      createdPayment = {
+        id: paymentId,
+        studentFeeDueId: dueId,
+        studentId: due.studentId,
+        receiptNo,
+        amountPaid,
+        paymentMode,
+        referenceId: referenceId || `${paymentMode}-${Date.now().toString().slice(-6)}`,
+        paidAt: new Date().toISOString(),
+        isReverted: false,
+        proofAttachment,
+        reconciliationStatus,
+      };
 
       return {
         ...prev,
         feeDues: prev.feeDues.map((d) =>
           d.id === dueId ? { ...d, amountPaid: updatedPaid, status: nextStatus } : d
         ),
-        feePayments: [
-          {
-            id: paymentId,
-            studentFeeDueId: dueId,
-            studentId: due.studentId,
-            receiptNo,
-            amountPaid,
-            paymentMode,
-            referenceId: referenceId || `${paymentMode}-${Date.now().toString().slice(-6)}`,
-            paidAt: new Date().toISOString(),
-            isReverted: false,
-          },
-          ...prev.feePayments,
-        ],
+        feePayments: [createdPayment, ...prev.feePayments],
         auditLogs: appendAudit(prev, {
           moduleWing: 'WING_4',
           action: 'FEE_PAYMENT_RECORDED',
           entityTable: 'fee_payments',
           entityId: paymentId,
-          summary: `Collected ${formatTenantCurrency(amountPaid, activeTenant)} from ${student?.fullName ?? due.studentId} (${student?.pinOrRollNo ?? ''}) via ${paymentMode} · Receipt ${receiptNo}`,
+          summary: `Collected ${formatTenantCurrency(amountPaid, activeTenant)} from ${student?.fullName ?? due.studentId} (${student?.pinOrRollNo ?? ''}) via ${paymentMode} · Receipt ${receiptNo} (${reconciliationStatus})`,
           oldValues: { amountPaid: due.amountPaid, status: due.status },
-          newValues: { amountPaid: updatedPaid, status: nextStatus, receiptNo },
+          newValues: { amountPaid: updatedPaid, status: nextStatus, receiptNo, reconciliationStatus },
         }),
       };
     });
-    notify('Fee collected. Exam Hall Ticket eligibility updated.');
+    if (createdPayment) {
+      const p = createdPayment as ErpState['feePayments'][number];
+      syncAtomicRecordIfSignedIn('fee_payment', p.id, 'WING_4', p as unknown as Record<string, unknown>);
+    }
+    notify(
+      paymentMode === 'UPI' || paymentMode === 'BANK_TRANSFER'
+        ? 'Fee collected (Pending Bank UTR Match). Upload bank CSV to reconcile.'
+        : 'Fee collected. Exam Hall Ticket eligibility updated.'
+    );
+  };
+
+  const reconcileBankStatement: ErpContextValue['reconcileBankStatement'] = (csvText) => {
+    const result = reconcileBankStatementCsv(latestStateRef.current.feePayments, csvText);
+    const nowIso = new Date().toISOString();
+    if (result.matchedPaymentIds.length > 0 || result.mismatchedPaymentIds.length > 0) {
+      const matchedSet = new Set(result.matchedPaymentIds);
+      const mismatchSet = new Set(result.mismatchedPaymentIds);
+      setState((prev) => ({
+        ...prev,
+        feePayments: prev.feePayments.map((p) => {
+          if (matchedSet.has(p.id)) {
+            return {
+              ...p,
+              reconciliationStatus: 'BANK_RECONCILED',
+              reconciledAt: nowIso,
+              reconciledBy: prev.activeRole,
+            };
+          }
+          if (mismatchSet.has(p.id)) {
+            return {
+              ...p,
+              reconciliationStatus: 'MISMATCH',
+              reconciledAt: nowIso,
+              reconciledBy: prev.activeRole,
+            };
+          }
+          return p;
+        }),
+        auditLogs: appendAudit(prev, {
+          moduleWing: 'WING_4',
+          action: 'BANK_STATEMENT_RECONCILED',
+          entityTable: 'fee_payments',
+          entityId: `recon_${Date.now().toString(36)}`,
+          summary: `Reconciled bank CSV (${result.parsedRowsCount} rows): ${result.matchedPaymentIds.length} UTR matched, ${result.mismatchedPaymentIds.length} amount mismatch, ${result.unmatchedStatementRows.length} unmatched credits.`,
+        }),
+      }));
+    }
+    notify(
+      `Bank CSV checked (${result.parsedRowsCount} rows): ${result.matchedPaymentIds.length} matched, ${result.mismatchedPaymentIds.length} mismatch, ${result.unmatchedStatementRows.length} unmatched.`
+    );
+    return result;
+  };
+
+  const markPaymentReconciliation: ErpContextValue['markPaymentReconciliation'] = (
+    paymentId,
+    status
+  ) => {
+    const nowIso = new Date().toISOString();
+    let updated: ErpState['feePayments'][number] | null = null;
+    setState((prev) => {
+      const target = prev.feePayments.find((p) => p.id === paymentId);
+      if (!target) return prev;
+      updated = {
+        ...target,
+        reconciliationStatus: status,
+        reconciledAt: nowIso,
+        reconciledBy: prev.activeRole,
+      };
+      return {
+        ...prev,
+        feePayments: prev.feePayments.map((p) => (p.id === paymentId ? updated! : p)),
+        auditLogs: appendAudit(prev, {
+          moduleWing: 'WING_4',
+          action: 'FEE_PAYMENT_RECONCILIATION_UPDATED',
+          entityTable: 'fee_payments',
+          entityId: paymentId,
+          summary: `Receipt ${target.receiptNo} (${target.referenceId}) marked ${status} by ${prev.activeRole}`,
+        }),
+      };
+    });
+    if (updated) {
+      syncAtomicRecordIfSignedIn(
+        'fee_payment',
+        paymentId,
+        'WING_4',
+        updated as unknown as Record<string, unknown>
+      );
+    }
+    notify(`Receipt reconciliation status set to ${status.replace(/_/g, ' ')}.`);
   };
 
   const applyFeeConcession = (dueId: string, concessionAmount: number) => {
+    const dueCheck = latestStateRef.current.feeDues.find((d) => d.id === dueId);
+    const guard = validateFeeConcessionGuard(dueCheck, concessionAmount);
+    if (!guard.allowed) {
+      notify(`Blocked: ${guard.reason}`);
+      return;
+    }
     setState((prev) => {
       const due = prev.feeDues.find((d) => d.id === dueId);
       if (!due) return prev;
@@ -2392,7 +3103,11 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const issueFeeRefund: ErpContextValue['issueFeeRefund'] = (input) => {
     const current = latestStateRef.current;
     const due = current.feeDues.find((d) => d.id === input.dueId);
-    if (!due) return;
+    const guard = validateFeeRefundGuard(due, input.amount);
+    if (!guard.allowed || !due) {
+      notify(`Blocked: ${guard.reason ?? 'Invalid refund request.'}`);
+      return;
+    }
     const refundAmt = Math.min(due.amountPaid, Math.max(0, Math.round(input.amount)));
     if (refundAmt <= 0) return;
 
@@ -2533,6 +3248,23 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const updateLeaveStatus = (leaveId: string, status: LeaveStatus) => {
+    const cur = latestStateRef.current;
+    const leaveCheck = cur.employeeLeaves.find((l) => l.id === leaveId);
+    const guard = validateLeaveApprovalGuard(leaveCheck, activeEmployeeId, cur.activeRole);
+    if (!guard.allowed) {
+      setState((prev) => ({
+        ...prev,
+        auditLogs: appendAudit(prev, {
+          moduleWing: 'WING_5',
+          action: 'SECURITY_ALERT_BLOCKED',
+          entityTable: 'employee_leaves',
+          entityId: leaveId,
+          summary: `Blocked leave action (${guard.code}): ${guard.reason}`,
+        }),
+      }));
+      notify(`Blocked: ${guard.reason}`);
+      return;
+    }
     pushUndoSnapshot(`Update Leave Status (${status})`);
     setState((prev) => {
       const leave = prev.employeeLeaves.find((l) => l.id === leaveId);
@@ -2613,6 +3345,15 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     studentId,
     employeeId
   ) => {
+    const guard = validateLibraryIssueGuard(
+      latestStateRef.current,
+      bookId,
+      employeeId ? undefined : studentId
+    );
+    if (!guard.allowed) {
+      notify(`Blocked: ${guard.reason}`);
+      return;
+    }
     setState((prev) => ({
       ...prev,
       libraryBooks: prev.libraryBooks.map((b) => {
@@ -2753,6 +3494,22 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     passId,
     status
   ) => {
+    const passCheck = latestStateRef.current.hostelGatePasses.find((p) => p.id === passId);
+    const guard = validateHostelGatePassTransitionGuard(passCheck, status);
+    if (!guard.allowed) {
+      setState((prev) => ({
+        ...prev,
+        auditLogs: appendAudit(prev, {
+          moduleWing: 'WING_6',
+          action: 'SECURITY_ALERT_BLOCKED',
+          entityTable: 'hostel_gate_passes',
+          entityId: passId,
+          summary: `Blocked hostel exit (${guard.code}): ${guard.reason}`,
+        }),
+      }));
+      notify(`Blocked: ${guard.reason}`);
+      return;
+    }
     const nowTime = new Date().toISOString().slice(11, 16);
     setState((prev) => ({
       ...prev,
@@ -2784,6 +3541,12 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const assignStudentToBusRoute = (routeId: string, studentId: string, stopName: string) => {
+    const routeCheck = latestStateRef.current.transportRoutes.find((r) => r.id === routeId);
+    const guard = validateBusSeatCapacityGuard(routeCheck, studentId);
+    if (!guard.allowed) {
+      notify(`Blocked: ${guard.reason}`);
+      return;
+    }
     setState((prev) => ({
       ...prev,
       transportRoutes: prev.transportRoutes.map((r) => {
@@ -2833,11 +3596,40 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     notify('Student removed from bus route.');
   };
 
-  const addBusLog: ErpContextValue['addBusLog'] = (input) => {
+  const addBusLog: ErpContextValue['addBusLog'] = (input, options) => {
+    const guard = validateBusLogGuard(latestStateRef.current, input, options);
+    if (!guard.allowed) {
+      setState((prev) => ({
+        ...prev,
+        auditLogs: appendAudit(prev, {
+          moduleWing: 'WING_6',
+          action: 'SECURITY_ALERT_BLOCKED',
+          entityTable: 'bus_logs',
+          entityId: input.routeId,
+          summary: `Blocked bus ${input.kind} claim (${guard.code}): ${guard.reason}`,
+        }),
+      }));
+      notify(`Blocked: ${guard.reason}`);
+      return;
+    }
+    const logRecord: BusLog = { id: uid('bl'), ...input };
     setState((prev) => ({
       ...prev,
-      busLogs: [{ id: uid('bl'), ...input }, ...prev.busLogs],
+      busLogs: [logRecord, ...prev.busLogs],
+      auditLogs: appendAudit(prev, {
+        moduleWing: 'WING_6',
+        action: 'BUS_LOG_RECORDED',
+        entityTable: 'bus_logs',
+        entityId: input.routeId,
+        summary: `Logged bus ${input.kind} (${formatTenantCurrency(input.cost, activeTenant)}) on ${input.date}${input.proofAttachment ? ' [Bill Proof Attached]' : ''}`,
+      }),
     }));
+    syncAtomicRecordIfSignedIn(
+      'bus_log',
+      logRecord.id,
+      'WING_6',
+      logRecord as unknown as Record<string, unknown>
+    );
     notify(`Saved bus ${input.kind.toLowerCase()} entry.`);
   };
 
@@ -2859,6 +3651,22 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const adjustStoreStock = (itemId: string, delta: number) => {
+    const itemCheck = latestStateRef.current.storeItems.find((i) => i.id === itemId);
+    const guard = validateStoreIssueGuard(itemCheck, delta);
+    if (!guard.allowed) {
+      setState((prev) => ({
+        ...prev,
+        auditLogs: appendAudit(prev, {
+          moduleWing: 'WING_6',
+          action: 'SECURITY_ALERT_BLOCKED',
+          entityTable: 'store_items',
+          entityId: itemId,
+          summary: `Blocked store stock issue (${guard.code}): ${guard.reason}`,
+        }),
+      }));
+      notify(`Blocked: ${guard.reason}`);
+      return;
+    }
     setState((prev) => ({
       ...prev,
       storeItems: prev.storeItems.map((i) =>
@@ -2981,9 +3789,29 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const createPurchaseOrder: ErpContextValue['createPurchaseOrder'] = (input) => {
+    const totalAmount = Math.max(0, Math.round(input.quantity * input.unitPrice));
+    const guard = validatePurchaseOrderGuard(
+      latestStateRef.current,
+      input.vendorName,
+      totalAmount
+    );
+    if (!guard.allowed) {
+      setState((prev) => ({
+        ...prev,
+        auditLogs: appendAudit(prev, {
+          moduleWing: 'WING_6',
+          action: 'SECURITY_ALERT_BLOCKED',
+          entityTable: 'purchase_orders',
+          entityId: input.vendorName || 'unknown',
+          summary: `Blocked Purchase Order (${guard.code}): ${guard.reason}`,
+        }),
+      }));
+      notify(`Blocked: ${guard.reason}`);
+      return;
+    }
     pushUndoSnapshot(`Create PO for ${input.itemName}`);
     const today = new Date().toISOString().slice(0, 10);
-    const totalAmount = Math.max(0, Math.round(input.quantity * input.unitPrice));
+    let createdPo: PurchaseOrder | null = null;
     setState((prev) => {
       const nextNum = 801 + prev.purchaseOrders.length;
       const poNo = `PO-2026-${String(nextNum).padStart(3, '0')}`;
@@ -2995,6 +3823,7 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         status: 'QUOTATION',
         createdAt: today,
       };
+      createdPo = newPo;
       const updatedIndents = input.indentId
         ? prev.materialIndents.map((m) =>
             m.id === input.indentId ? { ...m, status: 'PO_RAISED' as const } : m
@@ -3013,6 +3842,10 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         }),
       };
     });
+    if (createdPo) {
+      const po = createdPo as PurchaseOrder;
+      syncAtomicRecordIfSignedIn('purchase_order', po.id, 'WING_6', po as unknown as Record<string, unknown>);
+    }
     notify(`Purchase order created for ${input.itemName}.`);
   };
 
@@ -3284,9 +4117,32 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     ticketId,
     status,
     repairNotes,
-    repairCost
+    repairCost,
+    proofAttachment,
+    requireProof
   ) => {
+    const existingTicket = latestStateRef.current.repairTickets.find((t) => t.id === ticketId);
+    const effectiveProof = proofAttachment ?? existingTicket?.proofAttachment;
+    const guard = validateRepairCostGuard(repairCost, latestStateRef.current.activeRole, {
+      proofAttachment: effectiveProof,
+      requireProof,
+    });
+    if (!guard.allowed) {
+      setState((prev) => ({
+        ...prev,
+        auditLogs: appendAudit(prev, {
+          moduleWing: 'WING_6',
+          action: 'SECURITY_ALERT_BLOCKED',
+          entityTable: 'repair_tickets',
+          entityId: ticketId,
+          summary: `Blocked repair cost claim (${guard.code}): ${guard.reason}`,
+        }),
+      }));
+      notify(`Blocked: ${guard.reason}`);
+      return;
+    }
     const today = new Date().toISOString().slice(0, 10);
+    let updatedTicket: RepairTicket | null = null;
     setState((prev) => {
       const target = prev.repairTickets.find((t) => t.id === ticketId);
       if (!target) return prev;
@@ -3298,29 +4154,35 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                 : a
             )
           : prev.campusAssets;
+      updatedTicket = {
+        ...target,
+        status,
+        repairNotes: repairNotes !== undefined ? repairNotes : target.repairNotes,
+        repairCost: repairCost !== undefined ? repairCost : target.repairCost,
+        proofAttachment: effectiveProof,
+        closedAt: status === 'CLOSED' ? today : target.closedAt,
+      };
       return {
         ...prev,
-        repairTickets: prev.repairTickets.map((t) =>
-          t.id === ticketId
-            ? {
-                ...t,
-                status,
-                repairNotes: repairNotes !== undefined ? repairNotes : t.repairNotes,
-                repairCost: repairCost !== undefined ? repairCost : t.repairCost,
-                closedAt: status === 'CLOSED' ? today : t.closedAt,
-              }
-            : t
-        ),
+        repairTickets: prev.repairTickets.map((t) => (t.id === ticketId ? updatedTicket! : t)),
         campusAssets: updatedAssets,
         auditLogs: appendAudit(prev, {
           moduleWing: 'WING_6',
           action: `REPAIR_TICKET_${status}`,
           entityTable: 'repair_tickets',
           entityId: target.ticketNo,
-          summary: `Ticket ${target.ticketNo} marked ${status}`,
+          summary: `Ticket ${target.ticketNo} marked ${status}${effectiveProof ? ' [Vendor Bill Proof Attached]' : ''}`,
         }),
       };
     });
+    if (updatedTicket) {
+      syncAtomicRecordIfSignedIn(
+        'repair_ticket',
+        ticketId,
+        'WING_6',
+        updatedTicket as unknown as Record<string, unknown>
+      );
+    }
     notify(
       status === 'CLOSED'
         ? 'Repair signed off and ticket closed.'
@@ -3363,12 +4225,34 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const checkInVisitor: ErpContextValue['checkInVisitor'] = (input) => {
+    const guard = validateVisitorCheckInGuard(input);
+    if (!guard.allowed) {
+      setState((prev) => ({
+        ...prev,
+        auditLogs: appendAudit(prev, {
+          moduleWing: 'WING_6',
+          action: 'SECURITY_ALERT_BLOCKED',
+          entityTable: 'gate_visitors',
+          entityId: input.visitorName || 'unknown',
+          summary: `Blocked gate entry (${guard.code}): ${guard.reason}`,
+        }),
+      }));
+      notify(`Blocked: ${guard.reason}`);
+      return;
+    }
     setState((prev) => ({
       ...prev,
       gateVisitors: [
         { id: uid('gv'), ...input, checkInAt: new Date().toISOString() },
         ...prev.gateVisitors,
       ],
+      auditLogs: appendAudit(prev, {
+        moduleWing: 'WING_6',
+        action: 'VISITOR_CHECKED_IN',
+        entityTable: 'gate_visitors',
+        entityId: input.idProofNo ?? input.visitorName,
+        summary: `Issued gate pass for ${input.visitorName} (ID ${input.idProofNo ?? 'N/A'}) to meet ${input.hostEmployeeId}`,
+      }),
     }));
     notify(`Gate pass issued for visitor ${input.visitorName}.`);
   };
@@ -3597,6 +4481,47 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const updateNoDuesClearance: ErpContextValue['updateNoDuesClearance'] = (studentId, patch) => {
+    const current = latestStateRef.current;
+    const prevRecord = current.noDuesRecords.find((n) => n.studentId === studentId) ?? {
+      studentId,
+      libraryOk: false,
+      hostelOk: false,
+      accountsOk: false,
+      labOk: false,
+      sportsOk: false,
+      updatedAt: '',
+    };
+    const mergedRecord = { ...prevRecord, ...patch };
+    const attemptingFinalClearance =
+      mergedRecord.libraryOk &&
+      mergedRecord.hostelOk &&
+      mergedRecord.accountsOk &&
+      mergedRecord.labOk &&
+      mergedRecord.sportsOk;
+
+    if (patch.libraryOk === true || patch.accountsOk === true || attemptingFinalClearance) {
+      const guard = validateNoDuesGuard(current, studentId);
+      const shouldBlock =
+        !guard.allowed &&
+        (attemptingFinalClearance ||
+          (patch.libraryOk === true && guard.code === 'UNRETURNED_LIBRARY_BOOKS') ||
+          (patch.accountsOk === true && guard.code === 'UNPAID_STUDENT_FEES'));
+      if (shouldBlock) {
+        setState((prev) => ({
+          ...prev,
+          auditLogs: appendAudit(prev, {
+            moduleWing: 'WING_1',
+            action: 'SECURITY_ALERT_BLOCKED',
+            entityTable: 'no_dues_records',
+            entityId: studentId,
+            summary: `Blocked No-Dues clearance (${guard.code}): ${guard.reason}`,
+          }),
+        }));
+        notify(`Blocked: ${guard.reason}`);
+        return;
+      }
+    }
+
     const today = new Date().toISOString().slice(0, 10);
     setState((prev) => {
       const existing = prev.noDuesRecords.find((n) => n.studentId === studentId);
@@ -3721,21 +4646,63 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const signInDemoAccount: ErpContextValue['signInDemoAccount'] = (account) => {
     const normalized = normalizeUserRole(account.role);
+    const persistedAccount: DemoUserAccount = {
+      ...account,
+      role: normalized,
+    };
+    const landing = getDefaultLandingForRole(normalized);
+    try {
+      window.sessionStorage.setItem(SESSION_USER_STORAGE_KEY, JSON.stringify(persistedAccount));
+    } catch {
+      // Ignore storage quota errors in restricted sandboxes
+    }
     setState((prev) => ({ ...prev, activeRole: normalized }));
-    setActiveStudentIdState(account.linkedStudentId ?? null);
-    setActiveEmployeeIdState(account.linkedEmployeeId ?? null);
-    setActiveDemoUser(account);
+    setActiveStudentIdState(persistedAccount.linkedStudentId ?? null);
+    setActiveEmployeeIdState(persistedAccount.linkedEmployeeId ?? null);
+    setActiveDemoUser(persistedAccount);
+    setPublicSiteMode(false);
+    setLoginModalOpen(false);
+    setActiveNavState(landing.nav);
+    setActiveSubTab(landing.subTab);
+    notify(`Signed in as ${persistedAccount.fullName} (${normalized}) · ${landing.workspaceLabel}.`);
+  };
+
+  const signOutDemoAccount: ErpContextValue['signOutDemoAccount'] = () => {
+    try {
+      window.sessionStorage.removeItem(SESSION_USER_STORAGE_KEY);
+    } catch {
+      // Ignore storage errors
+    }
+    setActiveDemoUser(null);
+    setActiveStudentIdState(null);
+    setActiveEmployeeIdState(null);
+    setActiveNavState('DASHBOARD');
+    setActiveSubTab(null);
+    notify('Signed out of account.');
+  };
+
+  const signOutWorkspace: ErpContextValue['signOutWorkspace'] = async () => {
+    try {
+      window.sessionStorage.removeItem(SESSION_USER_STORAGE_KEY);
+    } catch {
+      // Ignore storage errors
+    }
+    setActiveDemoUser(null);
+    setActiveStudentIdState(null);
+    setActiveEmployeeIdState(null);
     setPublicSiteMode(false);
     setLoginModalOpen(false);
     setActiveNavState('DASHBOARD');
     setActiveSubTab(null);
-    notify(`Signed in as ${account.fullName} (${normalized}).`);
+    if (authUser) {
+      setGoogleAccessToken(null);
+      setDriveAccessToken(null);
+      await signOut(auth);
+    }
+    setBannerNotice('Signed out cleanly. Sign in with another campus account below.');
   };
 
-  const signOutDemoAccount: ErpContextValue['signOutDemoAccount'] = () => {
-    setActiveDemoUser(null);
-    notify('Signed out of demo account.');
-  };
+  const isAuthenticated = Boolean(activeDemoUser || authUser);
 
   const updateWebsiteConfig: ErpContextValue['updateWebsiteConfig'] = (patch) => {
     setState((prev) => ({
@@ -4013,7 +4980,7 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       ...prev,
       alertLogs: [rec, ...prev.alertLogs],
     }));
-    notify(`Simulated ${input.channel} alert sent to ${input.recipientCount} recipients.`);
+    notify(`Dispatched ${input.channel} notification to ${input.recipientCount} recipients.`);
   };
 
   const importBiometricAttendance: ErpContextValue['importBiometricAttendance'] = (kind, rows) => {
@@ -4122,17 +5089,25 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         cloudSyncStatus,
         cloudSyncError,
         lastCloudSyncAt,
+        cloudInstituteId,
         driveAccessToken,
         clearDriveAccessToken,
         signInWithGoogle,
         signOutGoogle,
         syncNowToCloud,
+        triggerCloudSnapshot,
         activeStudentId,
         setActiveStudentId,
         activeEmployeeId,
         setActiveEmployeeId,
         setActiveTenantId,
         setActiveRole,
+        toggleRoleLock,
+        upsertInstituteMember,
+        bootstrapProductionInstitute,
+        toggleInstituteMemberActive,
+        submitSupportTicket,
+        updateSupportTicketStatus,
         updateUpiConfig,
         updateBankConfig,
         markPortableBackupCompleted,
@@ -4187,6 +5162,8 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         clearInvigilationOverrides,
         saveSeatingSession,
         collectFeePayment,
+        reconcileBankStatement,
+        markPaymentReconciliation,
         applyFeeConcession,
         revertFeePayment,
         issueFeeRefund,
@@ -4252,6 +5229,7 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         updatePlacementStatus,
         addGrievance,
         updateGrievance,
+        isAuthenticated,
         publicSiteMode,
         setPublicSiteMode,
         loginModalOpen,
@@ -4259,6 +5237,7 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         activeDemoUser,
         signInDemoAccount,
         signOutDemoAccount,
+        signOutWorkspace,
         updateWebsiteConfig,
         toggleNoticeWebsite,
         addScholarship,

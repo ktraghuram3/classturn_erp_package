@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Check, Printer, Search, Trash2, UserPlus, Wallet } from 'lucide-react';
+import { Check, Download, Printer, Search, Trash2, UserPlus, Wallet } from 'lucide-react';
 import { useErp } from '../../state/ErpContext';
 import {
   EmploymentType,
@@ -14,8 +14,10 @@ import {
   inferStaffGroup,
   STAFF_GROUP_CATALOG,
 } from '../../utils/instituteTerminology';
+import { exportTableCsv, exportTableExcel } from '../../utils/tableExport';
 import { PaginationBar } from '../PaginationBar';
 import { BiometricSyncPanel } from '../BiometricSyncPanel';
+import { PersonAvatar } from '../PersonAvatar';
 
 type Wing5Tab = 'STAFF' | 'LEAVES' | 'STAFF_ROLL' | 'PAYROLL' | 'MY_PAY';
 
@@ -278,6 +280,8 @@ export const Wing5HrPayroll: React.FC = () => {
       subtitle: `${activeTenant.name} · Payroll Office`,
       serialNo: `PAY-${run.payMonth}-${emp?.employeeCode ?? run.employeeId}`,
       issuedDate: new Date().toISOString().slice(0, 10),
+      photoUrl: emp?.photoUrl,
+      photoName: emp?.fullName,
       fields: [
         { label: 'Employee Name', value: emp?.fullName ?? run.employeeId },
         {
@@ -298,6 +302,119 @@ export const Wing5HrPayroll: React.FC = () => {
       footerNote: `Generated via ClassTurn ERP Payroll Engine (${regionProfile.currencyCode}). Bank advice sheet ready for direct deposit.`,
       barcodeValue: `PAY-${emp?.employeeCode ?? ''}-${run.payMonth}`,
     });
+  };
+
+  const handleExportStaff = (format: 'csv' | 'xlsx') => {
+    const headers = ['Emp Code', 'Full Name', 'Designation', 'Staff Group', 'Employment', 'Department', 'Qualification', 'Email', 'Phone', 'Joining Date', 'Monthly Gross'];
+    const rows = filteredStaff.map((e) => [
+      e.employeeCode,
+      e.fullName,
+      e.designation,
+      inferStaffGroup(e),
+      e.employmentType ?? 'Permanent',
+      deptMap.get(e.departmentId)?.code ?? 'Campus',
+      e.qualification,
+      e.email,
+      e.phone,
+      e.joiningDate,
+      e.basicSalary + e.da + e.hra,
+    ]);
+    if (format === 'csv') {
+      exportTableCsv(`${activeTenant.shortCode}_Staff_Directory.csv`, headers, rows);
+    } else {
+      exportTableExcel(`${activeTenant.shortCode}_Staff_Directory.xlsx`, 'Staff Directory', headers, rows);
+    }
+  };
+
+  const handleExportLeaves = (format: 'csv' | 'xlsx') => {
+    const headers = ['Employee Code', 'Employee Name', 'Leave Type', 'From Date', 'To Date', 'Reason', 'Status', 'Approved By'];
+    const rows = state.employeeLeaves
+      .filter((lv) => !isSelfOnlyLeave || lv.employeeId === ownEmployee?.id)
+      .map((lv) => {
+        const emp = empMap.get(lv.employeeId);
+        return [
+          emp?.employeeCode ?? '',
+          emp?.fullName ?? lv.employeeId,
+          lv.leaveType,
+          lv.startDate,
+          lv.endDate,
+          lv.reason,
+          lv.status,
+          lv.approvedBy ?? '',
+        ];
+      });
+    if (format === 'csv') {
+      exportTableCsv(`${activeTenant.shortCode}_Staff_Leaves.csv`, headers, rows);
+    } else {
+      exportTableExcel(`${activeTenant.shortCode}_Staff_Leaves.xlsx`, 'Staff Leaves', headers, rows);
+    }
+  };
+
+  const handleExportPayroll = (format: 'csv' | 'xlsx') => {
+    const headers = ['Pay Month', 'Emp Code', 'Employee Name', 'Staff Group', 'Basic', 'DA', 'HRA', 'Gross', 'PF', 'PT', 'TDS', 'Total Deductions', 'Net Salary', 'Status'];
+    const rows = state.payrollRuns.map((run) => {
+      const emp = empMap.get(run.employeeId);
+      const calc = calculatePayrollNet(run.earnings, run.deductions);
+      return [
+        run.payMonth,
+        emp?.employeeCode ?? '',
+        emp?.fullName ?? run.employeeId,
+        emp ? inferStaffGroup(emp) : 'Staff',
+        run.earnings.basic,
+        run.earnings.da,
+        run.earnings.hra,
+        calc.gross,
+        run.deductions.pf,
+        run.deductions.pt,
+        run.deductions.tds,
+        calc.totalDeductions,
+        calc.netSalary,
+        run.status,
+      ];
+    });
+    if (format === 'csv') {
+      exportTableCsv(`${activeTenant.shortCode}_Payroll_${payMonth}.csv`, headers, rows);
+    } else {
+      exportTableExcel(`${activeTenant.shortCode}_Payroll_${payMonth}.xlsx`, 'Monthly Payroll', headers, rows);
+    }
+  };
+
+  const handleExportDailyRoll = (format: 'csv' | 'xlsx') => {
+    if (rollSubView === 'SHIFTS') {
+      const headers = ['Emp Code', 'Staff Member', 'Designation', 'Group', 'Shift', 'Duty Post', 'From Date'];
+      const rows = state.staffShifts.map((sh) => {
+        const emp = empMap.get(sh.employeeId);
+        return [
+          emp?.employeeCode ?? '',
+          emp?.fullName ?? sh.employeeId,
+          emp?.designation ?? '',
+          emp ? inferStaffGroup(emp) : 'Staff',
+          sh.shiftName,
+          sh.dutyPost,
+          sh.effectiveDate,
+        ];
+      });
+      if (format === 'csv') {
+        exportTableCsv(`${activeTenant.shortCode}_Staff_Shifts.csv`, headers, rows);
+      } else {
+        exportTableExcel(`${activeTenant.shortCode}_Staff_Shifts.xlsx`, 'Duty Shifts', headers, rows);
+      }
+      return;
+    }
+    const headers = ['Date', 'Emp Code', 'Staff Name', 'Designation', 'Group', 'Status'];
+    const rows = rollFilteredStaff.map((emp) => [
+      rollDate,
+      emp.employeeCode,
+      emp.fullName,
+      emp.designation,
+      inferStaffGroup(emp),
+      draftRoll[emp.id] ?? existingRollByEmp.get(emp.id) ?? 'PRESENT',
+    ]);
+    if (format === 'csv') {
+      exportTableCsv(`${activeTenant.shortCode}_Staff_Roll_${rollDate}.csv`, headers, rows);
+    } else {
+      exportTableExcel(`${activeTenant.shortCode}_Staff_Roll_${rollDate}.xlsx`, 'Daily Staff Roll', headers, rows);
+    }
   };
 
   return (
@@ -480,13 +597,33 @@ export const Wing5HrPayroll: React.FC = () => {
           </section>
 
           <section className="lg:col-span-8 rounded-xl border border-slate-200 bg-white overflow-hidden">
-            <div className="border-b border-slate-200 px-5 py-4">
-              <h2 className="text-base font-semibold text-slate-900">
-                Leave Approval Queue (HOD &rarr; Principal)
-              </h2>
-              <p className="text-xs text-slate-500">
-                Approved leave auto-flags classes for substitution.
-              </p>
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 px-5 py-4">
+              <div>
+                <h2 className="text-base font-semibold text-slate-900">
+                  Leave Approval Queue (HOD &rarr; Principal)
+                </h2>
+                <p className="text-xs text-slate-500">
+                  Approved leave auto-flags classes for substitution.
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => handleExportLeaves('csv')}
+                  className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+                >
+                  <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                  CSV
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleExportLeaves('xlsx')}
+                  className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+                >
+                  <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                  Excel
+                </button>
+              </div>
             </div>
             <div className="overflow-x-auto">
               <table className="w-full text-left text-sm">
@@ -648,6 +785,22 @@ export const Wing5HrPayroll: React.FC = () => {
                   </option>
                 ))}
               </select>
+              <button
+                type="button"
+                onClick={() => handleExportStaff('csv')}
+                className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+              >
+                <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                CSV
+              </button>
+              <button
+                type="button"
+                onClick={() => handleExportStaff('xlsx')}
+                className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+              >
+                <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                Excel
+              </button>
             </div>
           </div>
 
@@ -874,9 +1027,19 @@ export const Wing5HrPayroll: React.FC = () => {
                           {emp.employeeCode}
                         </td>
                         <td className="px-4 py-3">
-                          <div className="font-medium text-slate-900">{emp.fullName}</div>
-                          <div className="text-xs text-slate-500">
-                            {emp.designation} · {emp.qualification}
+                          <div className="flex items-center gap-2.5">
+                            <PersonAvatar
+                              name={emp.fullName}
+                              photoUrl={emp.photoUrl}
+                              roleHint={group}
+                              size="sm"
+                            />
+                            <div className="min-w-0">
+                              <div className="font-medium text-slate-900 truncate">{emp.fullName}</div>
+                              <div className="text-xs text-slate-500 truncate">
+                                {emp.designation} · {emp.qualification}
+                              </div>
+                            </div>
                           </div>
                         </td>
                         <td className="px-4 py-3 text-xs">
@@ -933,25 +1096,43 @@ export const Wing5HrPayroll: React.FC = () => {
                 Monthly Payroll Register ({regionProfile.currencyCode} · Gross − Statutory Deductions)
               </h2>
             </div>
-            {(rolePermissions.canManageHr || rolePermissions.canManageFinance) && (
-              <div className="flex items-center gap-2">
-                <input
-                  aria-label="Payroll month"
-                  type="month"
-                  value={payMonth}
-                  onChange={(e) => setPayMonth(e.target.value)}
-                  className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-mono"
-                />
-                <button
-                  type="button"
-                  onClick={() => runMonthlyPayroll(payMonth)}
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-[#167c73] px-3.5 py-1.5 text-xs font-medium text-white hover:bg-[#11635b] whitespace-nowrap"
-                >
-                  <Wallet className="h-3.5 w-3.5" aria-hidden="true" />
-                  Run Payroll
-                </button>
-              </div>
-            )}
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => handleExportPayroll('csv')}
+                className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+              >
+                <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                CSV
+              </button>
+              <button
+                type="button"
+                onClick={() => handleExportPayroll('xlsx')}
+                className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+              >
+                <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                Excel
+              </button>
+              {(rolePermissions.canManageHr || rolePermissions.canManageFinance) && (
+                <>
+                  <input
+                    aria-label="Payroll month"
+                    type="month"
+                    value={payMonth}
+                    onChange={(e) => setPayMonth(e.target.value)}
+                    className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-mono"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => runMonthlyPayroll(payMonth)}
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-[#167c73] px-3.5 py-1.5 text-xs font-medium text-white hover:bg-[#11635b] whitespace-nowrap"
+                  >
+                    <Wallet className="h-3.5 w-3.5" aria-hidden="true" />
+                    Run Payroll
+                  </button>
+                </>
+              )}
+            </div>
           </div>
           <div className="overflow-x-auto">
             <table className="w-full text-left text-sm">
@@ -1029,29 +1210,47 @@ export const Wing5HrPayroll: React.FC = () => {
                   : 'Assign Morning, Evening, or Night shifts and duty posts.'}
               </p>
             </div>
-            <div className="inline-flex items-center gap-1 rounded-lg bg-slate-100 p-1">
+            <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
-                onClick={() => setRollSubView('ROLL')}
-                className={`rounded-md px-3 py-1.5 text-xs font-medium ${
-                  rollSubView === 'ROLL'
-                    ? 'bg-white text-[#167c73] shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
+                onClick={() => handleExportDailyRoll('csv')}
+                className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap"
               >
-                Daily Roll
+                <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                CSV
               </button>
               <button
                 type="button"
-                onClick={() => setRollSubView('SHIFTS')}
-                className={`rounded-md px-3 py-1.5 text-xs font-medium ${
-                  rollSubView === 'SHIFTS'
-                    ? 'bg-white text-[#167c73] shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
+                onClick={() => handleExportDailyRoll('xlsx')}
+                className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap"
               >
-                Shifts ({state.staffShifts.length})
+                <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                Excel
               </button>
+              <div className="inline-flex items-center gap-1 rounded-lg bg-slate-100 p-1">
+                <button
+                  type="button"
+                  onClick={() => setRollSubView('ROLL')}
+                  className={`rounded-md px-3 py-1.5 text-xs font-medium ${
+                    rollSubView === 'ROLL'
+                      ? 'bg-white text-[#167c73] shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  Daily Roll
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setRollSubView('SHIFTS')}
+                  className={`rounded-md px-3 py-1.5 text-xs font-medium ${
+                    rollSubView === 'SHIFTS'
+                      ? 'bg-white text-[#167c73] shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  Shifts ({state.staffShifts.length})
+                </button>
+              </div>
             </div>
           </div>
 
@@ -1121,8 +1320,18 @@ export const Wing5HrPayroll: React.FC = () => {
                             {emp.employeeCode}
                           </td>
                           <td className="px-4 py-2.5">
-                            <div className="text-xs font-medium text-slate-900">{emp.fullName}</div>
-                            <div className="text-[11px] text-slate-500">{emp.designation}</div>
+                            <div className="flex items-center gap-2">
+                              <PersonAvatar
+                                name={emp.fullName}
+                                photoUrl={emp.photoUrl}
+                                roleHint={inferStaffGroup(emp)}
+                                size="xs"
+                              />
+                              <div className="min-w-0">
+                                <div className="text-xs font-medium text-slate-900 truncate">{emp.fullName}</div>
+                                <div className="text-[11px] text-slate-500 truncate">{emp.designation}</div>
+                              </div>
+                            </div>
                           </td>
                           <td className="px-4 py-2.5 text-xs text-slate-700">
                             {inferStaffGroup(emp)}
@@ -1276,17 +1485,25 @@ export const Wing5HrPayroll: React.FC = () => {
         <div className="space-y-4">
           <section className="rounded-xl border border-slate-200 bg-white p-5">
             <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-              <div>
-                <h2 className="text-base font-semibold text-slate-900">
-                  {ownEmployee.fullName} ({ownEmployee.employeeCode})
-                </h2>
-                <p className="text-xs text-slate-500">
-                  {ownEmployee.designation} · {inferStaffGroup(ownEmployee)}
-                  {(() => {
-                    const sh = state.staffShifts.find((s) => s.employeeId === ownEmployee.id);
-                    return sh ? ` · ${sh.shiftName} Shift (${sh.dutyPost})` : '';
-                  })()}
-                </p>
+              <div className="flex items-center gap-3">
+                <PersonAvatar
+                  name={ownEmployee.fullName}
+                  photoUrl={ownEmployee.photoUrl}
+                  roleHint={inferStaffGroup(ownEmployee)}
+                  size="md"
+                />
+                <div>
+                  <h2 className="text-base font-semibold text-slate-900">
+                    {ownEmployee.fullName} ({ownEmployee.employeeCode})
+                  </h2>
+                  <p className="text-xs text-slate-500">
+                    {ownEmployee.designation} · {inferStaffGroup(ownEmployee)}
+                    {(() => {
+                      const sh = state.staffShifts.find((s) => s.employeeId === ownEmployee.id);
+                      return sh ? ` · ${sh.shiftName} Shift (${sh.dutyPost})` : '';
+                    })()}
+                  </p>
+                </div>
               </div>
               <div className="flex flex-wrap items-center gap-3 text-xs font-mono tabular-nums">
                 {getLeaveBalances(ownEmployee.id).map((b) => (

@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
-import { AlertCircle, CalendarClock, CheckCircle2, Plus } from 'lucide-react';
+import { AlertCircle, CalendarClock, CheckCircle2, Download, Plus } from 'lucide-react';
 import { useErp } from '../../state/ErpContext';
+import { exportTableCsv, exportTableExcel } from '../../utils/tableExport';
 
 const FACILITY_OPTIONS = [
   'Main Auditorium',
@@ -22,7 +23,29 @@ const TIME_SLOTS = [
 const EQUIPMENT_CHOICES = ['Projector', 'Wireless Mic', 'PA Sound', 'Livestream Cam', 'AC / Cooling'];
 
 export const Wing6BookingsPanel: React.FC = () => {
-  const { state, activeDemoUser, bookFacility, updateFacilityBookingStatus } = useErp();
+  const { state, activeTenant, activeDemoUser, bookFacility, updateFacilityBookingStatus } = useErp();
+
+  const bookingExportHeaders = [
+    'Facility',
+    'Date',
+    'Time Slot',
+    'Purpose',
+    'Equipment Needed',
+    'Booked By',
+    'Role',
+    'Status',
+  ];
+  const getBookingExportRows = () =>
+    state.facilityBookings.map((b) => [
+      b.facilityName,
+      b.date,
+      b.timeSlot,
+      b.purpose,
+      b.equipmentNeeded.join('; '),
+      b.bookedByName,
+      b.bookedByRole,
+      b.status,
+    ]);
 
   const [facilityName, setFacilityName] = useState(FACILITY_OPTIONS[0]);
   const [date, setDate] = useState(() => new Date().toISOString().slice(0, 10));
@@ -201,7 +224,44 @@ export const Wing6BookingsPanel: React.FC = () => {
       </div>
 
       {/* Bookings List */}
-      <div className="rounded-xl border border-slate-200 bg-white overflow-x-auto">
+      <div className="rounded-xl border border-slate-200 bg-white overflow-hidden">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 px-5 py-3.5">
+          <h2 className="text-sm font-semibold text-slate-900">
+            Scheduled Bookings ({state.facilityBookings.length})
+          </h2>
+          <div className="inline-flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() =>
+                exportTableCsv(
+                  `${activeTenant.shortCode}_Facility_Bookings`,
+                  bookingExportHeaders,
+                  getBookingExportRows()
+                )
+              }
+              className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+            >
+              <Download className="h-3.5 w-3.5" aria-hidden="true" />
+              CSV
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                exportTableExcel(
+                  `${activeTenant.shortCode}_Facility_Bookings`,
+                  'Bookings',
+                  bookingExportHeaders,
+                  getBookingExportRows()
+                )
+              }
+              className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+            >
+              <Download className="h-3.5 w-3.5" aria-hidden="true" />
+              Excel
+            </button>
+          </div>
+        </div>
+        <div className="overflow-x-auto">
         <table className="w-full text-left text-xs">
           <thead className="border-b border-slate-200 bg-slate-50 text-slate-600">
             <tr>
@@ -280,6 +340,7 @@ export const Wing6BookingsPanel: React.FC = () => {
             )}
           </tbody>
         </table>
+        </div>
       </div>
     </section>
   );

@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import {
   CheckCircle2,
   ClipboardList,
+  Download,
   Package,
   Plus,
   Printer,
@@ -14,9 +15,12 @@ import {
   CampusAsset,
   MaterialIndent,
   PurchaseOrder,
+  ReceiptProof,
   RepairTicket,
 } from '../../types/erp';
 import { inferStaffGroup } from '../../utils/instituteTerminology';
+import { exportTableCsv, exportTableExcel } from '../../utils/tableExport';
+import { ReceiptProofPicker } from '../ReceiptProofPicker';
 
 export type StoresMaintenanceTab = 'INDENTS' | 'PURCHASE' | 'ASSETS' | 'REPAIRS';
 
@@ -142,6 +146,10 @@ export const Wing6StoresMaintenancePanel: React.FC<Props> = ({ activeTab, onNavi
   const [sparePartTicketId, setSparePartTicketId] = useState<string | null>(null);
   const [sparePartName, setSparePartName] = useState('');
   const [sparePartQty, setSparePartQty] = useState('1');
+  const [closingTicketId, setClosingTicketId] = useState<string | null>(null);
+  const [closeRepairCost, setCloseRepairCost] = useState('0');
+  const [closeRepairNotes, setCloseRepairNotes] = useState('');
+  const [closeRepairProof, setCloseRepairProof] = useState<ReceiptProof | undefined>(undefined);
 
   const handleIndentStorePick = (storeId: string) => {
     setIndStoreId(storeId);
@@ -234,15 +242,70 @@ export const Wing6StoresMaintenancePanel: React.FC<Props> = ({ activeTab, onNavi
                   purchase order when stock is short.
                 </p>
               </div>
-              {canViewStores && (
+              <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
                 <button
                   type="button"
-                  onClick={() => onNavigateTab('STORES')}
-                  className="text-xs font-semibold text-[#167c73] hover:underline whitespace-nowrap self-start sm:self-auto"
+                  onClick={() =>
+                    exportTableCsv(
+                      `${activeTenant.shortCode}_Material_Requests`,
+                      ['Request No', 'Date', 'Item', 'Category', 'Quantity', 'Unit', 'Urgency', 'Requester', 'Department', 'Purpose', 'Status'],
+                      state.materialIndents.map((ind) => [
+                        ind.indentNo,
+                        ind.createdAt,
+                        ind.itemName,
+                        ind.category,
+                        ind.quantity,
+                        ind.unit,
+                        ind.urgency,
+                        ind.requestedByName,
+                        deptMap.get(ind.departmentId)?.code ?? ind.departmentId,
+                        ind.purpose,
+                        ind.status,
+                      ])
+                    )
+                  }
+                  className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap"
                 >
-                  Open Stock Register →
+                  <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                  CSV
                 </button>
-              )}
+                <button
+                  type="button"
+                  onClick={() =>
+                    exportTableExcel(
+                      `${activeTenant.shortCode}_Material_Requests`,
+                      'Material Requests',
+                      ['Request No', 'Date', 'Item', 'Category', 'Quantity', 'Unit', 'Urgency', 'Requester', 'Department', 'Purpose', 'Status'],
+                      state.materialIndents.map((ind) => [
+                        ind.indentNo,
+                        ind.createdAt,
+                        ind.itemName,
+                        ind.category,
+                        ind.quantity,
+                        ind.unit,
+                        ind.urgency,
+                        ind.requestedByName,
+                        deptMap.get(ind.departmentId)?.code ?? ind.departmentId,
+                        ind.purpose,
+                        ind.status,
+                      ])
+                    )
+                  }
+                  className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+                >
+                  <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                  Excel
+                </button>
+                {canViewStores && (
+                  <button
+                    type="button"
+                    onClick={() => onNavigateTab('STORES')}
+                    className="text-xs font-semibold text-[#167c73] hover:underline whitespace-nowrap"
+                  >
+                    Open Stock Register →
+                  </button>
+                )}
+              </div>
             </div>
 
             <form
@@ -650,18 +713,120 @@ export const Wing6StoresMaintenancePanel: React.FC<Props> = ({ activeTab, onNavi
                   </p>
                 )}
               </div>
-              <button
-                type="button"
-                onClick={() => setShowVendors((v) => !v)}
-                className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-800 hover:bg-slate-50 whitespace-nowrap self-start sm:self-auto"
-              >
-                {showVendors ? 'Hide Vendors' : `Vendors (${state.vendors.length})`}
-              </button>
+              <div className="flex flex-wrap items-center gap-1.5 self-start sm:self-auto">
+                <button
+                  type="button"
+                  onClick={() =>
+                    exportTableCsv(
+                      `${activeTenant.shortCode}_Purchase_Orders`,
+                      ['PO No', 'Date', 'Vendor', 'Vendor Phone', 'Item', 'Category', 'Qty', 'Unit Price', 'Total Amount', 'GRN No', 'Invoice No', 'Status'],
+                      state.purchaseOrders.map((po) => [
+                        po.poNo,
+                        po.createdAt,
+                        po.vendorName,
+                        po.vendorPhone,
+                        po.itemName,
+                        po.category,
+                        po.quantity,
+                        po.unitPrice,
+                        po.totalAmount,
+                        po.grnNo ?? '',
+                        po.invoiceNo ?? '',
+                        po.status,
+                      ])
+                    )
+                  }
+                  className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+                >
+                  <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                  CSV
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    exportTableExcel(
+                      `${activeTenant.shortCode}_Purchase_Orders`,
+                      'Purchase Orders',
+                      ['PO No', 'Date', 'Vendor', 'Vendor Phone', 'Item', 'Category', 'Qty', 'Unit Price', 'Total Amount', 'GRN No', 'Invoice No', 'Status'],
+                      state.purchaseOrders.map((po) => [
+                        po.poNo,
+                        po.createdAt,
+                        po.vendorName,
+                        po.vendorPhone,
+                        po.itemName,
+                        po.category,
+                        po.quantity,
+                        po.unitPrice,
+                        po.totalAmount,
+                        po.grnNo ?? '',
+                        po.invoiceNo ?? '',
+                        po.status,
+                      ])
+                    )
+                  }
+                  className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+                >
+                  <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                  Excel
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowVendors((v) => !v)}
+                  className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-800 hover:bg-slate-50 whitespace-nowrap"
+                >
+                  {showVendors ? 'Hide Vendors' : `Vendors (${state.vendors.length})`}
+                </button>
+              </div>
             </div>
 
             {showVendors && (
               <div className="border-b border-slate-200 bg-slate-50/50 px-5 py-4 space-y-3">
-                <div className="text-xs font-semibold text-slate-800">Saved Vendors</div>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="text-xs font-semibold text-slate-800">Saved Vendors</div>
+                  <div className="inline-flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        exportTableCsv(
+                          `${activeTenant.shortCode}_Vendors`,
+                          ['Vendor Name', 'Category', 'Phone', 'Tax ID', 'City'],
+                          state.vendors.map((v) => [
+                            v.name,
+                            v.category,
+                            v.phone,
+                            v.taxId ?? '',
+                            v.city ?? '',
+                          ])
+                        )
+                      }
+                      className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2 py-0.5 text-[11px] font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+                    >
+                      <Download className="h-3 w-3" aria-hidden="true" />
+                      CSV
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        exportTableExcel(
+                          `${activeTenant.shortCode}_Vendors`,
+                          'Vendors',
+                          ['Vendor Name', 'Category', 'Phone', 'Tax ID', 'City'],
+                          state.vendors.map((v) => [
+                            v.name,
+                            v.category,
+                            v.phone,
+                            v.taxId ?? '',
+                            v.city ?? '',
+                          ])
+                        )
+                      }
+                      className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2 py-0.5 text-[11px] font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+                    >
+                      <Download className="h-3 w-3" aria-hidden="true" />
+                      Excel
+                    </button>
+                  </div>
+                </div>
                 {canManageStock && (
                   <form
                     onSubmit={(e) => {
@@ -1077,17 +1242,72 @@ export const Wing6StoresMaintenancePanel: React.FC<Props> = ({ activeTab, onNavi
       {/* ==================== TAB: CAMPUS ASSET REGISTER ==================== */}
       {activeTab === 'ASSETS' && (
         <section className="rounded-xl border border-slate-200 bg-white overflow-hidden">
-          <div className="border-b border-slate-200 px-5 py-4">
-            <div className="flex items-center gap-2">
-              <Package className="h-4 w-4 text-[#167c73]" aria-hidden="true" />
-              <h2 className="text-base font-semibold text-slate-900">
-                Campus Asset Register (Tagged Equipment)
-              </h2>
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 px-5 py-4">
+            <div>
+              <div className="flex items-center gap-2">
+                <Package className="h-4 w-4 text-[#167c73]" aria-hidden="true" />
+                <h2 className="text-base font-semibold text-slate-900">
+                  Campus Asset Register (Tagged Equipment)
+                </h2>
+              </div>
+              <p className="text-xs text-slate-500">
+                Track computers, projectors, lab instruments, generators, CCTV, and furniture with
+                asset tags, warranty expiry, and service history.
+              </p>
             </div>
-            <p className="text-xs text-slate-500">
-              Track computers, projectors, lab instruments, generators, CCTV, and furniture with
-              asset tags, warranty expiry, and service history.
-            </p>
+            <div className="inline-flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() =>
+                  exportTableCsv(
+                    `${activeTenant.shortCode}_Campus_Assets`,
+                    ['Asset Tag', 'Name', 'Category', 'Location', 'Department', 'Purchase Date', 'Purchase Cost', 'Warranty Until', 'AMC Vendor', 'Status'],
+                    state.campusAssets.map((a) => [
+                      a.assetTag,
+                      a.name,
+                      a.category,
+                      a.location,
+                      deptMap.get(a.departmentId)?.code ?? a.departmentId,
+                      a.purchaseDate,
+                      a.purchaseCost,
+                      a.warrantyUntil,
+                      a.amcVendor ?? '',
+                      a.status,
+                    ])
+                  )
+                }
+                className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+              >
+                <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                CSV
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  exportTableExcel(
+                    `${activeTenant.shortCode}_Campus_Assets`,
+                    'Campus Assets',
+                    ['Asset Tag', 'Name', 'Category', 'Location', 'Department', 'Purchase Date', 'Purchase Cost', 'Warranty Until', 'AMC Vendor', 'Status'],
+                    state.campusAssets.map((a) => [
+                      a.assetTag,
+                      a.name,
+                      a.category,
+                      a.location,
+                      deptMap.get(a.departmentId)?.code ?? a.departmentId,
+                      a.purchaseDate,
+                      a.purchaseCost,
+                      a.warrantyUntil,
+                      a.amcVendor ?? '',
+                      a.status,
+                    ])
+                  )
+                }
+                className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+              >
+                <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                Excel
+              </button>
+            </div>
           </div>
 
           {canManageAssets && (
@@ -1307,17 +1527,72 @@ export const Wing6StoresMaintenancePanel: React.FC<Props> = ({ activeTab, onNavi
         <div className="space-y-6">
           {/* Repair Tickets Section */}
           <section className="rounded-xl border border-slate-200 bg-white overflow-hidden">
-            <div className="border-b border-slate-200 px-5 py-4">
-              <div className="flex items-center gap-2">
-                <Wrench className="h-4 w-4 text-[#167c73]" aria-hidden="true" />
-                <h2 className="text-base font-semibold text-slate-900">
-                  Repair Helpdesk (Work Orders)
-                </h2>
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 px-5 py-4">
+              <div>
+                <div className="flex items-center gap-2">
+                  <Wrench className="h-4 w-4 text-[#167c73]" aria-hidden="true" />
+                  <h2 className="text-base font-semibold text-slate-900">
+                    Repair Helpdesk (Work Orders)
+                  </h2>
+                </div>
+                <p className="text-xs text-slate-500">
+                  Assign internal technicians or AMC vendors, request spare parts from Stores, mark
+                  fixed, and close on requester sign-off.
+                </p>
               </div>
-              <p className="text-xs text-slate-500">
-                Assign internal technicians or AMC vendors, request spare parts from Stores, mark
-                fixed, and close on requester sign-off.
-              </p>
+              <div className="inline-flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() =>
+                    exportTableCsv(
+                      `${activeTenant.shortCode}_Repair_Tickets`,
+                      ['Ticket No', 'Date', 'Category', 'Location', 'Issue Summary', 'Urgency', 'Reported By', 'Assigned To', 'Status', 'Closed Date'],
+                      state.repairTickets.map((t) => [
+                        t.ticketNo,
+                        t.createdAt,
+                        t.category,
+                        t.location,
+                        t.issueSummary,
+                        t.urgency,
+                        t.reportedByName,
+                        t.assignedToName ?? '',
+                        t.status,
+                        t.closedAt ?? '',
+                      ])
+                    )
+                  }
+                  className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+                >
+                  <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                  CSV
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    exportTableExcel(
+                      `${activeTenant.shortCode}_Repair_Tickets`,
+                      'Repair Tickets',
+                      ['Ticket No', 'Date', 'Category', 'Location', 'Issue Summary', 'Urgency', 'Reported By', 'Assigned To', 'Status', 'Closed Date'],
+                      state.repairTickets.map((t) => [
+                        t.ticketNo,
+                        t.createdAt,
+                        t.category,
+                        t.location,
+                        t.issueSummary,
+                        t.urgency,
+                        t.reportedByName,
+                        t.assignedToName ?? '',
+                        t.status,
+                        t.closedAt ?? '',
+                      ])
+                    )
+                  }
+                  className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+                >
+                  <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                  Excel
+                </button>
+              </div>
             </div>
 
             <form
@@ -1623,14 +1898,21 @@ export const Wing6StoresMaintenancePanel: React.FC<Props> = ({ activeTab, onNavi
                             {t.status === 'FIXED' && (
                               <button
                                 type="button"
-                                onClick={() => updateRepairTicketStatus(t.id, 'CLOSED')}
+                                onClick={() => {
+                                  setClosingTicketId(t.id);
+                                  setCloseRepairCost(String(t.repairCost ?? 0));
+                                  setCloseRepairNotes(t.repairNotes ?? 'Repaired and verified on site');
+                                  setCloseRepairProof(t.proofAttachment);
+                                }}
                                 className="rounded-md bg-emerald-700 px-2.5 py-1 text-xs font-medium text-white hover:bg-emerald-800 whitespace-nowrap"
                               >
                                 Sign Off (Close)
                               </button>
                             )}
                             {t.status === 'CLOSED' && (
-                              <span className="text-xs font-medium text-emerald-700">Done</span>
+                              <span className="text-xs font-medium text-emerald-700">
+                                {t.proofAttachment ? 'Done · Bill Verified' : 'Done'}
+                              </span>
                             )}
                           </div>
                         </td>
@@ -1640,22 +1922,152 @@ export const Wing6StoresMaintenancePanel: React.FC<Props> = ({ activeTab, onNavi
                 </tbody>
               </table>
             </div>
+            {closingTicketId && (
+              <div className="border-t border-slate-200 bg-slate-50/90 px-5 py-4 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <h3 className="text-xs font-semibold text-slate-900">
+                      Sign Off Repair Ticket & Attach Vendor Invoice Proof
+                    </h3>
+                    <p className="text-[11px] text-slate-600">
+                      Any repair cost above 0 requires attaching the spare-parts / vendor bill photo before closing.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setClosingTicketId(null)}
+                    className="text-xs font-medium text-slate-500 hover:text-slate-800"
+                  >
+                    Cancel
+                  </button>
+                </div>
+                <div className="grid grid-cols-1 gap-3 md:grid-cols-12">
+                  <div className="md:col-span-3">
+                    <label htmlFor="rep-close-cost" className="block text-xs font-medium text-slate-700">
+                      Repair Bill Cost
+                    </label>
+                    <input
+                      id="rep-close-cost"
+                      type="number"
+                      min={0}
+                      value={closeRepairCost}
+                      onChange={(e) => setCloseRepairCost(e.target.value)}
+                      className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-mono"
+                    />
+                  </div>
+                  <div className="md:col-span-4">
+                    <label htmlFor="rep-close-notes" className="block text-xs font-medium text-slate-700">
+                      Sign-off Notes
+                    </label>
+                    <input
+                      id="rep-close-notes"
+                      type="text"
+                      value={closeRepairNotes}
+                      onChange={(e) => setCloseRepairNotes(e.target.value)}
+                      className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+                    />
+                  </div>
+                  <div className="md:col-span-5">
+                    <ReceiptProofPicker
+                      label="Spare-Parts / Vendor Invoice Photo"
+                      required={Number(closeRepairCost) > 0}
+                      value={closeRepairProof}
+                      onChange={setCloseRepairProof}
+                      compact
+                    />
+                  </div>
+                </div>
+                <div className="flex justify-end">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const numericCost = Math.max(0, Number(closeRepairCost) || 0);
+                      updateRepairTicketStatus(
+                        closingTicketId,
+                        'CLOSED',
+                        closeRepairNotes.trim() || 'Signed off',
+                        numericCost,
+                        closeRepairProof,
+                        numericCost > 0
+                      );
+                      if (numericCost === 0 || closeRepairProof) {
+                        setClosingTicketId(null);
+                      }
+                    }}
+                    className="rounded-lg bg-emerald-700 px-4 py-1.5 text-xs font-medium text-white hover:bg-emerald-800"
+                  >
+                    Confirm & Close Ticket
+                  </button>
+                </div>
+              </div>
+            )}
           </section>
 
           {/* Preventive Maintenance / AMC Schedule Section */}
           {canManageRepairs && (
             <section className="rounded-xl border border-slate-200 bg-white overflow-hidden">
-              <div className="border-b border-slate-200 px-5 py-4">
-                <div className="flex items-center gap-2">
-                  <ShieldCheck className="h-4 w-4 text-[#167c73]" aria-hidden="true" />
-                  <h2 className="text-base font-semibold text-slate-900">
-                    Preventive Maintenance (AMC Schedule)
-                  </h2>
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 px-5 py-4">
+                <div>
+                  <div className="flex items-center gap-2">
+                    <ShieldCheck className="h-4 w-4 text-[#167c73]" aria-hidden="true" />
+                    <h2 className="text-base font-semibold text-slate-900">
+                      Preventive Maintenance (AMC Schedule)
+                    </h2>
+                  </div>
+                  <p className="text-xs text-slate-500">
+                    Recurring servicing for water purifiers, UPS batteries, fire extinguishers, buses,
+                    and lab instrument calibration.
+                  </p>
                 </div>
-                <p className="text-xs text-slate-500">
-                  Recurring servicing for water purifiers, UPS batteries, fire extinguishers, buses,
-                  and lab instrument calibration.
-                </p>
+                <div className="inline-flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      exportTableCsv(
+                        `${activeTenant.shortCode}_AMC_Schedule`,
+                        ['Service Item', 'Category', 'Vendor', 'Frequency', 'Last Done', 'Next Due', 'Est Cost', 'Status'],
+                        state.amcSchedules.map((a) => [
+                          a.title,
+                          a.category,
+                          a.vendorName,
+                          a.frequency,
+                          a.lastDoneDate,
+                          a.nextDueDate,
+                          a.estimatedCost,
+                          a.status,
+                        ])
+                      )
+                    }
+                    className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+                  >
+                    <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                    CSV
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      exportTableExcel(
+                        `${activeTenant.shortCode}_AMC_Schedule`,
+                        'AMC Schedule',
+                        ['Service Item', 'Category', 'Vendor', 'Frequency', 'Last Done', 'Next Due', 'Est Cost', 'Status'],
+                        state.amcSchedules.map((a) => [
+                          a.title,
+                          a.category,
+                          a.vendorName,
+                          a.frequency,
+                          a.lastDoneDate,
+                          a.nextDueDate,
+                          a.estimatedCost,
+                          a.status,
+                        ])
+                      )
+                    }
+                    className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+                  >
+                    <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                    Excel
+                  </button>
+                </div>
               </div>
               <div className="overflow-x-auto">
                 <table className="w-full text-left text-sm">

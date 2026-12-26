@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import * as XLSX from 'xlsx';
+import ExcelJS from 'exceljs';
 import { createInitialSeedState } from '../data/seedData';
 import {
   buildDayWiseExamSessions,
@@ -161,7 +161,7 @@ test('solveSessionRoomSeating interleaves branches on benches, swapExamSeats swa
   assert.equal(outputs.bundleSlips.length, 5);
   assert.equal(outputs.roomWiseDutySheet.length, swapped.length);
 
-  const xlsxBuf = buildSessionExcelBuffer({
+  const xlsxBuf = await buildSessionExcelBuffer({
     instituteName: seed.tenants[0].name,
     examName: exam.name,
     session: firstSession,
@@ -181,7 +181,7 @@ test('solveSessionRoomSeating interleaves branches on benches, swapExamSeats swa
   assert.ok(zipBlob.size > 10000);
 });
 
-test('all 9 ClassTurn seating patterns, 1-6 per-bench mode, CSV import, and official Attendance_Sheets Excel export work cleanly', () => {
+test('all 9 ClassTurn seating patterns, 1-6 per-bench mode, CSV import, and official Attendance_Sheets Excel export work cleanly', async () => {
   const seed = createInitialSeedState();
   const exam = seed.exams[0];
   const sessions = buildDayWiseExamSessions({
@@ -246,7 +246,7 @@ test('all 9 ClassTurn seating patterns, 1-6 per-bench mode, CSV import, and offi
 
   // Test Excel export contains Attendance_Sheets and official Board Header metadata
   const outputs = buildExamCellOutputs(solved3.roomPlans, []);
-  const xlsxBuf = buildSessionExcelBuffer({
+  const xlsxBuf = await buildSessionExcelBuffer({
     instituteName: seed.tenants[0].name,
     examName: exam.name,
     session: firstSession,
@@ -258,10 +258,15 @@ test('all 9 ClassTurn seating patterns, 1-6 per-bench mode, CSV import, and offi
       bnplAccount: 'BNPL-99999',
     },
   });
-  const wb = XLSX.read(xlsxBuf, { type: 'array' });
-  assert.ok(wb.SheetNames.includes('Attendance_Sheets'));
-  assert.ok(wb.SheetNames.includes('Bundle_Absentees'));
-  const bundleSheetText = JSON.stringify(XLSX.utils.sheet_to_json(wb.Sheets['Bundle_Absentees'], { header: 1 }));
+  const wb = new ExcelJS.Workbook();
+  await wb.xlsx.load(xlsxBuf.buffer.slice(xlsxBuf.byteOffset, xlsxBuf.byteOffset + xlsxBuf.byteLength) as ArrayBuffer);
+  const sheetNames = wb.worksheets.map((w) => w.name);
+  assert.ok(sheetNames.includes('Attendance_Sheets'));
+  assert.ok(sheetNames.includes('Bundle_Absentees'));
+  const bundleWs = wb.getWorksheet('Bundle_Absentees');
+  const bundleRows: unknown[] = [];
+  bundleWs?.eachRow((row) => bundleRows.push(row.values));
+  const bundleSheetText = JSON.stringify(bundleRows);
   assert.ok(bundleSheetText.includes('CT-777'));
   assert.ok(bundleSheetText.includes('BNPL-99999'));
 });

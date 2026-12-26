@@ -166,6 +166,7 @@ export interface Student {
   cgpa: number;
   backlogs: number;
   mentorEmployeeId?: string;
+  photoUrl?: string;
   status: StudentStatus;
 }
 
@@ -396,6 +397,20 @@ export type PaymentMode =
   | 'DD'
   | 'SCHOLARSHIP';
 
+export interface ReceiptProof {
+  fileName: string;
+  mimeType: string;
+  sizeKb: number;
+  dataUrl: string;
+  uploadedAt: string;
+}
+
+export type BankReconciliationStatus =
+  | 'PENDING_BANK_MATCH'
+  | 'BANK_RECONCILED'
+  | 'CASH_COUNTER'
+  | 'MISMATCH';
+
 export interface FeePayment {
   id: string;
   studentFeeDueId: string;
@@ -406,6 +421,10 @@ export interface FeePayment {
   referenceId?: string;
   paidAt: string;
   isReverted: boolean;
+  reconciliationStatus?: BankReconciliationStatus;
+  reconciledAt?: string;
+  reconciledBy?: string;
+  proofAttachment?: ReceiptProof;
 }
 
 export interface LedgerExpense {
@@ -438,6 +457,7 @@ export interface Employee {
   pt: number;
   tds: number;
   fdpCount: number;
+  photoUrl?: string;
   isActive: boolean;
 }
 
@@ -554,6 +574,7 @@ export interface BusLog {
   cost: number;
   odometerKm: number;
   notes: string;
+  proofAttachment?: ReceiptProof;
 }
 
 export interface VendorRecord {
@@ -692,6 +713,7 @@ export interface RepairTicket {
   linkedIndentId?: string;
   repairNotes?: string;
   repairCost?: number;
+  proofAttachment?: ReceiptProof;
   status: RepairTicketStatus;
   createdAt: string;
   closedAt?: string;
@@ -836,12 +858,33 @@ export interface AlertDispatchLog {
   sentAt: string;
 }
 
-export type WebsiteTheme = 'CLASSIC_TEAL' | 'ROYAL_NAVY' | 'SLATE_ACADEMIC' | 'WARM_HERITAGE';
+export type WebsiteTheme =
+  | 'CLASSIC_TEAL'
+  | 'ROYAL_NAVY'
+  | 'SLATE_ACADEMIC'
+  | 'WARM_HERITAGE'
+  | 'CUSTOM';
+
+export type WebsiteLayoutTemplate =
+  | 'MODERN_COLLEGE'
+  | 'K12_SCHOOL'
+  | 'CLASSIC_UNIVERSITY'
+  | 'COACHING_ACADEMY';
+
+export type WebsiteUrlMode = 'SUBDOMAIN' | 'CUSTOM_DOMAIN';
 
 export interface WebsiteConfig {
   published: boolean;
   customDomain?: string;
+  erpCustomDomain?: string;
+  siteSlug?: string;
+  baseDomain?: string;
+  urlMode?: WebsiteUrlMode;
+  whiteLabelMode?: boolean;
+  layoutTemplate?: WebsiteLayoutTemplate;
   theme: WebsiteTheme;
+  customPrimaryHex?: string;
+  customAccentHex?: string;
   tagline: string;
   aboutText: string;
   contactEmail: string;
@@ -851,7 +894,7 @@ export interface WebsiteConfig {
   showPlacements: boolean;
   showFeeSummary: boolean;
   showPublicTenders: boolean;
-  heroBannerStyle: 'CAMPUS' | 'LAB';
+  heroBannerStyle: 'CAMPUS' | 'LAB' | 'SCHOOL' | 'ACADEMY';
 }
 
 export interface DemoUserAccount {
@@ -863,6 +906,7 @@ export interface DemoUserAccount {
   departmentOrUnit: string;
   linkedStudentId?: string;
   linkedEmployeeId?: string;
+  photoUrl?: string;
 }
 
 export interface PlacementDrive {
@@ -942,6 +986,8 @@ export interface PrintableDocumentPayload {
   fields: Array<{ label: string; value: string }>;
   footerNote: string;
   barcodeValue?: string;
+  photoUrl?: string;
+  photoName?: string;
   scheduleRows?: Array<{ date: string; session: string; code: string; subject: string; room: string }>;
 }
 
@@ -1082,10 +1128,52 @@ export interface ArchivedTermRecord {
   archivedAt: string;
 }
 
+export interface InstituteMember {
+  uid: string;
+  email: string;
+  displayName: string;
+  role: UserRoleName;
+  password?: string;
+  employeeId?: string;
+  studentId?: string;
+  isActive: boolean;
+  addedBy: string;
+  updatedAt: string;
+}
+
+export type SupportTicketCategory =
+  | 'LOGIN_ACCESS'
+  | 'FEE_UTR'
+  | 'ATTENDANCE'
+  | 'EXAM_HALL_TICKET'
+  | 'BACKUP_SYNC'
+  | 'BUG_REPORT';
+
+export interface SupportTicket {
+  id: string;
+  ticketNo: string;
+  collegeCode: string;
+  createdByName: string;
+  createdByRole: UserRoleName;
+  category: SupportTicketCategory;
+  subject: string;
+  description: string;
+  autoDeflected: boolean;
+  resolutionNote?: string;
+  handledBy: 'SELF_SERVICE_BOT' | 'COLLEGE_SUPER_ADMIN' | 'PLATFORM_OWNER';
+  status: 'RESOLVED' | 'OPEN_COLLEGE' | 'ESCALATED_PLATFORM';
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface ErpState {
   tenants: Tenant[];
   activeTenantId: string;
   activeRole: UserRoleName;
+  roleLockEnabled?: boolean;
+  lastAutoCloudSnapshotAt?: string;
+  instituteMembers?: InstituteMember[];
+  supportTickets?: SupportTicket[];
   upiConfig: UpiConfig;
   bankConfig: BankConfig;
   lastPortableBackupAt?: string;

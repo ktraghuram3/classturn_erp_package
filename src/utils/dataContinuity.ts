@@ -1,5 +1,5 @@
-import * as XLSX from 'xlsx';
 import { ErpState, Tenant } from '../types/erp';
+import { addJsonWorksheet, createExcelWorkbook, writeWorkbookBytes } from './excelHelper';
 
 export const BACKUP_SCHEMA_VERSION = 'classturn-erp-recovery-v2';
 
@@ -163,228 +163,207 @@ export function parsePortableRecoveryJson(
  * Generates a human-readable, zero-vendor-lock-in Excel (.xlsx) workbook containing
  * all institute tables so the institution permanently owns its data even outside the software.
  */
-export function buildFullCampusExcelArchive(
+export async function buildFullCampusExcelArchive(
   state: ErpState,
   activeTenant: Tenant
-): { filename: string; bytes: Uint8Array } {
-  const wb = XLSX.utils.book_new();
+): Promise<{ filename: string; bytes: Uint8Array }> {
+  const wb = createExcelWorkbook();
   const exportedAt = new Date().toISOString();
   const manifest = buildDisasterRecoveryManifest(state, activeTenant, exportedAt);
   const deptMap = new Map(state.departments.map((d) => [d.id, d]));
   const studentMap = new Map(state.students.map((s) => [s.id, s]));
 
   // 00: Campus Summary
-  XLSX.utils.book_append_sheet(
-    wb,
-    XLSX.utils.json_to_sheet([
-      { Field: 'Institute Name', Value: activeTenant.name },
-      { Field: 'Short Code', Value: activeTenant.shortCode },
-      { Field: 'Country / Currency', Value: `${activeTenant.countryName ?? 'India'} (${activeTenant.currencyCode ?? 'INR'})` },
-      { Field: 'Academic Year', Value: activeTenant.academicYear },
-      { Field: 'Exported At (UTC)', Value: exportedAt },
-      { Field: 'Total Protected Records', Value: manifest.totalProtectedRecords },
-      { Field: 'Departments / Grades', Value: manifest.counts.departments },
-      { Field: 'Students Enrolled', Value: manifest.counts.students },
-      { Field: 'Staff & Faculty', Value: manifest.counts.employees },
-      { Field: 'Fee Ledgers', Value: manifest.counts.feeDues },
-      { Field: 'Receipts Recorded', Value: manifest.counts.feePayments },
-      { Field: 'Fee Refunds / Credit Notes', Value: manifest.counts.feeRefunds },
-      { Field: 'Archived Historical Transcripts', Value: manifest.counts.transcriptArchive },
-      { Field: 'Immutable Audit Logs', Value: manifest.counts.auditLogs },
-    ]),
-    '00_Summary'
-  );
+  addJsonWorksheet(wb, '00_Summary', [
+    { Field: 'Institute Name', Value: activeTenant.name },
+    { Field: 'Short Code', Value: activeTenant.shortCode },
+    {
+      Field: 'Country / Currency',
+      Value: `${activeTenant.countryName ?? 'India'} (${activeTenant.currencyCode ?? 'INR'})`,
+    },
+    { Field: 'Academic Year', Value: activeTenant.academicYear },
+    { Field: 'Exported At (UTC)', Value: exportedAt },
+    { Field: 'Total Protected Records', Value: manifest.totalProtectedRecords },
+    { Field: 'Departments / Grades', Value: manifest.counts.departments },
+    { Field: 'Students Enrolled', Value: manifest.counts.students },
+    { Field: 'Staff & Faculty', Value: manifest.counts.employees },
+    { Field: 'Fee Ledgers', Value: manifest.counts.feeDues },
+    { Field: 'Receipts Recorded', Value: manifest.counts.feePayments },
+    { Field: 'Fee Refunds / Credit Notes', Value: manifest.counts.feeRefunds },
+    { Field: 'Archived Historical Transcripts', Value: manifest.counts.transcriptArchive },
+    { Field: 'Immutable Audit Logs', Value: manifest.counts.auditLogs },
+  ]);
 
   // 01: Departments / Grades
-  XLSX.utils.book_append_sheet(
+  addJsonWorksheet(
     wb,
-    XLSX.utils.json_to_sheet(
-      state.departments.map((d) => ({
-        Code: d.code,
-        Name: d.name,
-        HeadOrCoordinator: d.hodName,
-        IntakeCapacity: d.intake,
-      }))
-    ),
-    '01_Units_Branches'
+    '01_Units_Branches',
+    state.departments.map((d) => ({
+      Code: d.code,
+      Name: d.name,
+      HeadOrCoordinator: d.hodName,
+      IntakeCapacity: d.intake,
+    }))
   );
 
   // 02: Students SIS
-  XLSX.utils.book_append_sheet(
+  addJsonWorksheet(
     wb,
-    XLSX.utils.json_to_sheet(
-      state.students.map((s) => ({
-        RollNo: s.pinOrRollNo,
-        FullName: s.fullName,
-        NationalOrGovtId: s.apaarId,
-        Unit: deptMap.get(s.departmentId)?.code ?? s.departmentId,
-        TermOrSem: s.semester,
-        Section: s.section,
-        DOB: s.dob,
-        Status: s.status,
-        CGPA: s.cgpa,
-        Backlogs: s.backlogs,
-        GuardianName: s.guardianName,
-        GuardianPhone: s.guardianPhone,
-        Email: s.email,
-      }))
-    ),
-    '02_Students_SIS'
+    '02_Students_SIS',
+    state.students.map((s) => ({
+      RollNo: s.pinOrRollNo,
+      FullName: s.fullName,
+      NationalOrGovtId: s.apaarId,
+      Unit: deptMap.get(s.departmentId)?.code ?? s.departmentId,
+      TermOrSem: s.semester,
+      Section: s.section,
+      DOB: s.dob,
+      Status: s.status,
+      CGPA: s.cgpa,
+      Backlogs: s.backlogs,
+      GuardianName: s.guardianName,
+      GuardianPhone: s.guardianPhone,
+      Email: s.email,
+    }))
   );
 
   // 03: Staff & HR
-  XLSX.utils.book_append_sheet(
+  addJsonWorksheet(
     wb,
-    XLSX.utils.json_to_sheet(
-      state.employees.map((e) => ({
-        EmployeeCode: e.employeeCode,
-        FullName: e.fullName,
-        Unit: deptMap.get(e.departmentId)?.code ?? e.departmentId,
-        Designation: e.designation,
-        Qualification: e.qualification,
-        BasicSalary: e.basicSalary,
-        JoiningDate: e.joiningDate,
-        Email: e.email,
-        Phone: e.phone,
-        Active: e.isActive ? 'YES' : 'NO',
-      }))
-    ),
-    '03_Staff_HR'
+    '03_Staff_HR',
+    state.employees.map((e) => ({
+      EmployeeCode: e.employeeCode,
+      FullName: e.fullName,
+      Unit: deptMap.get(e.departmentId)?.code ?? e.departmentId,
+      Designation: e.designation,
+      Qualification: e.qualification,
+      BasicSalary: e.basicSalary,
+      JoiningDate: e.joiningDate,
+      Email: e.email,
+      Phone: e.phone,
+      Active: e.isActive ? 'YES' : 'NO',
+    }))
   );
 
   // 04: Subjects
-  XLSX.utils.book_append_sheet(
+  addJsonWorksheet(
     wb,
-    XLSX.utils.json_to_sheet(
-      state.subjects.map((sub) => ({
-        Code: sub.code,
-        Name: sub.name,
-        Unit: deptMap.get(sub.departmentId)?.code ?? sub.departmentId,
-        TermOrSem: sub.semester,
-        Type: sub.subjectType,
-        Credits: sub.credits,
-        SyllabusPct: sub.syllabusProgressPct,
-      }))
-    ),
-    '04_Subjects'
+    '04_Subjects',
+    state.subjects.map((sub) => ({
+      Code: sub.code,
+      Name: sub.name,
+      Unit: deptMap.get(sub.departmentId)?.code ?? sub.departmentId,
+      TermOrSem: sub.semester,
+      Type: sub.subjectType,
+      Credits: sub.credits,
+      SyllabusPct: sub.syllabusProgressPct,
+    }))
   );
 
   // 05: Fee Ledgers
-  XLSX.utils.book_append_sheet(
+  addJsonWorksheet(
     wb,
-    XLSX.utils.json_to_sheet(
-      state.feeDues.map((d) => {
-        const st = studentMap.get(d.studentId);
-        const net = Math.max(0, d.amountDue - d.concessionAmount + d.fineAmount);
-        return {
-          RollNo: st?.pinOrRollNo ?? d.studentId,
-          StudentName: st?.fullName ?? '',
-          FeeHead: d.categoryName,
-          AmountDue: d.amountDue,
-          ScholarshipOrGrant: d.concessionAmount,
-          Fine: d.fineAmount,
-          NetPayable: net,
-          AmountPaid: d.amountPaid,
-          Balance: Math.max(0, net - d.amountPaid),
-          Status: d.status,
-          DueDate: d.dueDate,
-        };
-      })
-    ),
-    '05_Fee_Ledgers'
+    '05_Fee_Ledgers',
+    state.feeDues.map((d) => {
+      const st = studentMap.get(d.studentId);
+      const net = Math.max(0, d.amountDue - d.concessionAmount + d.fineAmount);
+      return {
+        RollNo: st?.pinOrRollNo ?? d.studentId,
+        StudentName: st?.fullName ?? '',
+        FeeHead: d.categoryName,
+        AmountDue: d.amountDue,
+        ScholarshipOrGrant: d.concessionAmount,
+        Fine: d.fineAmount,
+        NetPayable: net,
+        AmountPaid: d.amountPaid,
+        Balance: Math.max(0, net - d.amountPaid),
+        Status: d.status,
+        DueDate: d.dueDate,
+      };
+    })
   );
 
   // 06: Fee Receipts & Refunds
-  XLSX.utils.book_append_sheet(
-    wb,
-    XLSX.utils.json_to_sheet([
-      ...state.feePayments.map((p) => {
-        const st = studentMap.get(p.studentId);
-        return {
-          Type: p.isReverted ? 'RECEIPT_REVERTED' : 'RECEIPT',
-          VoucherOrReceiptNo: p.receiptNo,
-          RollNo: st?.pinOrRollNo ?? p.studentId,
-          StudentName: st?.fullName ?? '',
-          Amount: p.amountPaid,
-          Mode: p.paymentMode,
-          Reference: p.referenceId ?? '',
-          Date: p.paidAt,
-          Notes: p.isReverted ? 'Reverted' : '',
-        };
-      }),
-      ...(state.feeRefunds ?? []).map((r) => {
-        const st = studentMap.get(r.studentId);
-        return {
-          Type: 'REFUND_CREDIT_NOTE',
-          VoucherOrReceiptNo: r.voucherNo,
-          RollNo: st?.pinOrRollNo ?? r.studentId,
-          StudentName: st?.fullName ?? '',
-          Amount: -r.amount,
-          Mode: r.refundMode,
-          Reference: r.referenceNo,
-          Date: r.refundedAt,
-          Notes: r.reason,
-        };
-      }),
-    ]),
-    '06_Receipts_Refunds'
-  );
+  addJsonWorksheet(wb, '06_Receipts_Refunds', [
+    ...state.feePayments.map((p) => {
+      const st = studentMap.get(p.studentId);
+      return {
+        Type: p.isReverted ? 'RECEIPT_REVERTED' : 'RECEIPT',
+        VoucherOrReceiptNo: p.receiptNo,
+        RollNo: st?.pinOrRollNo ?? p.studentId,
+        StudentName: st?.fullName ?? '',
+        Amount: p.amountPaid,
+        Mode: p.paymentMode,
+        Reference: p.referenceId ?? '',
+        Date: p.paidAt,
+        Notes: p.isReverted ? 'Reverted' : '',
+      };
+    }),
+    ...(state.feeRefunds ?? []).map((r) => {
+      const st = studentMap.get(r.studentId);
+      return {
+        Type: 'REFUND_CREDIT_NOTE',
+        VoucherOrReceiptNo: r.voucherNo,
+        RollNo: st?.pinOrRollNo ?? r.studentId,
+        StudentName: st?.fullName ?? '',
+        Amount: -r.amount,
+        Mode: r.refundMode,
+        Reference: r.referenceNo,
+        Date: r.refundedAt,
+        Notes: r.reason,
+      };
+    }),
+  ]);
 
   // 07: Cashbook & Expenses
-  XLSX.utils.book_append_sheet(
+  addJsonWorksheet(
     wb,
-    XLSX.utils.json_to_sheet(
-      state.ledgerExpenses.map((ex) => ({
-        VoucherNo: ex.voucherNo,
-        Date: ex.expenseDate,
-        Category: ex.category,
-        Vendor: ex.vendorName,
-        Amount: ex.amount,
-        ExportedToTally: ex.tallyExported ? 'YES' : 'NO',
-      }))
-    ),
-    '07_Cashbook'
+    '07_Cashbook',
+    state.ledgerExpenses.map((ex) => ({
+      VoucherNo: ex.voucherNo,
+      Date: ex.expenseDate,
+      Category: ex.category,
+      Vendor: ex.vendorName,
+      Amount: ex.amount,
+      ExportedToTally: ex.tallyExported ? 'YES' : 'NO',
+    }))
   );
 
   // 08: Historical Transcript Archive
-  XLSX.utils.book_append_sheet(
+  addJsonWorksheet(
     wb,
-    XLSX.utils.json_to_sheet(
-      (state.transcriptArchive ?? []).map((t) => ({
-        AcademicYear: t.academicYear,
-        TermOrSem: t.semester,
-        RollNo: t.pinOrRollNo,
-        StudentName: t.studentName,
-        Unit: deptMap.get(t.departmentId)?.code ?? t.departmentId,
-        CGPA: t.cgpa,
-        AttendancePct: t.attendancePct,
-        Outcome: t.outcome,
-        ArchivedAt: t.archivedAt,
-      }))
-    ),
-    '08_Transcript_Archive'
+    '08_Transcript_Archive',
+    (state.transcriptArchive ?? []).map((t) => ({
+      AcademicYear: t.academicYear,
+      TermOrSem: t.semester,
+      RollNo: t.pinOrRollNo,
+      StudentName: t.studentName,
+      Unit: deptMap.get(t.departmentId)?.code ?? t.departmentId,
+      CGPA: t.cgpa,
+      AttendancePct: t.attendancePct,
+      Outcome: t.outcome,
+      ArchivedAt: t.archivedAt,
+    }))
   );
 
   // 09: Audit Logs
-  XLSX.utils.book_append_sheet(
+  addJsonWorksheet(
     wb,
-    XLSX.utils.json_to_sheet(
-      state.auditLogs.map((a) => ({
-        Timestamp: a.createdAt,
-        ActorRole: a.actorRole,
-        Wing: a.moduleWing,
-        Action: a.action,
-        Entity: a.entityTable,
-        Summary: a.summary,
-      }))
-    ),
-    '09_Audit_Logs'
+    '09_Audit_Logs',
+    state.auditLogs.map((a) => ({
+      Timestamp: a.createdAt,
+      ActorRole: a.actorRole,
+      Wing: a.moduleWing,
+      Action: a.action,
+      Entity: a.entityTable,
+      Summary: a.summary,
+    }))
   );
 
-  const raw = XLSX.write(wb, { type: 'array', bookType: 'xlsx' }) as ArrayBuffer;
+  const bytes = await writeWorkbookBytes(wb);
   const dateStamp = exportedAt.slice(0, 10);
   return {
     filename: `${activeTenant.shortCode}_FullCampus_MasterArchive_${dateStamp}.xlsx`,
-    bytes: new Uint8Array(raw),
+    bytes,
   };
 }

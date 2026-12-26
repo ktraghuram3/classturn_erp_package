@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import * as XLSX from 'xlsx';
+import ExcelJS from 'exceljs';
 import { createInitialSeedState } from '../data/seedData';
 import {
   auditTimetableConstraints,
@@ -127,7 +127,7 @@ test('buildStaffPersonalTimetable and buildFreeStaffMatrix stay mutually exclusi
   assert.ok(audit.workloadRows.length > 20);
 });
 
-test('buildMasterTimetableExcelBuffer exports Master Time Table, per-branch sheets, Staff Time Table, and Free Staff', () => {
+test('buildMasterTimetableExcelBuffer exports Master Time Table, per-branch sheets, Staff Time Table, and Free Staff', async () => {
   const seed = createInitialSeedState();
   const solved = solveMultiBranchTimetable({
     departments: seed.departments,
@@ -139,7 +139,7 @@ test('buildMasterTimetableExcelBuffer exports Master Time Table, per-branch shee
     locks: {},
   });
 
-  const buf = buildMasterTimetableExcelBuffer({
+  const buf = await buildMasterTimetableExcelBuffer({
     instituteName: seed.tenants[0].name,
     departments: seed.departments,
     subjects: seed.subjects,
@@ -151,9 +151,11 @@ test('buildMasterTimetableExcelBuffer exports Master Time Table, per-branch shee
   });
 
   assert.ok(buf.byteLength > 5000);
-  const wb = XLSX.read(buf, { type: 'array' });
-  assert.ok(wb.SheetNames.includes('Master Time Table'));
-  assert.ok(wb.SheetNames.includes('Staff Time Table'));
-  assert.ok(wb.SheetNames.includes('Free Staff'));
-  assert.ok(wb.SheetNames.some((n) => n.startsWith('CSE')));
+  const wb = new ExcelJS.Workbook();
+  await wb.xlsx.load(buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength) as ArrayBuffer);
+  const sheetNames = wb.worksheets.map((w) => w.name);
+  assert.ok(sheetNames.includes('Master Time Table'));
+  assert.ok(sheetNames.includes('Staff Time Table'));
+  assert.ok(sheetNames.includes('Free Staff'));
+  assert.ok(sheetNames.some((n) => n.startsWith('CSE')));
 });

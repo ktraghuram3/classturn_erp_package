@@ -264,9 +264,9 @@ export const Wing3ExamCell: React.FC<Wing3ExamCellProps> = ({ mode }) => {
     setShowAddRoom(false);
   };
 
-  const handleDownloadSessionExcel = () => {
+  const handleDownloadSessionExcel = async () => {
     if (!activeSession) return;
-    const buf = buildSessionExcelBuffer({
+    const buf = await buildSessionExcelBuffer({
       instituteName: activeTenant.name,
       examName: activeExam?.name ?? 'Semester Examinations',
       session: activeSession,

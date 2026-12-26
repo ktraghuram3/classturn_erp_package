@@ -16,7 +16,8 @@ import {
   X,
 } from 'lucide-react';
 import { useErp } from '../../state/ErpContext';
-import { PaymentMode } from '../../types/erp';
+import { PaymentMode, ReceiptProof } from '../../types/erp';
+import { BankReconciliationResult } from '../../utils/antiFraudGuards';
 import {
   buildUpiPaymentUri,
   buildWhatsAppUrl,
@@ -25,7 +26,9 @@ import {
 } from '../../utils/erpEngine';
 import { generateUniversalGlCsv } from '../../utils/globalLocale';
 import { triggerFileDownload } from '../../utils/downloads';
+import { exportTableCsv, exportTableExcel } from '../../utils/tableExport';
 import { PaginationBar } from '../PaginationBar';
+import { ReceiptProofPicker } from '../ReceiptProofPicker';
 import { Wing4GrantsPanel } from './Wing4GrantsPanel';
 import { SimulatedOnlinePayModal } from '../SimulatedOnlinePayModal';
 
@@ -42,6 +45,8 @@ export const Wing4Finance: React.FC = () => {
     updateUpiConfig,
     updateBankConfig,
     collectFeePayment,
+    reconcileBankStatement,
+    markPaymentReconciliation,
     applyFeeConcession,
     revertFeePayment,
     issueFeeRefund,
@@ -75,8 +80,14 @@ export const Wing4Finance: React.FC = () => {
   const [installmentAmt, setInstallmentAmt] = useState('');
   const [installmentRef, setInstallmentRef] = useState('');
   const [installmentMode, setInstallmentMode] = useState<PaymentMode>('BANK_TRANSFER');
+  const [installmentProof, setInstallmentProof] = useState<ReceiptProof | undefined>(undefined);
   const [customGrantAmt, setCustomGrantAmt] = useState('');
   const [installmentError, setInstallmentError] = useState<string | null>(null);
+
+  // Bank Statement CSV UTR Reconciliation state
+  const [showBankMatcher, setShowBankMatcher] = useState(false);
+  const [bankCsvText, setBankCsvText] = useState('');
+  const [lastReconResult, setLastReconResult] = useState<BankReconciliationResult | null>(null);
 
   // Simulated Online Pay Modal state
   const [onlinePayDueId, setOnlinePayDueId] = useState<string | null>(null);
@@ -86,6 +97,7 @@ export const Wing4Finance: React.FC = () => {
   const [qrDataUrl, setQrDataUrl] = useState<string>('');
   const [qrUpiUri, setQrUpiUri] = useState<string>('');
   const [utrInput, setUtrInput] = useState('');
+  const [qrProof, setQrProof] = useState<ReceiptProof | undefined>(undefined);
   const [utrError, setUtrError] = useState<string | null>(null);
 
   // Fee Refund / Credit-Note Modal state
@@ -239,18 +251,24 @@ export const Wing4Finance: React.FC = () => {
   const handleOpenQrModal = (dueId: string) => {
     setQrModalDueId(dueId);
     setUtrInput('');
+    setQrProof(undefined);
     setUtrError(null);
   };
 
   const handleVerifyUtrPayment = (e: React.FormEvent) => {
     e.preventDefault();
     if (!activeQrDue || activeQrBalance <= 0) return;
-    if (!isValidUtr(utrInput)) {
+    const cleanedRef = utrInput.trim().replace(/^UTR-/i, '');
+    if (regionProfile.supportsUpiQr ? !/^\d{12}$/.test(cleanedRef) : !isValidUtr(cleanedRef)) {
       setUtrError(
         regionProfile.supportsUpiQr
-          ? 'Enter a valid 10–22 character UPI UTR / transaction reference (e.g., 435190812441).'
+          ? 'Enter a valid 12-digit numeric UPI UTR (e.g., 435190812441).'
           : 'Enter a valid 10–22 character Bank / Wire / ACH reference number.'
       );
+      return;
+    }
+    if (!qrProof) {
+      setUtrError('Attach the UPI / bank transfer receipt screenshot before recording payment.');
       return;
     }
     setUtrError(null);
@@ -258,10 +276,13 @@ export const Wing4Finance: React.FC = () => {
       dueId: activeQrDue.id,
       amountPaid: activeQrBalance,
       paymentMode: regionProfile.supportsUpiQr ? 'UPI' : 'BANK_TRANSFER',
-      referenceId: `${regionProfile.supportsUpiQr ? 'UTR' : 'WIRE'}-${utrInput.trim().toUpperCase()}`,
+      referenceId: regionProfile.supportsUpiQr ? cleanedRef : `WIRE-${cleanedRef.toUpperCase()}`,
+      proofAttachment: qrProof,
+      requireProof: true,
     });
     setQrModalDueId(null);
     setUtrInput('');
+    setQrProof(undefined);
   };
 
   const handleGlobalGlCsvExport = () => {
@@ -287,6 +308,96 @@ export const Wing4Finance: React.FC = () => {
       'application/xml;charset=utf-8'
     );
     markAllExpensesTallyExported();
+  };
+
+  const handleExportDues = (format: 'csv' | 'xlsx') => {
+    const headers = ['Roll No', 'Student Name', 'Fee Head', 'Due Date', 'Base Amount', 'Concession', 'Fine', 'Grant Share', 'Paid', 'Balance', 'Status'];
+    const rows = filteredDues.map((d) => {
+      const stu = studentMap.get(d.studentId);
+      const net = Math.max(0, d.amountDue - d.concessionAmount + d.fineAmount);
+      const sponsor = d.sponsorAmount ?? 0;
+      const bal = Math.max(0, net - d.amountPaid - sponsor);
+      return [
+        stu?.pinOrRollNo ?? '',
+        stu?.fullName ?? d.studentId,
+        d.categoryName,
+        d.dueDate,
+        d.amountDue,
+        d.concessionAmount,
+        d.fineAmount,
+        sponsor,
+        d.amountPaid,
+        bal,
+        d.status,
+      ];
+    });
+    if (format === 'csv') {
+      exportTableCsv(`${activeTenant.shortCode}_Fee_Dues.csv`, headers, rows);
+    } else {
+      exportTableExcel(`${activeTenant.shortCode}_Fee_Dues.xlsx`, 'Fee Dues', headers, rows);
+    }
+  };
+
+  const handleExportReceipts = (format: 'csv' | 'xlsx') => {
+    const headers = ['Receipt No', 'Paid Date', 'Roll No', 'Student Name', 'Payment Mode', 'Reference / UTR', 'Amount Paid', 'Status'];
+    const rows = filteredPayments.map((p) => {
+      const stu = studentMap.get(p.studentId);
+      return [
+        p.receiptNo,
+        p.paidAt.slice(0, 10),
+        stu?.pinOrRollNo ?? '',
+        stu?.fullName ?? p.studentId,
+        p.paymentMode,
+        p.referenceId ?? '',
+        p.amountPaid,
+        p.isReverted ? 'REVERTED' : 'SETTLED',
+      ];
+    });
+    if (format === 'csv') {
+      exportTableCsv(`${activeTenant.shortCode}_Fee_Receipts.csv`, headers, rows);
+    } else {
+      exportTableExcel(`${activeTenant.shortCode}_Fee_Receipts.xlsx`, 'Fee Receipts', headers, rows);
+    }
+  };
+
+  const handleExportRefunds = (format: 'csv' | 'xlsx') => {
+    const headers = ['Voucher No', 'Date', 'Roll No', 'Student Name', 'Fee Head', 'Amount Refunded', 'Mode', 'Reference', 'Reason'];
+    const rows = filteredRefunds.map((r) => {
+      const stu = studentMap.get(r.studentId);
+      return [
+        r.voucherNo,
+        r.refundedAt.slice(0, 10),
+        stu?.pinOrRollNo ?? '',
+        stu?.fullName ?? r.studentId,
+        r.categoryName,
+        r.amount,
+        r.refundMode,
+        r.referenceNo,
+        r.reason,
+      ];
+    });
+    if (format === 'csv') {
+      exportTableCsv(`${activeTenant.shortCode}_Fee_Refunds.csv`, headers, rows);
+    } else {
+      exportTableExcel(`${activeTenant.shortCode}_Fee_Refunds.xlsx`, 'Fee Refunds', headers, rows);
+    }
+  };
+
+  const handleExportExpenses = (format: 'csv' | 'xlsx') => {
+    const headers = ['Voucher No', 'Date', 'Ledger Head', 'Vendor / Payee', 'Amount', 'Accounting Sync'];
+    const rows = state.ledgerExpenses.map((e) => [
+      e.voucherNo,
+      e.expenseDate,
+      e.category,
+      e.vendorName,
+      e.amount,
+      e.tallyExported ? 'Exported' : 'Pending Export',
+    ]);
+    if (format === 'csv') {
+      exportTableCsv(`${activeTenant.shortCode}_Cashbook_Expenses.csv`, headers, rows);
+    } else {
+      exportTableExcel(`${activeTenant.shortCode}_Cashbook_Expenses.xlsx`, 'Cashbook Expenses', headers, rows);
+    }
   };
 
   const handleAddExpense = (e: React.FormEvent) => {
@@ -522,6 +633,22 @@ export const Wing4Finance: React.FC = () => {
                   </button>
                 ))}
               </div>
+              <button
+                type="button"
+                onClick={() => handleExportDues('csv')}
+                className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+              >
+                <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                CSV
+              </button>
+              <button
+                type="button"
+                onClick={() => handleExportDues('xlsx')}
+                className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+              >
+                <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                Excel
+              </button>
             </div>
           </div>
           <div className="overflow-x-auto">
@@ -703,6 +830,7 @@ export const Wing4Finance: React.FC = () => {
                                     setInstallmentAmt(String(balance));
                                     setInstallmentMode(mode);
                                     setInstallmentRef('');
+                                    setInstallmentProof(undefined);
                                     setCustomGrantAmt(String(due.concessionAmount || ''));
                                     setInstallmentError(null);
                                   }}
@@ -806,7 +934,7 @@ export const Wing4Finance: React.FC = () => {
                     type="text"
                     value={upiVpaDraft}
                     onChange={(e) => setUpiVpaDraft(e.target.value)}
-                    placeholder="svpei.fees@sbi"
+                    placeholder="fees@yourbank"
                     className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-1.5 font-mono text-xs text-slate-900"
                   />
                 </div>
@@ -930,37 +1058,146 @@ export const Wing4Finance: React.FC = () => {
       {tab === 'RECEIPTS' && (
         <section className="rounded-xl border border-slate-200 bg-white overflow-hidden">
           <div className="flex flex-col gap-3 border-b border-slate-200 px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
-            <h2 className="text-base font-semibold text-slate-900">Fee Receipts</h2>
-            <div className="relative">
-              <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
-              <input
-                type="search"
-                aria-label="Search receipts by receipt no, UTR, or student"
-                value={receiptSearch}
-                onChange={(e) => {
-                  setReceiptSearch(e.target.value);
-                  setReceiptPage(1);
-                }}
-                placeholder="Receipt No, UTR, or Roll No..."
-                className="w-56 rounded-lg border border-slate-300 bg-white py-1.5 pl-8 pr-2.5 text-xs text-slate-900"
-              />
+            <div>
+              <h2 className="text-base font-semibold text-slate-900">Fee Receipts & Bank UTR Reconciliation</h2>
+              <p className="text-xs text-slate-500">
+                Manual UPI / Bank Transfer entries stay Pending Bank Match until verified against your college bank statement CSV.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              {rolePermissions.canManageFinance && (
+                <button
+                  type="button"
+                  onClick={() => setShowBankMatcher((v) => !v)}
+                  className="inline-flex items-center gap-1 rounded-lg border border-[#167c73] bg-[#edf7f6] px-2.5 py-1.5 text-xs font-medium text-[#0d4f49] hover:bg-[#dcefeb] whitespace-nowrap"
+                >
+                  <Landmark className="h-3.5 w-3.5" aria-hidden="true" />
+                  {showBankMatcher ? 'Hide Bank Matcher' : 'Bank Statement CSV Matcher'}
+                </button>
+              )}
+              <div className="relative">
+                <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                <input
+                  type="search"
+                  aria-label="Search receipts by receipt no, UTR, or student"
+                  value={receiptSearch}
+                  onChange={(e) => {
+                    setReceiptSearch(e.target.value);
+                    setReceiptPage(1);
+                  }}
+                  placeholder="Receipt No, UTR, or Roll No..."
+                  className="w-52 rounded-lg border border-slate-300 bg-white py-1.5 pl-8 pr-2.5 text-xs text-slate-900"
+                />
+              </div>
+              <button
+                type="button"
+                onClick={() => handleExportReceipts('csv')}
+                className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+              >
+                <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                CSV
+              </button>
+              <button
+                type="button"
+                onClick={() => handleExportReceipts('xlsx')}
+                className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+              >
+                <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                Excel
+              </button>
             </div>
           </div>
+
+          {showBankMatcher && rolePermissions.canManageFinance && (
+            <div className="border-b border-slate-200 bg-slate-50/80 px-5 py-4 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 className="text-xs font-semibold text-slate-900">
+                    Bank Statement CSV UTR Matcher (Zero-Gateway Anti-Fake-UTR Audit)
+                  </h3>
+                  <p className="text-[11px] text-slate-600">
+                    Upload or paste bank CSV rows (<span className="font-mono">Date,UTR,Amount,Narration</span>) to auto-reconcile UPI/NEFT receipts and flag amount mismatches.
+                  </p>
+                </div>
+                <div className="flex items-center gap-2">
+                  <label className="cursor-pointer rounded-md border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50">
+                    Upload Bank CSV
+                    <input
+                      type="file"
+                      accept=".csv,text/csv"
+                      className="sr-only"
+                      onChange={(e) => {
+                        const file = e.target.files?.[0];
+                        if (!file) return;
+                        const reader = new FileReader();
+                        reader.onload = () => setBankCsvText(String(reader.result ?? ''));
+                        reader.readAsText(file);
+                        e.target.value = '';
+                      }}
+                    />
+                  </label>
+                </div>
+              </div>
+              <textarea
+                rows={4}
+                aria-label="Bank statement CSV rows"
+                value={bankCsvText}
+                onChange={(e) => setBankCsvText(e.target.value)}
+                placeholder={'Date,UTR,Amount,Narration\n2026-12-26,435190812441,42500,UPI CREDIT FEE'}
+                className="w-full rounded-lg border border-slate-300 bg-white p-2.5 font-mono text-xs text-slate-900"
+              />
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!bankCsvText.trim()) return;
+                    const res = reconcileBankStatement(bankCsvText);
+                    setLastReconResult(res);
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-[#167c73] px-3.5 py-1.5 text-xs font-medium text-white hover:bg-[#11635b]"
+                >
+                  <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
+                  Run UTR Reconciliation
+                </button>
+                {lastReconResult && (
+                  <div className="text-xs font-mono text-slate-700 tabular-nums">
+                    Rows: {lastReconResult.parsedRowsCount} ·{' '}
+                    <span className="font-semibold text-emerald-700">
+                      Matched: {lastReconResult.matchedPaymentIds.length}
+                    </span>{' '}
+                    ·{' '}
+                    <span className="font-semibold text-red-700">
+                      Mismatch: {lastReconResult.mismatchedPaymentIds.length}
+                    </span>{' '}
+                    · Unmatched Credits: {lastReconResult.unmatchedStatementRows.length}
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+
           <div className="overflow-x-auto">
             <table className="w-full text-left text-sm">
               <thead className="border-b border-slate-200 bg-slate-50 text-xs font-medium text-slate-600">
                 <tr>
                   <th className="px-4 py-3">Receipt No</th>
                   <th className="px-4 py-3">Student</th>
-                  <th className="px-4 py-3">Mode / Ref</th>
+                  <th className="px-4 py-3">Mode / Ref / Proof</th>
                   <th className="px-4 py-3 text-right">Amount</th>
-                  <th className="px-4 py-3">Status</th>
+                  <th className="px-4 py-3">Bank Match</th>
                   <th className="px-4 py-3 text-right">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-200">
                 {pagedPayments.map((pay) => {
                   const stu = studentMap.get(pay.studentId);
+                  const recon =
+                    pay.reconciliationStatus ??
+                    (pay.paymentMode === 'CASH'
+                      ? 'CASH_COUNTER'
+                      : pay.paymentMode === 'UPI' || pay.paymentMode === 'BANK_TRANSFER'
+                        ? 'PENDING_BANK_MATCH'
+                        : 'BANK_RECONCILED');
                   return (
                     <tr key={pay.id}>
                       <td className="px-4 py-3 font-mono text-xs font-semibold text-slate-900 tabular-nums">
@@ -971,18 +1208,45 @@ export const Wing4Finance: React.FC = () => {
                         <div className="font-mono text-xs text-slate-500">{stu?.pinOrRollNo}</div>
                       </td>
                       <td className="px-4 py-3 text-xs text-slate-700">
-                        {pay.paymentMode} · <span className="font-mono">{pay.referenceId}</span>
+                        <div>
+                          {pay.paymentMode} · <span className="font-mono">{pay.referenceId}</span>
+                        </div>
+                        {pay.proofAttachment && (
+                          <div className="mt-0.5 text-[11px] font-medium text-emerald-700">
+                            Proof attached ({pay.proofAttachment.fileName})
+                          </div>
+                        )}
                       </td>
                       <td className="px-4 py-3 text-right font-mono text-xs font-semibold text-slate-900 tabular-nums">
                         {formatMoney(pay.amountPaid)}
                       </td>
                       <td className="px-4 py-3 text-xs font-semibold">
-                        <span className={pay.isReverted ? 'text-red-700' : 'text-emerald-700'}>
-                          {pay.isReverted ? 'REVERTED' : 'SETTLED'}
-                        </span>
+                        {pay.isReverted ? (
+                          <span className="text-red-700">REVERTED</span>
+                        ) : recon === 'BANK_RECONCILED' ? (
+                          <span className="text-emerald-700">BANK RECONCILED</span>
+                        ) : recon === 'MISMATCH' ? (
+                          <span className="text-red-700">AMOUNT MISMATCH</span>
+                        ) : recon === 'CASH_COUNTER' ? (
+                          <span className="text-slate-600">CASH COUNTER</span>
+                        ) : (
+                          <span className="text-amber-700">PENDING BANK MATCH</span>
+                        )}
                       </td>
                       <td className="px-4 py-3 text-right">
                         <div className="inline-flex items-center gap-2">
+                          {rolePermissions.canManageFinance &&
+                            !pay.isReverted &&
+                            (recon === 'PENDING_BANK_MATCH' || recon === 'MISMATCH') && (
+                              <button
+                                type="button"
+                                onClick={() => markPaymentReconciliation(pay.id, 'BANK_RECONCILED')}
+                                className="inline-flex items-center gap-1 rounded-md border border-emerald-300 bg-emerald-50 px-2 py-1 text-xs font-medium text-emerald-800 hover:bg-emerald-100 whitespace-nowrap"
+                              >
+                                <CheckCircle2 className="h-3 w-3" aria-hidden="true" />
+                                Verify Bank
+                              </button>
+                            )}
                           <button
                             type="button"
                             onClick={() => openReceiptPrint(pay.id)}
@@ -1022,13 +1286,33 @@ export const Wing4Finance: React.FC = () => {
       {/* TAB 2B: FEE REFUNDS & CREDIT-NOTE VOUCHERS */}
       {tab === 'REFUNDS' && (
         <section className="rounded-xl border border-slate-200 bg-white overflow-hidden">
-          <div className="border-b border-slate-200 px-5 py-4">
-            <h2 className="text-base font-semibold text-slate-900">
-              Fee Refunds
-            </h2>
-            <p className="text-xs text-slate-500">
-              Audit-logged refunds for withdrawn admissions or fee overpayments. Issue a refund from any settled or partially paid student ledger in the Fee Dues tab.
-            </p>
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 px-5 py-4">
+            <div>
+              <h2 className="text-base font-semibold text-slate-900">
+                Fee Refunds
+              </h2>
+              <p className="text-xs text-slate-500">
+                Audit-logged refunds for withdrawn admissions or fee overpayments. Issue a refund from any settled or partially paid student ledger in the Fee Dues tab.
+              </p>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => handleExportRefunds('csv')}
+                className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+              >
+                <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                CSV
+              </button>
+              <button
+                type="button"
+                onClick={() => handleExportRefunds('xlsx')}
+                className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+              >
+                <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                Excel
+              </button>
+            </div>
           </div>
           <div className="overflow-x-auto">
             <table className="w-full text-left text-sm">
@@ -1184,8 +1468,26 @@ export const Wing4Finance: React.FC = () => {
           </section>
 
           <section className="lg:col-span-8 rounded-xl border border-slate-200 bg-white overflow-hidden">
-            <div className="border-b border-slate-200 px-5 py-4">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 px-5 py-4">
               <h2 className="text-base font-semibold text-slate-900">Daily Cashbook</h2>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => handleExportExpenses('csv')}
+                  className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+                >
+                  <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                  CSV
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleExportExpenses('xlsx')}
+                  className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+                >
+                  <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                  Excel
+                </button>
+              </div>
             </div>
             <div className="overflow-x-auto">
               <table className="w-full text-left text-sm">
@@ -1297,13 +1599,27 @@ export const Wing4Finance: React.FC = () => {
                       );
                       return;
                     }
+                    const needsProof =
+                      installmentMode === 'UPI' ||
+                      installmentMode === 'BANK_TRANSFER' ||
+                      installmentMode === 'CHEQUE' ||
+                      installmentMode === 'DD';
+                    if (needsProof && !installmentProof) {
+                      setInstallmentError(
+                        `${installmentMode} payments require attaching a receipt screenshot or bank slip photo.`
+                      );
+                      return;
+                    }
                     collectFeePayment({
                       dueId: targetDue.id,
                       amountPaid: amt,
                       paymentMode: installmentMode,
                       referenceId: installmentRef.trim() || undefined,
+                      proofAttachment: installmentProof,
+                      requireProof: needsProof,
                     });
                     setInstallmentDueId(null);
+                    setInstallmentProof(undefined);
                   }}
                   className="space-y-3"
                   noValidate
@@ -1344,17 +1660,29 @@ export const Wing4Finance: React.FC = () => {
                   </div>
                   <div>
                     <label htmlFor="inst-ref" className="block text-xs font-medium text-slate-700">
-                      Bank Wire / UTR / Cheque Reference (Optional)
+                      Bank Wire / 12-Digit UTR / Cheque Reference
                     </label>
                     <input
                       id="inst-ref"
                       type="text"
                       value={installmentRef}
                       onChange={(e) => setInstallmentRef(e.target.value)}
-                      placeholder="e.g., WIRE-2026-88412 or UTR-435190812441"
+                      placeholder="e.g., 435190812441 or WIRE-2026-88412"
                       className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-1.5 text-sm font-mono"
                     />
                   </div>
+                  {(installmentMode === 'UPI' ||
+                    installmentMode === 'BANK_TRANSFER' ||
+                    installmentMode === 'CHEQUE' ||
+                    installmentMode === 'DD') && (
+                    <ReceiptProofPicker
+                      label="Payment Screenshot / Bank Slip Proof"
+                      required
+                      value={installmentProof}
+                      onChange={setInstallmentProof}
+                      compact
+                    />
+                  )}
                   {installmentError && (
                     <p role="alert" className="text-xs font-medium text-red-700">
                       {installmentError}
@@ -1473,12 +1801,19 @@ export const Wing4Finance: React.FC = () => {
                   placeholder="e.g., 435190812441"
                   className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 font-mono text-sm text-slate-900 focus:border-[#167c73] focus:outline-none"
                 />
-                {utrError && (
-                  <p role="alert" className="mt-1 text-xs font-medium text-red-700">
-                    {utrError}
-                  </p>
-                )}
               </div>
+              <ReceiptProofPicker
+                label="UPI / Bank Payment Screenshot Proof"
+                required
+                value={qrProof}
+                onChange={setQrProof}
+                compact
+              />
+              {utrError && (
+                <p role="alert" className="text-xs font-medium text-red-700">
+                  {utrError}
+                </p>
+              )}
               <div className="flex items-center justify-end gap-2">
                 <button
                   type="button"
