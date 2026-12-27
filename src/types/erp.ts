@@ -895,6 +895,20 @@ export interface WebsiteConfig {
   showFeeSummary: boolean;
   showPublicTenders: boolean;
   heroBannerStyle: 'CAMPUS' | 'LAB' | 'SCHOOL' | 'ACADEMY';
+  customLogoUrl?: string;
+  customHeroImageUrl?: string;
+  customAboutImageUrl?: string;
+  galleryImages?: Array<{ id: string; url: string; caption: string }>;
+  customAnnouncement?: string;
+  showNotices?: boolean;
+  showAbout?: boolean;
+  showPrograms?: boolean;
+  showFaculty?: boolean;
+  showEvents?: boolean;
+  showCommittees?: boolean;
+  showVerifyPortal?: boolean;
+  showGallery?: boolean;
+  showContactFooter?: boolean;
 }
 
 export interface DemoUserAccount {

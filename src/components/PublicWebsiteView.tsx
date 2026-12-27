@@ -60,8 +60,18 @@ export const PublicWebsiteView: React.FC = () => {
     [cfg, activeTenant]
   );
 
-  const heroImage = HERO_IMAGES[cfg.heroBannerStyle] ?? campusHeroImg;
-  const secondaryImage =
+  const heroImage = cfg.customHeroImageUrl?.trim() || (HERO_IMAGES[cfg.heroBannerStyle] ?? campusHeroImg);
+  const showNotices = cfg.showNotices !== false;
+  const showAbout = cfg.showAbout !== false;
+  const showPrograms = cfg.showPrograms !== false;
+  const showFaculty = cfg.showFaculty !== false;
+  const showEvents = cfg.showEvents !== false;
+  const showCommittees = cfg.showCommittees !== false;
+  const showVerifyPortal = cfg.showVerifyPortal !== false;
+  const showGallery = cfg.showGallery !== false;
+  const showContactFooter = cfg.showContactFooter !== false;
+  const galleryImages = cfg.galleryImages ?? [];
+  const defaultSecondaryImage =
     cfg.heroBannerStyle === 'LAB'
       ? campusHeroImg
       : cfg.heroBannerStyle === 'SCHOOL'
@@ -69,6 +79,7 @@ export const PublicWebsiteView: React.FC = () => {
         : cfg.heroBannerStyle === 'ACADEMY'
           ? campusLabImg
           : campusLabImg;
+  const secondaryImage = cfg.customAboutImageUrl?.trim() || defaultSecondaryImage;
 
   const isUniversity = layoutTemplate === 'CLASSIC_UNIVERSITY';
   const isSchool = layoutTemplate === 'K12_SCHOOL';
@@ -244,6 +255,7 @@ export const PublicWebsiteView: React.FC = () => {
         </div>
       )}
 
+      {cfg.customAnnouncement?.trim() && (<div className="bg-[var(--site-primary)] text-[var(--site-primary-ink)] text-xs font-medium"><div className="mx-auto max-w-[1280px] px-4 py-2 text-center sm:px-6 lg:px-8">{cfg.customAnnouncement}</div></div>)}
       {/* Clean 3-Zone Top Bar */}
       <header className="sticky top-0 z-30 border-b border-slate-200 bg-white/95 backdrop-blur-xs">
         <div className="mx-auto flex h-16 max-w-[1280px] items-center justify-between gap-8 px-4 sm:px-6 lg:px-8">
@@ -271,21 +283,12 @@ export const PublicWebsiteView: React.FC = () => {
             aria-label="Public Website Navigation"
             className="hidden md:flex items-center gap-6 text-sm font-medium text-slate-600"
           >
-            <a href="#about" className="hover:text-slate-900 whitespace-nowrap shrink-0">
-              About
-            </a>
-            <a href="#programs" className="hover:text-slate-900 whitespace-nowrap shrink-0">
-              {isSchool ? 'Grades' : isAcademy ? 'Batches' : 'Programs'}
-            </a>
-            <a href="#faculty" className="hover:text-slate-900 whitespace-nowrap shrink-0">
-              {isSchool ? 'Teachers' : isAcademy ? 'Mentors' : 'Faculty'}
-            </a>
-            <a href="#verify" className="hover:text-slate-900 whitespace-nowrap shrink-0">
-              Verify
-            </a>
-            <a href="#apply" className="hover:text-slate-900 whitespace-nowrap shrink-0">
-              {isAcademy ? 'Counseling' : 'Apply'}
-            </a>
+            {showAbout && <a href="#about" className="hover:text-slate-900 whitespace-nowrap shrink-0">About</a>}
+            {showPrograms && <a href="#programs" className="hover:text-slate-900 whitespace-nowrap shrink-0">{isSchool ? 'Grades' : isAcademy ? 'Batches' : 'Programs'}</a>}
+            {showGallery && galleryImages.length > 0 && <a href="#gallery" className="hover:text-slate-900 whitespace-nowrap shrink-0">Gallery</a>}
+            {showFaculty && <a href="#faculty" className="hover:text-slate-900 whitespace-nowrap shrink-0">{isSchool ? 'Teachers' : isAcademy ? 'Mentors' : 'Faculty'}</a>}
+            {showVerifyPortal && <a href="#verify" className="hover:text-slate-900 whitespace-nowrap shrink-0">Verify</a>}
+            {cfg.admissionsOpen && <a href="#apply" className="hover:text-slate-900 whitespace-nowrap shrink-0">{isAcademy ? 'Counseling' : 'Apply'}</a>}
           </nav>
 
           <div className="flex items-center gap-2.5 shrink-0">
@@ -713,7 +716,7 @@ export const PublicWebsiteView: React.FC = () => {
       )}
 
       {/* Auto-Synced Public Notices & Academic Calendar */}
-      <section id="notices" className="mx-auto max-w-[1280px] px-4 py-12 sm:px-6 lg:px-8">
+      {showNotices && (<section id="notices" className="mx-auto max-w-[1280px] px-4 py-12 sm:px-6 lg:px-8">
         <div className="grid grid-cols-1 gap-8 lg:grid-cols-12">
           <div className="lg:col-span-7 space-y-4">
             <div className="flex items-center justify-between">
@@ -775,8 +778,9 @@ export const PublicWebsiteView: React.FC = () => {
         </div>
       </section>
 
+      )}
       {/* About Section with Secondary Visual */}
-      <section id="about" className="border-y border-slate-200 bg-white">
+      {showAbout && (<section id="about" className="border-y border-slate-200 bg-white">
         <div className="mx-auto grid max-w-[1280px] grid-cols-1 items-center gap-10 px-4 py-14 sm:px-6 lg:grid-cols-12 lg:px-8">
           <div className="lg:col-span-5">
             <div className="overflow-hidden rounded-xl border border-slate-200 bg-slate-100 aspect-[4/3]">
@@ -830,7 +834,9 @@ export const PublicWebsiteView: React.FC = () => {
       </section>
 
       {/* Programs / Grades / Batches & Public Fee Summary */}
-      <section id="programs" className="mx-auto max-w-[1280px] px-4 py-14 sm:px-6 lg:px-8 space-y-6">
+      )}
+      {showGallery && galleryImages.length > 0 && (<section id="gallery" className="mx-auto max-w-[1280px] px-4 py-14 sm:px-6 lg:px-8 space-y-6"><div><p className="text-xs font-semibold uppercase tracking-wider text-[var(--site-primary)]">Campus Life</p><h2 className={${headingFontClass} mt-1 text-2xl font-bold text-slate-900}>Campus Photo Gallery</h2></div><div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">{galleryImages.map((item) => (<figure key={item.id} className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-2xs"><img src={item.url} alt={item.caption} className="h-52 w-full object-cover" />{item.caption && <figcaption className="px-4 py-2.5 text-xs font-medium text-slate-700">{item.caption}</figcaption>}</figure>))}</div></section>)}
+      {showPrograms && (<section id="programs" className="mx-auto max-w-[1280px] px-4 py-14 sm:px-6 lg:px-8 space-y-6">
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div>
             <h2 className={`${headingFontClass} text-2xl font-bold text-slate-900`}>
@@ -889,7 +895,8 @@ export const PublicWebsiteView: React.FC = () => {
       </section>
 
       {/* Public Faculty / Teachers / Mentors Directory */}
-      <section id="faculty" className="border-y border-slate-200 bg-white">
+      )}
+      {showFaculty && (<section id="faculty" className="border-y border-slate-200 bg-white">
         <div className="mx-auto max-w-[1280px] px-4 py-14 sm:px-6 lg:px-8 space-y-6">
           <div>
             <h2 className={`${headingFontClass} text-2xl font-bold text-slate-900`}>
@@ -931,8 +938,9 @@ export const PublicWebsiteView: React.FC = () => {
         </div>
       </section>
 
+      )}
       {/* Placements, Campus Events & Governance Committees */}
-      <section
+      {(cfg.showPlacements || showEvents || showCommittees || cfg.showPublicTenders) && (<section
         id="governance"
         className="mx-auto max-w-[1280px] px-4 py-14 sm:px-6 lg:px-8 space-y-10"
       >
@@ -967,7 +975,7 @@ export const PublicWebsiteView: React.FC = () => {
           </div>
         )}
 
-        {publicEvents.length > 0 && (
+        {showEvents && publicEvents.length > 0 && (
           <div className="space-y-4">
             <h2 className={`${headingFontClass} text-2xl font-bold text-slate-900`}>
               Campus Events and Clubs
@@ -991,8 +999,8 @@ export const PublicWebsiteView: React.FC = () => {
           </div>
         )}
 
-        <div className="grid grid-cols-1 gap-8 lg:grid-cols-2">
-          <div className="space-y-4">
+        {(showCommittees || cfg.showPublicTenders) && (<div className="grid grid-cols-1 gap-8 lg:grid-cols-2">
+          {showCommittees && (<div className="space-y-4">
             <div className="flex items-center gap-2">
               <ShieldCheck className="h-5 w-5 text-[var(--site-primary)]" aria-hidden="true" />
               <h2 className={`${headingFontClass} text-xl font-bold text-slate-900`}>
@@ -1016,6 +1024,7 @@ export const PublicWebsiteView: React.FC = () => {
             </div>
           </div>
 
+          )}
           {cfg.showPublicTenders && (
             <div className="space-y-4">
               <div className="flex items-center gap-2">
@@ -1046,14 +1055,13 @@ export const PublicWebsiteView: React.FC = () => {
               </div>
             </div>
           )}
-        </div>
-      </section>
-
+        </div>)}
+      </section>)}
       {/* Instant Certificate & Transcript Verification + Online Admissions Enquiry */}
-      <section className="border-t border-slate-200 bg-white">
+      {(showVerifyPortal || cfg.admissionsOpen) && (<section className="border-t border-slate-200 bg-white">
         <div className="mx-auto grid max-w-[1280px] grid-cols-1 gap-10 px-4 py-14 sm:px-6 lg:grid-cols-12 lg:px-8">
           {/* Verify Certificate / Transcript */}
-          <div id="verify" className="lg:col-span-6 space-y-4">
+          {showVerifyPortal && (<div id="verify" className="lg:col-span-6 space-y-4">
             <div className="flex items-center gap-2">
               <FileCheck2 className="h-5 w-5 text-[var(--site-primary)]" aria-hidden="true" />
               <h2 className={`${headingFontClass} text-xl font-bold text-slate-900`}>
@@ -1156,7 +1164,8 @@ export const PublicWebsiteView: React.FC = () => {
           </div>
 
           {/* Online Admission Enquiry Form */}
-          <div id="apply" className="lg:col-span-6 space-y-4">
+          )}
+          {cfg.admissionsOpen && (<div id="apply" className="lg:col-span-6 space-y-4">
             <div className="flex items-center gap-2">
               <GraduationCap className="h-5 w-5 text-[var(--site-primary)]" aria-hidden="true" />
               <h2 className={`${headingFontClass} text-xl font-bold text-slate-900`}>
@@ -1263,9 +1272,9 @@ export const PublicWebsiteView: React.FC = () => {
                 )}
               </div>
             </form>
-          </div>
+          </div>)}
         </div>
-      </section>
+      </section>)}
 
       {/* Quiet Institutional Footer */}
       <footer className="bg-[var(--site-dark)] text-slate-200">
@@ -1274,9 +1283,7 @@ export const PublicWebsiteView: React.FC = () => {
             <p className={`${headingFontClass} text-sm font-semibold text-white`}>
               {activeTenant.name}
             </p>
-            <p className="mt-1 text-slate-300">
-              {cfg.address} · {cfg.contactEmail}
-            </p>
+            {showContactFooter && <p className="mt-1 text-slate-300">{cfg.address} · {cfg.contactEmail}{cfg.contactPhone ?  ·  : ''}</p>}
           </div>
           <div className="flex flex-wrap items-center gap-3">
             <span className="font-mono text-slate-300">{resolvedUrl.displayHost}</span>
