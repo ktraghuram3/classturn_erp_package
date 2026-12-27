@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Check, Download, Printer, Search, Trash2, UserPlus, Wallet } from 'lucide-react';
 import { useErp } from '../../state/ErpContext';
+import { BulkImportButton } from '../BulkImportModal';
 import {
   EmploymentType,
   LeaveType,
@@ -785,6 +786,52 @@ export const Wing5HrPayroll: React.FC = () => {
                   </option>
                 ))}
               </select>
+              <BulkImportButton
+                buttonLabel="Import Staff"
+                title="Bulk Import Faculty & Staff Directory"
+                description="Upload Excel (.xlsx) or CSV of teaching and non-teaching employees."
+                templateBaseName={`${activeTenant.shortCode}_Staff_Directory`}
+                sheetName="Staff Directory"
+                columns={[
+                  { key: 'employeeCode', label: 'Employee Code', aliases: ['EmpCode', 'Code', 'ID'], required: true, example: 'EMP-201' },
+                  { key: 'fullName', label: 'Full Name', aliases: ['Name', 'StaffName'], required: true, example: 'Dr. Ramesh Kumar' },
+                  { key: 'staffGroup', label: 'Staff Group', aliases: ['Group', 'Category'], example: 'Teaching' },
+                  { key: 'designation', label: 'Designation', aliases: ['Role', 'Title'], example: 'Assistant Professor' },
+                  { key: 'deptCode', label: 'Department Code', aliases: ['Department', 'Dept'], example: state.departments[0]?.code ?? '' },
+                  { key: 'email', label: 'Email', example: 'ramesh@campus.edu' },
+                  { key: 'phone', label: 'Phone', example: '+91 98765 43210' },
+                  { key: 'basicSalary', label: 'Basic Salary', aliases: ['Basic', 'Salary'], example: '50000' },
+                ]}
+                validateRow={(r) => {
+                  if (!r.employeeCode || !r.fullName) return { ok: false, error: 'Employee Code and Full Name are required.' };
+                  const basic = Math.max(0, Number(r.basicSalary) || 35000);
+                  const matchedDept = state.departments.find((d) => d.code.toLowerCase() === r.deptCode.toLowerCase() || d.name.toLowerCase() === r.deptCode.toLowerCase());
+                  const validGroups = ['Teaching', 'Administration', 'Library', 'Labs', 'Hostel', 'Transport', 'Security', 'Maintenance'] as const;
+                  const staffGroup = (validGroups.find((g) => g.toLowerCase() === (r.staffGroup || 'Teaching').toLowerCase()) ?? 'Teaching') as (typeof validGroups)[number];
+                  return {
+                    ok: true,
+                    value: {
+                      employeeCode: r.employeeCode.toUpperCase(),
+                      fullName: r.fullName,
+                      departmentId: matchedDept?.id ?? '',
+                      staffGroup,
+                      employmentType: 'Regular' as const,
+                      designation: r.designation || 'Staff Member',
+                      joiningDate: new Date().toISOString().slice(0, 10),
+                      qualification: 'Verified',
+                      email: r.email || `${r.employeeCode.toLowerCase()}@${activeTenant.subdomain}`,
+                      phone: r.phone || `+${regionProfile.callingCode} 555 0100`,
+                      basicSalary: basic,
+                      da: Math.round(basic * 0.2),
+                      hra: Math.round(basic * 0.15),
+                      pf: Math.round(basic * 0.1),
+                      pt: Math.round(basic * 0.01),
+                      tds: Math.round(basic * 0.05),
+                    },
+                  };
+                }}
+                onImport={(rows) => { rows.forEach((row) => addEmployee(row)); return rows.length; }}
+              />
               <button
                 type="button"
                 onClick={() => handleExportStaff('csv')}
@@ -1112,6 +1159,20 @@ export const Wing5HrPayroll: React.FC = () => {
               >
                 <Download className="h-3.5 w-3.5" aria-hidden="true" />
                 Excel
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const rows = state.payrollRuns.filter((pr) => pr.month === payMonth).map((pr) => {
+                    const emp = state.employees.find((e) => e.id === pr.employeeId);
+                    return [emp?.employeeCode ?? pr.employeeId, emp?.fullName ?? '', emp?.designation ?? '', pr.month, pr.netSalary, `${activeTenant.shortCode} Salary ${pr.month}`];
+                  });
+                  exportTableCsv(`${activeTenant.shortCode}_Bank_Salary_Advice_${payMonth}`, ['Employee Code', 'Beneficiary Name', 'Designation', 'Month', 'Net Payable', 'Narration'], rows);
+                }}
+                className="inline-flex items-center gap-1 rounded-lg border border-[#167c73] bg-white px-2.5 py-1.5 text-xs font-medium text-[#167c73] hover:bg-[#f0f2f5] whitespace-nowrap"
+              >
+                <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                Bank Advice CSV
               </button>
               {(rolePermissions.canManageHr || rolePermissions.canManageFinance) && (
                 <>

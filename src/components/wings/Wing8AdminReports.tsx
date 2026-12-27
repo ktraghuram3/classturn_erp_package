@@ -9,6 +9,7 @@ import {
   ShieldCheck,
 } from 'lucide-react';
 import { useErp } from '../../state/ErpContext';
+import { BulkImportButton } from '../BulkImportModal';
 import {
   AccreditationFramework,
   CurrencyCode,
@@ -384,6 +385,25 @@ export const Wing8AdminReports: React.FC = () => {
               </p>
             </div>
             <div className="inline-flex items-center gap-1.5">
+              <BulkImportButton
+                buttonLabel="Import Excel/CSV"
+                title="Bulk Import Academic Holidays"
+                description="Upload Excel (.xlsx) or CSV with annual holidays and exam breaks."
+                templateBaseName={`${activeTenant.shortCode}_Holidays_Calendar`}
+                sheetName="Holidays"
+                columns={[
+                  { key: 'date', label: 'Date', required: true, example: '2026-08-15' },
+                  { key: 'title', label: 'Title', aliases: ['Holiday', 'Name'], required: true, example: 'Independence Day' },
+                  { key: 'kind', label: 'Type', aliases: ['Kind', 'Category'], example: 'PUBLIC' },
+                ]}
+                validateRow={(r) => {
+                  if (!r.date || !r.title) return { ok: false, error: 'Date and Title are required.' };
+                  const k = r.kind.toUpperCase();
+                  const kind: 'PUBLIC' | 'FESTIVAL' | 'ACADEMIC_BREAK' = k === 'FESTIVAL' ? 'FESTIVAL' : k === 'ACADEMIC_BREAK' ? 'ACADEMIC_BREAK' : 'PUBLIC';
+                  return { ok: true, value: { date: r.date, title: r.title, kind } };
+                }}
+                onImport={(rows) => { rows.forEach((row) => addHoliday(row)); return rows.length; }}
+              />
               <button
                 type="button"
                 onClick={() =>

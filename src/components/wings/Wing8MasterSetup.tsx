@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import {
   BookOpen,
   Building2,
+  Download,
   CheckCircle2,
   Plus,
   Rocket,
@@ -10,6 +11,8 @@ import {
   Wallet,
 } from 'lucide-react';
 import { useErp } from '../../state/ErpContext';
+import { BulkImportButton } from '../BulkImportModal';
+import { exportTableCsv, exportTableExcel } from '../../utils/tableExport';
 import { InstituteType, RegionCode, Subject } from '../../types/erp';
 import { REGION_PROFILES } from '../../utils/globalLocale';
 import { getInstituteTerminology } from '../../utils/instituteTerminology';
@@ -501,22 +504,93 @@ export const Wing8MasterSetup: React.FC = () => {
                   : 'Define fee categories and bill enrolled students in 1 click.'}
             </p>
           </div>
-          <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[#167c73]">
-            {subTab === 'UNITS' ? (
-              <Building2 className="h-4 w-4" aria-hidden="true" />
-            ) : subTab === 'SUBJECTS' ? (
-              <BookOpen className="h-4 w-4" aria-hidden="true" />
-            ) : (
-              <Wallet className="h-4 w-4" aria-hidden="true" />
+          <div className="flex flex-wrap items-center gap-2">
+            {subTab === 'UNITS' && (
+              <>
+                <BulkImportButton
+                  buttonLabel="Import Excel/CSV"
+                  title={`Bulk Import ${unitShortPlural}`}
+                  description="Upload Excel (.xlsx) or CSV to add multiple departments/classes at once."
+                  templateBaseName={`${activeTenant.shortCode}_Departments`}
+                  sheetName="Departments"
+                  columns={[
+                    { key: 'code', label: 'Code', aliases: ['DeptCode', 'BranchCode'], required: true, example: 'CSE' },
+                    { key: 'name', label: 'Name', aliases: ['Department', 'Branch'], required: true, example: 'Computer Science & Engineering' },
+                    { key: 'hodName', label: 'HOD / Head', aliases: ['HOD', 'Head'], example: 'Dr. A. Sharma' },
+                    { key: 'intake', label: 'Intake', aliases: ['Capacity', 'Seats'], example: '60' },
+                  ]}
+                  validateRow={(r) => {
+                    if (!r.code || !r.name) return { ok: false, error: 'Code and Name are required.' };
+                    return { ok: true, value: { code: r.code.toUpperCase(), name: r.name, hodName: r.hodName || 'Unassigned', intake: Math.max(1, Number(r.intake) || 60) } };
+                  }}
+                  onImport={(rows) => { rows.forEach((row) => addDepartment(row)); return rows.length; }}
+                />
+                <button type="button" onClick={() => exportTableCsv(`${activeTenant.shortCode}_Departments`, ['Code', 'Name', 'HOD', 'Intake'], state.departments.map((d) => [d.code, d.name, d.hodName, d.intake]))} className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"><Download className="h-3.5 w-3.5" aria-hidden="true" />CSV</button>
+                <button type="button" onClick={() => exportTableExcel(`${activeTenant.shortCode}_Departments`, 'Departments', ['Code', 'Name', 'HOD', 'Intake'], state.departments.map((d) => [d.code, d.name, d.hodName, d.intake]))} className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"><Download className="h-3.5 w-3.5" aria-hidden="true" />Excel</button>
+              </>
             )}
-            <span>
-              {subTab === 'UNITS'
-                ? `${state.departments.length} configured`
-                : subTab === 'SUBJECTS'
-                  ? `${state.subjects.length} subjects`
-                  : `${state.feeStructures.length} fee heads`}
+            {subTab === 'SUBJECTS' && (
+              <>
+                <BulkImportButton
+                  buttonLabel="Import Excel/CSV"
+                  title="Bulk Import Subjects / Courses"
+                  description="Upload Excel (.xlsx) or CSV of subjects mapped to department codes."
+                  templateBaseName={`${activeTenant.shortCode}_Subjects`}
+                  sheetName="Subjects"
+                  columns={[
+                    { key: 'code', label: 'Subject Code', aliases: ['Code'], required: true, example: 'CS301' },
+                    { key: 'name', label: 'Subject Name', aliases: ['Name', 'Title'], required: true, example: 'Data Structures' },
+                    { key: 'deptCode', label: 'Department Code', aliases: ['Dept', 'Branch', 'Department'], example: state.departments[0]?.code ?? 'CSE' },
+                    { key: 'semester', label: 'Semester', aliases: ['Term', 'Year'], example: '3' },
+                    { key: 'subjectType', label: 'Type', aliases: ['Kind'], example: 'THEORY' },
+                    { key: 'credits', label: 'Credits', example: '4' },
+                  ]}
+                  validateRow={(r) => {
+                    if (!r.code || !r.name) return { ok: false, error: 'Subject Code and Name are required.' };
+                    const matchedDept = state.departments.find((d) => d.code.toLowerCase() === r.deptCode.toLowerCase() || d.name.toLowerCase() === r.deptCode.toLowerCase()) ?? state.departments[0];
+                    if (!matchedDept) return { ok: false, error: 'Create at least one department first.' };
+                    const stRaw = r.subjectType.toUpperCase();
+                    const subjectType: 'THEORY' | 'LAB' | 'PROJECT' = stRaw === 'LAB' ? 'LAB' : stRaw === 'PROJECT' ? 'PROJECT' : 'THEORY';
+                    return { ok: true, value: { departmentId: matchedDept.id, code: r.code.toUpperCase(), name: r.name, semester: Math.max(1, Number(r.semester) || 1), subjectType, credits: Math.max(1, Number(r.credits) || 3), facultyId: state.employees[0]?.id ?? '', syllabusProgressPct: 0 } };
+                  }}
+                  onImport={(rows) => { rows.forEach((row) => addSubject(row)); return rows.length; }}
+                />
+                <button type="button" onClick={() => exportTableCsv(`${activeTenant.shortCode}_Subjects`, ['Code', 'Name', 'Department', 'Semester', 'Type', 'Credits'], state.subjects.map((s) => [s.code, s.name, state.departments.find((d) => d.id === s.departmentId)?.code ?? '', s.semester, s.subjectType, s.credits]))} className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"><Download className="h-3.5 w-3.5" aria-hidden="true" />CSV</button>
+                <button type="button" onClick={() => exportTableExcel(`${activeTenant.shortCode}_Subjects`, 'Subjects', ['Code', 'Name', 'Department', 'Semester', 'Type', 'Credits'], state.subjects.map((s) => [s.code, s.name, state.departments.find((d) => d.id === s.departmentId)?.code ?? '', s.semester, s.subjectType, s.credits]))} className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"><Download className="h-3.5 w-3.5" aria-hidden="true" />Excel</button>
+              </>
+            )}
+            {subTab === 'FEES' && (
+              <>
+                <BulkImportButton
+                  buttonLabel="Import Excel/CSV"
+                  title="Bulk Import Fee Structures"
+                  description="Upload Excel (.xlsx) or CSV of fee categories, amounts, and due dates."
+                  templateBaseName={`${activeTenant.shortCode}_Fee_Structures`}
+                  sheetName="Fee Structures"
+                  columns={[
+                    { key: 'deptCode', label: 'Department Code', aliases: ['Dept', 'Department', 'Branch'], example: state.departments[0]?.code ?? 'ALL' },
+                    { key: 'feeCategory', label: 'Fee Category', aliases: ['Category', 'FeeHead', 'Name'], required: true, example: 'Tuition Fee' },
+                    { key: 'amount', label: 'Amount', required: true, example: '45000' },
+                    { key: 'dueDate', label: 'Due Date', example: '2027-01-31' },
+                    { key: 'lateFinePerDay', label: 'Late Fine/Day', aliases: ['LateFine'], example: '50' },
+                  ]}
+                  validateRow={(r) => {
+                    const amt = Number(r.amount);
+                    if (!r.feeCategory || !Number.isFinite(amt) || amt <= 0) return { ok: false, error: 'Fee Category and positive Amount are required.' };
+                    const matchedDept = r.deptCode.toUpperCase() === 'ALL' ? 'ALL' : (state.departments.find((d) => d.code.toLowerCase() === r.deptCode.toLowerCase())?.id ?? 'ALL');
+                    return { ok: true, value: { departmentId: matchedDept, feeCategory: r.feeCategory, amount: amt, dueDate: r.dueDate || '2027-01-31', lateFinePerDay: Math.max(0, Number(r.lateFinePerDay) || 0) } };
+                  }}
+                  onImport={(rows) => { rows.forEach((row) => addFeeStructure(row)); return rows.length; }}
+                />
+                <button type="button" onClick={() => exportTableCsv(`${activeTenant.shortCode}_Fee_Structures`, ['Department', 'Category', 'Amount', 'Due Date', 'Late Fine/Day'], state.feeStructures.map((f) => [f.departmentId === 'ALL' ? 'ALL' : (state.departments.find((d) => d.id === f.departmentId)?.code ?? f.departmentId), f.feeCategory, f.amount, f.dueDate, f.lateFinePerDay]))} className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"><Download className="h-3.5 w-3.5" aria-hidden="true" />CSV</button>
+                <button type="button" onClick={() => exportTableExcel(`${activeTenant.shortCode}_Fee_Structures`, 'Fee Structures', ['Department', 'Category', 'Amount', 'Due Date', 'Late Fine/Day'], state.feeStructures.map((f) => [f.departmentId === 'ALL' ? 'ALL' : (state.departments.find((d) => d.id === f.departmentId)?.code ?? f.departmentId), f.feeCategory, f.amount, f.dueDate, f.lateFinePerDay]))} className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"><Download className="h-3.5 w-3.5" aria-hidden="true" />Excel</button>
+              </>
+            )}
+            <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[#167c73]">
+              {subTab === 'UNITS' ? <Building2 className="h-4 w-4" aria-hidden="true" /> : subTab === 'SUBJECTS' ? <BookOpen className="h-4 w-4" aria-hidden="true" /> : <Wallet className="h-4 w-4" aria-hidden="true" />}
+              <span>{subTab === 'UNITS' ? `${state.departments.length} configured` : subTab === 'SUBJECTS' ? `${state.subjects.length} subjects` : `${state.feeStructures.length} fee heads`}</span>
             </span>
-          </span>
+          </div>
         </div>
 
         {/* SUB-TAB 1: UNITS / BRANCHES / GRADES */}
