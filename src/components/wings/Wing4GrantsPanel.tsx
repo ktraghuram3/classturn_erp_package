@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { Award, CheckCircle2, Download, Plus } from 'lucide-react';
 import { useErp } from '../../state/ErpContext';
+import { BulkImportButton } from '../BulkImportModal';
 import { ScholarshipGrant } from '../../types/erp';
 import { exportTableCsv, exportTableExcel } from '../../utils/tableExport';
 
@@ -223,7 +224,34 @@ export const Wing4GrantsPanel: React.FC = () => {
             Scholarships and Grants Register ({state.scholarships.length})
           </h2>
           <div className="flex items-center gap-2">
-            <button
+            <BulkImportButton
+                buttonLabel="Import Grants"
+                title="Bulk Import Scholarships & Grants"
+                description="Upload Excel (.xlsx) or CSV sanction list mapped to student Roll Numbers."
+                templateBaseName={`${activeTenant.shortCode}_Scholarships_Grants`}
+                sheetName="Scholarships"
+                columns={[
+                  { key: 'rollNo', label: 'Roll No', aliases: ['PIN', 'StudentId', 'RollNumber'], required: true, example: state.students[0]?.pinOrRollNo ?? '23001-CM-001' },
+                  { key: 'schemeName', label: 'Scheme Name', aliases: ['Scheme', 'Scholarship'], required: true, example: 'State Merit Scholarship' },
+                  { key: 'grantType', label: 'Grant Type', aliases: ['Type'], example: 'GOVERNMENT' },
+                  { key: 'applicationNo', label: 'Application No', aliases: ['RefNo'], example: 'AID-2026-501' },
+                  { key: 'amount', label: 'Amount', required: true, example: '15000' },
+                  { key: 'status', label: 'Status', example: 'APPROVED' },
+                ]}
+                validateRow={(r, rowNum) => {
+                  const stu = state.students.find((s) => s.pinOrRollNo.toLowerCase() === r.rollNo.toLowerCase());
+                  if (!stu) return { ok: false, error: `Unknown Roll No "${r.rollNo}".` };
+                  const amt = Number(r.amount);
+                  if (!r.schemeName || !Number.isFinite(amt) || amt <= 0) return { ok: false, error: 'Scheme Name and positive Amount are required.' };
+                  const gTypes = ['GOVERNMENT', 'MERIT', 'FEE_WAIVER', 'RESEARCH_GRANT'] as const;
+                  const gt = (gTypes.find((g) => g === r.grantType.toUpperCase()) ?? 'GOVERNMENT') as (typeof gTypes)[number];
+                  const statuses = ['APPLIED', 'VERIFIED', 'APPROVED', 'DISBURSED'] as const;
+                  const st = (statuses.find((s) => s === r.status.toUpperCase()) ?? 'APPLIED') as (typeof statuses)[number];
+                  return { ok: true, value: { studentId: stu.id, schemeName: r.schemeName, grantType: gt, applicationNo: r.applicationNo || `AID-${new Date().getFullYear()}-${rowNum}`, amount: amt, status: st, academicYear: activeTenant.academicYear } };
+                }}
+                onImport={(rows) => { rows.forEach((row) => addScholarship(row)); return rows.length; }}
+              />
+              <button
               type="button"
               onClick={() => handleExportGrants('csv')}
               className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap"

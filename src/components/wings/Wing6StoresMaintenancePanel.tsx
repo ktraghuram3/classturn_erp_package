@@ -11,6 +11,7 @@ import {
   Wrench,
 } from 'lucide-react';
 import { useErp } from '../../state/ErpContext';
+import { BulkImportButton } from '../BulkImportModal';
 import {
   CampusAsset,
   MaterialIndent,
@@ -784,7 +785,28 @@ export const Wing6StoresMaintenancePanel: React.FC<Props> = ({ activeTab, onNavi
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="text-xs font-semibold text-slate-800">Saved Vendors</div>
                   <div className="inline-flex items-center gap-1.5">
-                    <button
+                    <BulkImportButton
+                          buttonLabel="Import Vendors"
+                          title="Bulk Import Approved Vendors"
+                          description="Upload Excel (.xlsx) or CSV of approved suppliers and service contractors."
+                          templateBaseName={`${activeTenant.shortCode}_Vendors`}
+                          sheetName="Vendors"
+                          columns={[
+                            { key: 'name', label: 'Vendor Name', aliases: ['Name', 'Supplier'], required: true, example: 'Apex Lab Instruments' },
+                            { key: 'category', label: 'Category', example: 'Lab Equipment' },
+                            { key: 'phone', label: 'Phone', aliases: ['Mobile'], required: true, example: '+91 98480 12345' },
+                            { key: 'taxId', label: 'Tax ID / GSTIN', aliases: ['GSTIN', 'TaxId'], example: '' },
+                            { key: 'city', label: 'City', example: activeTenant.city },
+                          ]}
+                          validateRow={(r) => {
+                            if (!r.name || !r.phone) return { ok: false, error: 'Vendor Name and Phone are required.' };
+                            const vCats = ['Stationery', 'Lab Equipment', 'IT & Computers', 'Electrical & Plumbing', 'Furniture', 'General'] as const;
+                            const cat = (vCats.find((c) => c.toLowerCase() === (r.category || '').toLowerCase()) ?? 'General') as (typeof vCats)[number];
+                            return { ok: true, value: { name: r.name, category: cat, phone: r.phone, taxId: r.taxId || undefined, city: r.city || activeTenant.city } };
+                          }}
+                          onImport={(rows) => { rows.forEach((row) => addVendor(row)); return rows.length; }}
+                        />
+                        <button
                       type="button"
                       onClick={() =>
                         exportTableCsv(
@@ -1256,7 +1278,32 @@ export const Wing6StoresMaintenancePanel: React.FC<Props> = ({ activeTab, onNavi
               </p>
             </div>
             <div className="inline-flex items-center gap-1.5">
-              <button
+              <BulkImportButton
+                  buttonLabel="Import Assets"
+                  title="Bulk Import Campus Assets Register"
+                  description="Upload Excel (.xlsx) or CSV of computers, lab instruments, projectors, and furniture."
+                  templateBaseName={`${activeTenant.shortCode}_Campus_Assets`}
+                  sheetName="Campus Assets"
+                  columns={[
+                    { key: 'assetTag', label: 'Asset Tag', aliases: ['Tag', 'Code'], example: 'AST-CSE-01' },
+                    { key: 'name', label: 'Asset Name', aliases: ['Name', 'Item'], required: true, example: 'Dell OptiPlex Workstation' },
+                    { key: 'category', label: 'Category', example: 'Computer' },
+                    { key: 'location', label: 'Location', aliases: ['Room', 'Lab'], required: true, example: 'CSE Lab 1' },
+                    { key: 'deptCode', label: 'Department Code', aliases: ['Department', 'Dept'], example: state.departments[0]?.code ?? '' },
+                    { key: 'purchaseCost', label: 'Purchase Cost', aliases: ['Cost', 'Price'], example: '55000' },
+                    { key: 'warrantyUntil', label: 'Warranty Until', aliases: ['Warranty'], example: '2028-12-31' },
+                    { key: 'amcVendor', label: 'AMC Vendor', aliases: ['Vendor'], example: '' },
+                  ]}
+                  validateRow={(r) => {
+                    if (!r.name || !r.location) return { ok: false, error: 'Asset Name and Location are required.' };
+                    const aCats = ['Computer', 'Lab Equipment', 'Projector', 'AC / Electrical', 'Furniture', 'Generator / Lift', 'Other'] as const;
+                    const cat = (aCats.find((c) => c.toLowerCase() === (r.category || '').toLowerCase()) ?? 'Other') as (typeof aCats)[number];
+                    const dept = state.departments.find((d) => d.code.toLowerCase() === r.deptCode.toLowerCase()) ?? state.departments[0];
+                    return { ok: true, value: { assetTag: r.assetTag || undefined, name: r.name, category: cat, location: r.location, departmentId: dept?.id ?? 'dept-cse', purchaseDate: new Date().toISOString().slice(0, 10), purchaseCost: Math.max(0, Number(r.purchaseCost) || 0), warrantyUntil: r.warrantyUntil || '2028-12-31', amcVendor: r.amcVendor || undefined, status: 'WORKING' as const } };
+                  }}
+                  onImport={(rows) => { rows.forEach((row) => addCampusAsset(row)); return rows.length; }}
+                />
+                <button
                 type="button"
                 onClick={() =>
                   exportTableCsv(

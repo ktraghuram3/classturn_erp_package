@@ -16,6 +16,8 @@ import {
   X,
 } from 'lucide-react';
 import { useErp } from '../../state/ErpContext';
+import { BulkImportButton } from '../BulkImportModal';
+import { buildParsedCsvText, parseSpreadsheetFile } from '../../utils/bulkSpreadsheetImport';
 import { PaymentMode, ReceiptProof } from '../../types/erp';
 import { BankReconciliationResult } from '../../utils/antiFraudGuards';
 import {
@@ -1121,17 +1123,20 @@ export const Wing4Finance: React.FC = () => {
                 </div>
                 <div className="flex items-center gap-2">
                   <label className="cursor-pointer rounded-md border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50">
-                    Upload Bank CSV
+                    Upload Bank Excel/CSV
                     <input
                       type="file"
-                      accept=".csv,text/csv"
+                      accept=".xlsx,.xls,.csv,text/csv"
                       className="sr-only"
-                      onChange={(e) => {
+                      onChange={async (e) => {
                         const file = e.target.files?.[0];
                         if (!file) return;
-                        const reader = new FileReader();
-                        reader.onload = () => setBankCsvText(String(reader.result ?? ''));
-                        reader.readAsText(file);
+                        try {
+                          const parsed = await parseSpreadsheetFile(file);
+                          setBankCsvText(buildParsedCsvText(parsed));
+                        } catch {
+                          setBankCsvText(await file.text());
+                        }
                         e.target.value = '';
                       }}
                     />
@@ -1471,6 +1476,28 @@ export const Wing4Finance: React.FC = () => {
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 px-5 py-4">
               <h2 className="text-base font-semibold text-slate-900">Daily Cashbook</h2>
               <div className="flex items-center gap-2">
+                <BulkImportButton
+                  buttonLabel="Import Expenses"
+                  title="Bulk Import Cashbook Expenses"
+                  description="Upload Excel (.xlsx) or CSV of institute expense vouchers."
+                  templateBaseName={`${activeTenant.shortCode}_Cashbook_Expenses`}
+                  sheetName="Cashbook Expenses"
+                  columns={[
+                    { key: 'voucherNo', label: 'Voucher No', aliases: ['Voucher', 'RefNo'], example: 'VCH-2026-301' },
+                    { key: 'expenseDate', label: 'Date', aliases: ['ExpenseDate'], example: new Date().toISOString().slice(0, 10) },
+                    { key: 'category', label: 'Category', aliases: ['Head'], example: 'Electricity' },
+                    { key: 'vendorName', label: 'Vendor Name', aliases: ['Vendor', 'Payee'], required: true, example: 'State Power Utility' },
+                    { key: 'amount', label: 'Amount', required: true, example: '12500' },
+                  ]}
+                  validateRow={(r, rowNum) => {
+                    const amt = Number(r.amount);
+                    if (!r.vendorName || !Number.isFinite(amt) || amt <= 0) return { ok: false, error: 'Vendor Name and positive Amount are required.' };
+                    const validCats = ['Electricity', 'Lab Equipment', 'Maintenance', 'Stationery', 'Hostel Mess'] as const;
+                    const cat = (validCats.find((c) => c.toLowerCase() === (r.category || '').toLowerCase()) ?? 'Maintenance') as (typeof validCats)[number];
+                    return { ok: true, value: { voucherNo: r.voucherNo || `VCH-${Date.now().toString().slice(-4)}-${rowNum}`, category: cat, vendorName: r.vendorName, amount: amt, expenseDate: r.expenseDate || new Date().toISOString().slice(0, 10) } };
+                  }}
+                  onImport={(rows) => { rows.forEach((row) => addLedgerExpense(row)); return rows.length; }}
+                />
                 <button
                   type="button"
                   onClick={() => handleExportExpenses('csv')}

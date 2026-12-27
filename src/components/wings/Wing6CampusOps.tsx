@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Download, Plus, Printer, Search } from 'lucide-react';
 import { useErp } from '../../state/ErpContext';
+import { BulkImportButton } from '../BulkImportModal';
 import { BusLog, ReceiptProof, StoreInventoryItem } from '../../types/erp';
 import { exportTableCsv, exportTableExcel } from '../../utils/tableExport';
 import { PaginationBar } from '../PaginationBar';
@@ -500,7 +501,26 @@ export const Wing6CampusOps: React.FC = () => {
                   )}
                 </>
               )}
-              <button
+              <BulkImportButton
+                  buttonLabel="Import Books"
+                  title="Bulk Import Library Book Catalogue"
+                  description="Upload Excel (.xlsx) or CSV of library books with ISBN, author, barcode, and rack."
+                  templateBaseName={`${activeTenant.shortCode}_Library_Books`}
+                  sheetName="Library Books"
+                  columns={[
+                    { key: 'title', label: 'Title', aliases: ['BookTitle', 'Name'], required: true, example: 'Introduction to Algorithms' },
+                    { key: 'author', label: 'Author', example: 'Thomas H. Cormen' },
+                    { key: 'isbn', label: 'ISBN', example: '978-0262046305' },
+                    { key: 'barcode', label: 'Barcode', aliases: ['AccNo'], example: 'LIB-501' },
+                    { key: 'rackLocation', label: 'Rack Location', aliases: ['Rack', 'Shelf'], example: 'Rack A-2' },
+                  ]}
+                  validateRow={(r, rowNum) => {
+                    if (!r.title) return { ok: false, error: 'Book Title is required.' };
+                    return { ok: true, value: { title: r.title, author: r.author || 'Institute Reference', isbn: r.isbn || `978-0-${Date.now().toString().slice(-6)}-${rowNum}`, barcode: r.barcode || `LIB-${state.libraryBooks.length + 100 + rowNum}`, rackLocation: r.rackLocation || 'Rack A-1' } };
+                  }}
+                  onImport={(rows) => { rows.forEach((row) => addLibraryBook(row)); return rows.length; }}
+                />
+                <button
                 type="button"
                 onClick={() =>
                   exportTableCsv(
@@ -759,7 +779,26 @@ export const Wing6CampusOps: React.FC = () => {
                   </button>
                 ))}
               </div>
-              <button
+              <BulkImportButton
+                  buttonLabel="Import Rooms"
+                  title="Bulk Import Hostel Rooms"
+                  description="Upload Excel (.xlsx) or CSV of hostel blocks, room numbers, capacities, and mess fees."
+                  templateBaseName={`${activeTenant.shortCode}_Hostel_Rooms`}
+                  sheetName="Hostel Rooms"
+                  columns={[
+                    { key: 'blockName', label: 'Block Name', aliases: ['Block', 'Hostel'], required: true, example: 'North Block A' },
+                    { key: 'roomNo', label: 'Room No', aliases: ['Room'], required: true, example: 'A-101' },
+                    { key: 'capacity', label: 'Capacity', aliases: ['Beds'], example: '3' },
+                    { key: 'wardenName', label: 'Warden', example: state.employees[0]?.fullName ?? 'Hostel Warden' },
+                    { key: 'monthlyMessFee', label: 'Monthly Mess Fee', aliases: ['MessFee', 'Fee'], example: '3500' },
+                  ]}
+                  validateRow={(r) => {
+                    if (!r.blockName || !r.roomNo) return { ok: false, error: 'Block Name and Room No are required.' };
+                    return { ok: true, value: { blockName: r.blockName, roomNo: r.roomNo, capacity: Math.max(1, Number(r.capacity) || 3), wardenName: r.wardenName || state.employees[0]?.fullName || 'Hostel Warden', monthlyMessFee: Math.max(0, Number(r.monthlyMessFee) || 0) } };
+                  }}
+                  onImport={(rows) => { rows.forEach((row) => addHostelRoom(row)); return rows.length; }}
+                />
+                <button
                 type="button"
                 onClick={() => {
                   if (hostelView === 'ROOMS') {
@@ -1361,7 +1400,28 @@ export const Wing6CampusOps: React.FC = () => {
                   </button>
                 ))}
               </div>
-              <button
+              <BulkImportButton
+                  buttonLabel="Import Routes"
+                  title="Bulk Import Campus Transport Routes"
+                  description="Upload Excel (.xlsx) or CSV of bus routes, vehicle numbers, drivers, and stops (comma-separated)."
+                  templateBaseName={`${activeTenant.shortCode}_Bus_Routes`}
+                  sheetName="Bus Routes"
+                  columns={[
+                    { key: 'routeName', label: 'Route Name', aliases: ['Route'], required: true, example: 'Route 1 - City Center' },
+                    { key: 'vehicleNo', label: 'Vehicle No', aliases: ['BusNo', 'Vehicle'], example: 'AP-09-BUS-101' },
+                    { key: 'driverName', label: 'Driver Name', aliases: ['Driver'], example: 'Sri Ravi Kumar' },
+                    { key: 'driverPhone', label: 'Driver Phone', aliases: ['Phone'], example: '+91 98765 11111' },
+                    { key: 'capacity', label: 'Capacity', aliases: ['Seats'], example: '48' },
+                    { key: 'stops', label: 'Stops (comma separated)', aliases: ['Stops'], example: 'City Center, Railway Station, Main Gate' },
+                  ]}
+                  validateRow={(r) => {
+                    if (!r.routeName) return { ok: false, error: 'Route Name is required.' };
+                    const stops = r.stops ? r.stops.split(/[,;|]/).map((s) => s.trim()).filter(Boolean) : ['City Center', 'Main Campus'];
+                    return { ok: true, value: { routeName: r.routeName, vehicleNo: r.vehicleNo || 'BUS-01', driverName: r.driverName || 'Assigned Driver', driverPhone: r.driverPhone || `+${regionProfile.callingCode} 555 0199`, capacity: Math.max(1, Number(r.capacity) || 48), stops } };
+                  }}
+                  onImport={(rows) => { rows.forEach((row) => addTransportRoute(row)); return rows.length; }}
+                />
+                <button
                 type="button"
                 onClick={() => {
                   if (busView === 'ROUTES') {
@@ -1884,7 +1944,29 @@ export const Wing6CampusOps: React.FC = () => {
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 px-5 py-4">
             <h2 className="text-base font-semibold text-slate-900">Stores Stock Register</h2>
             <div className="inline-flex items-center gap-1.5">
-              <button
+              <BulkImportButton
+                  buttonLabel="Import Stock"
+                  title="Bulk Import Store Inventory Items"
+                  description="Upload Excel (.xlsx) or CSV of consumables, lab reagents, and spare parts."
+                  templateBaseName={`${activeTenant.shortCode}_Stores_Stock`}
+                  sheetName="Stores Stock"
+                  columns={[
+                    { key: 'itemCode', label: 'Item Code', aliases: ['Code'], example: 'STR-201' },
+                    { key: 'name', label: 'Item Name', aliases: ['Name', 'Item'], required: true, example: 'A4 Copier Paper Ream' },
+                    { key: 'category', label: 'Category', example: 'Stationery' },
+                    { key: 'quantityInStock', label: 'Quantity', aliases: ['Stock', 'Qty'], example: '50' },
+                    { key: 'reorderLevel', label: 'Reorder Level', aliases: ['Reorder'], example: '10' },
+                    { key: 'unitPrice', label: 'Unit Price', aliases: ['Price', 'Rate'], example: '320' },
+                  ]}
+                  validateRow={(r, rowNum) => {
+                    if (!r.name) return { ok: false, error: 'Item Name is required.' };
+                    const cats = ['Stationery', 'Lab Chemical', 'Electronics', 'Furniture', 'Cleaning', 'Sports', 'General'] as const;
+                    const cat = (cats.find((c) => c.toLowerCase() === (r.category || '').toLowerCase()) ?? 'General') as (typeof cats)[number];
+                    return { ok: true, value: { itemCode: r.itemCode || `STR-${state.storeItems.length + 100 + rowNum}`, name: r.name, category: cat, quantityInStock: Math.max(0, Number(r.quantityInStock) || 0), reorderLevel: Math.max(0, Number(r.reorderLevel) || 5), unitPrice: Math.max(0, Number(r.unitPrice) || 0) } };
+                  }}
+                  onImport={(rows) => { rows.forEach((row) => addStoreItem(row)); return rows.length; }}
+                />
+                <button
                 type="button"
                 onClick={() =>
                   exportTableCsv(
