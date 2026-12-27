@@ -255,23 +255,38 @@ export const PublicWebsiteView: React.FC = () => {
         </div>
       )}
 
-      {cfg.customAnnouncement?.trim() && (<div className="bg-[var(--site-primary)] text-[var(--site-primary-ink)] text-xs font-medium"><div className="mx-auto max-w-[1280px] px-4 py-2 text-center sm:px-6 lg:px-8">{cfg.customAnnouncement}</div></div>)}
+      {cfg.customAnnouncement?.trim() && (
+        <div className="bg-[var(--site-primary)] text-[var(--site-primary-ink)] text-xs font-medium">
+          <div className="mx-auto max-w-[1280px] px-4 py-2 text-center sm:px-6 lg:px-8">
+            {cfg.customAnnouncement}
+          </div>
+        </div>
+      )}
+
       {/* Clean 3-Zone Top Bar */}
       <header className="sticky top-0 z-30 border-b border-slate-200 bg-white/95 backdrop-blur-xs">
         <div className="mx-auto flex h-16 max-w-[1280px] items-center justify-between gap-8 px-4 sm:px-6 lg:px-8">
           <div className="flex items-center gap-3 min-w-0 shrink-0">
-            <span
-              aria-hidden="true"
-              className={`flex h-9 w-9 shrink-0 items-center justify-center font-bold site-btn-primary ${
-                isUniversity
-                  ? 'rounded-full font-serif text-sm tracking-wide'
-                  : isSchool
-                    ? 'rounded-xl font-display text-sm'
-                    : 'rounded-lg font-display text-sm'
-              }`}
-            >
-              {activeTenant.shortCode.slice(0, 2)}
-            </span>
+            {cfg.customLogoUrl?.trim() ? (
+              <img
+                src={cfg.customLogoUrl}
+                alt={`${activeTenant.name} logo`}
+                className="h-9 w-9 shrink-0 rounded-lg border border-slate-200 bg-white object-contain p-0.5"
+              />
+            ) : (
+              <span
+                aria-hidden="true"
+                className={`flex h-9 w-9 shrink-0 items-center justify-center font-bold site-btn-primary ${
+                  isUniversity
+                    ? 'rounded-full font-serif text-sm tracking-wide'
+                    : isSchool
+                      ? 'rounded-xl font-display text-sm'
+                      : 'rounded-lg font-display text-sm'
+                }`}
+              >
+                {activeTenant.shortCode.slice(0, 2)}
+              </span>
+            )}
             <span
               className={`${headingFontClass} text-base font-bold tracking-tight text-slate-900 whitespace-nowrap truncate max-w-[260px]`}
             >
@@ -283,12 +298,36 @@ export const PublicWebsiteView: React.FC = () => {
             aria-label="Public Website Navigation"
             className="hidden md:flex items-center gap-6 text-sm font-medium text-slate-600"
           >
-            {showAbout && <a href="#about" className="hover:text-slate-900 whitespace-nowrap shrink-0">About</a>}
-            {showPrograms && <a href="#programs" className="hover:text-slate-900 whitespace-nowrap shrink-0">{isSchool ? 'Grades' : isAcademy ? 'Batches' : 'Programs'}</a>}
-            {showGallery && galleryImages.length > 0 && <a href="#gallery" className="hover:text-slate-900 whitespace-nowrap shrink-0">Gallery</a>}
-            {showFaculty && <a href="#faculty" className="hover:text-slate-900 whitespace-nowrap shrink-0">{isSchool ? 'Teachers' : isAcademy ? 'Mentors' : 'Faculty'}</a>}
-            {showVerifyPortal && <a href="#verify" className="hover:text-slate-900 whitespace-nowrap shrink-0">Verify</a>}
-            {cfg.admissionsOpen && <a href="#apply" className="hover:text-slate-900 whitespace-nowrap shrink-0">{isAcademy ? 'Counseling' : 'Apply'}</a>}
+            {showAbout && (
+              <a href="#about" className="hover:text-slate-900 whitespace-nowrap shrink-0">
+                About
+              </a>
+            )}
+            {showPrograms && (
+              <a href="#programs" className="hover:text-slate-900 whitespace-nowrap shrink-0">
+                {isSchool ? 'Grades' : isAcademy ? 'Batches' : 'Programs'}
+              </a>
+            )}
+            {showGallery && galleryImages.length > 0 && (
+              <a href="#gallery" className="hover:text-slate-900 whitespace-nowrap shrink-0">
+                Gallery
+              </a>
+            )}
+            {showFaculty && (
+              <a href="#faculty" className="hover:text-slate-900 whitespace-nowrap shrink-0">
+                {isSchool ? 'Teachers' : isAcademy ? 'Mentors' : 'Faculty'}
+              </a>
+            )}
+            {showVerifyPortal && (
+              <a href="#verify" className="hover:text-slate-900 whitespace-nowrap shrink-0">
+                Verify
+              </a>
+            )}
+            {cfg.admissionsOpen && (
+              <a href="#apply" className="hover:text-slate-900 whitespace-nowrap shrink-0">
+                {isAcademy ? 'Counseling' : 'Apply'}
+              </a>
+            )}
           </nav>
 
           <div className="flex items-center gap-2.5 shrink-0">
@@ -776,9 +815,8 @@ export const PublicWebsiteView: React.FC = () => {
             </div>
           </div>
         </div>
-      </section>
+      </section>)}
 
-      )}
       {/* About Section with Secondary Visual */}
       {showAbout && (<section id="about" className="border-y border-slate-200 bg-white">
         <div className="mx-auto grid max-w-[1280px] grid-cols-1 items-center gap-10 px-4 py-14 sm:px-6 lg:grid-cols-12 lg:px-8">
@@ -831,11 +869,26 @@ export const PublicWebsiteView: React.FC = () => {
             </div>
           </div>
         </div>
-      </section>
+      </section>)}
+
+      {showGallery && galleryImages.length > 0 && (
+        <section id="gallery" className="mx-auto max-w-[1280px] px-4 py-14 sm:px-6 lg:px-8 space-y-6">
+          <div>
+            <p className="text-xs font-semibold uppercase tracking-wider text-[var(--site-primary)]">Campus Life</p>
+            <h2 className={`${headingFontClass} mt-1 text-2xl font-bold text-slate-900`}>Campus Photo Gallery</h2>
+          </div>
+          <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
+            {galleryImages.map((item) => (
+              <figure key={item.id} className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-2xs">
+                <img src={item.url} alt={item.caption} className="h-52 w-full object-cover" />
+                {item.caption && <figcaption className="px-4 py-2.5 text-xs font-medium text-slate-700">{item.caption}</figcaption>}
+              </figure>
+            ))}
+          </div>
+        </section>
+      )}
 
       {/* Programs / Grades / Batches & Public Fee Summary */}
-      )}
-      {showGallery && galleryImages.length > 0 && (<section id="gallery" className="mx-auto max-w-[1280px] px-4 py-14 sm:px-6 lg:px-8 space-y-6"><div><p className="text-xs font-semibold uppercase tracking-wider text-[var(--site-primary)]">Campus Life</p><h2 className={${headingFontClass} mt-1 text-2xl font-bold text-slate-900}>Campus Photo Gallery</h2></div><div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">{galleryImages.map((item) => (<figure key={item.id} className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-2xs"><img src={item.url} alt={item.caption} className="h-52 w-full object-cover" />{item.caption && <figcaption className="px-4 py-2.5 text-xs font-medium text-slate-700">{item.caption}</figcaption>}</figure>))}</div></section>)}
       {showPrograms && (<section id="programs" className="mx-auto max-w-[1280px] px-4 py-14 sm:px-6 lg:px-8 space-y-6">
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div>
@@ -892,10 +945,9 @@ export const PublicWebsiteView: React.FC = () => {
             })}
           </div>
         )}
-      </section>
+      </section>)}
 
       {/* Public Faculty / Teachers / Mentors Directory */}
-      )}
       {showFaculty && (<section id="faculty" className="border-y border-slate-200 bg-white">
         <div className="mx-auto max-w-[1280px] px-4 py-14 sm:px-6 lg:px-8 space-y-6">
           <div>
@@ -936,9 +988,8 @@ export const PublicWebsiteView: React.FC = () => {
             </div>
           )}
         </div>
-      </section>
+      </section>)}
 
-      )}
       {/* Placements, Campus Events & Governance Committees */}
       {(cfg.showPlacements || showEvents || showCommittees || cfg.showPublicTenders) && (<section
         id="governance"
@@ -1057,6 +1108,7 @@ export const PublicWebsiteView: React.FC = () => {
           )}
         </div>)}
       </section>)}
+
       {/* Instant Certificate & Transcript Verification + Online Admissions Enquiry */}
       {(showVerifyPortal || cfg.admissionsOpen) && (<section className="border-t border-slate-200 bg-white">
         <div className="mx-auto grid max-w-[1280px] grid-cols-1 gap-10 px-4 py-14 sm:px-6 lg:grid-cols-12 lg:px-8">
@@ -1283,7 +1335,11 @@ export const PublicWebsiteView: React.FC = () => {
             <p className={`${headingFontClass} text-sm font-semibold text-white`}>
               {activeTenant.name}
             </p>
-            {showContactFooter && <p className="mt-1 text-slate-300">{cfg.address} · {cfg.contactEmail}{cfg.contactPhone ?  ·  : ''}</p>}
+            {showContactFooter && (
+              <p className="mt-1 text-slate-300">
+                {cfg.address} · {cfg.contactEmail}{cfg.contactPhone ? ` · ${cfg.contactPhone}` : ''}
+              </p>
+            )}
           </div>
           <div className="flex flex-wrap items-center gap-3">
             <span className="font-mono text-slate-300">{resolvedUrl.displayHost}</span>
