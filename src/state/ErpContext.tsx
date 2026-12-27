@@ -10,7 +10,7 @@ import {
   updateProfile,
   type User,
 } from 'firebase/auth';
-import { auth, getGoogleAccessToken, googleProvider, setGoogleAccessToken } from '../firebase';
+import { auth, getGoogleAccessToken, googleDriveProvider, googleProvider, setGoogleAccessToken } from '../firebase';
 import {
   CloudMemberInvite,
   createCloudMemberInvite,
@@ -210,7 +210,7 @@ interface ErpContextValue {
   cloudInstituteId: string | null;
   cloudServerRole: UserRoleName | null;
   cloudInvites: CloudMemberInvite[];
-  signInWithGoogle: () => Promise<string | null>;
+  signInWithGoogle: (options?: { includeDrive?: boolean }) => Promise<string | null>;
   registerInstituteWithGoogle: (input: {
     instituteName: string;
     shortCode: string;
@@ -1028,19 +1028,23 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setDriveAccessToken(null);
   };
 
-  const signInWithGoogle = async (): Promise<string | null> => {
+  const signInWithGoogle = async (options?: { includeDrive?: boolean }): Promise<string | null> => {
+    const requestDrive = Boolean(options?.includeDrive);
     try {
       setCloudSyncError(null);
-      const result = await signInWithPopup(auth, googleProvider);
+      const provider = requestDrive ? googleDriveProvider : googleProvider;
+      const result = await signInWithPopup(auth, provider);
       const credential = GoogleAuthProvider.credentialFromResult(result);
-      const token = credential?.accessToken ?? null;
-      setGoogleAccessToken(token);
-      setDriveAccessToken(token);
+      const token = requestDrive ? (credential?.accessToken ?? null) : null;
+      if (requestDrive) {
+        setGoogleAccessToken(token);
+        setDriveAccessToken(token);
+      }
       setPublicSiteMode(false);
       setLoginModalOpen(false);
       setBannerNotice(
-        token
-          ? 'Signed in with Google. Syncing your shared institute workspace and Drive backup access.'
+        requestDrive && token
+          ? 'Google Drive backup access granted (app-created files only).'
           : 'Signed in with Google. Syncing your shared institute workspace with Cloud Firestore.'
       );
       return token;

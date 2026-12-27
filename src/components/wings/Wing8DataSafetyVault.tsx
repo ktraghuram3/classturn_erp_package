@@ -190,7 +190,7 @@ export const Wing8DataSafetyVault: React.FC<Wing8DataSafetyVaultProps> = ({ mode
     try {
       let token = driveAccessToken;
       if (!token) {
-        token = await signInWithGoogle();
+        token = await signInWithGoogle({ includeDrive: true });
       }
       if (!token) {
         setDriveError(
@@ -268,7 +268,7 @@ export const Wing8DataSafetyVault: React.FC<Wing8DataSafetyVaultProps> = ({ mode
     try {
       let token = driveAccessToken;
       if (!token) {
-        token = await signInWithGoogle();
+        token = await signInWithGoogle({ includeDrive: true });
       }
       if (!token) {
         setArchiveNotice('Sign in with Google and grant Drive access to save the archive.');

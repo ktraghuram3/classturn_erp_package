@@ -8,9 +8,13 @@ const firestoreDatabaseId = (firebaseConfig as { firestoreDatabaseId?: string })
   .firestoreDatabaseId;
 export const db = firestoreDatabaseId ? getFirestore(app, firestoreDatabaseId) : getFirestore(app);
 export const auth = getAuth(app);
-export const GOOGLE_WORKSPACE_SCOPES: readonly string[] = [];
+export const GOOGLE_WORKSPACE_SCOPES = ['https://www.googleapis.com/auth/drive.file'] as const;
 export const googleProvider = new GoogleAuthProvider();
-GOOGLE_WORKSPACE_SCOPES.forEach((scope) => googleProvider.addScope(scope));
+// Default googleProvider uses basic sign-in only (zero Drive prompt at login).
+// Dedicated incremental provider requests non-sensitive drive.file only on Drive backup.
+export const googleDriveProvider = new GoogleAuthProvider();
+GOOGLE_WORKSPACE_SCOPES.forEach((scope) => googleDriveProvider.addScope(scope));
+googleDriveProvider.setCustomParameters({ prompt: 'select_account' });
 googleProvider.setCustomParameters({ prompt: 'select_account' });
 
 // In-memory cache only (never persisted to localStorage or sessionStorage)
