@@ -14,6 +14,8 @@ import {
   X,
 } from 'lucide-react';
 import { useErp } from '../../state/ErpContext';
+import { BulkImportButton } from '../BulkImportModal';
+import { buildParsedCsvText, parseSpreadsheetFile } from '../../utils/bulkSpreadsheetImport';
 import { RoomSeatingPlan, SeatingPattern } from '../../types/erp';
 import {
   buildDayWiseExamSessions,
@@ -312,18 +314,17 @@ export const Wing3ExamCell: React.FC<Wing3ExamCellProps> = ({ mode }) => {
     setCsvRawText('');
   };
 
-  const handleCsvFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleCsvFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === 'string') {
-        setCsvRawText(reader.result);
-        setCsvErrors([]);
-        setCsvSuccessMsg('');
-      }
-    };
-    reader.readAsText(file);
+    try {
+      const parsed = await parseSpreadsheetFile(file);
+      setCsvRawText(buildParsedCsvText(parsed));
+    } catch {
+      setCsvRawText(await file.text());
+    }
+    setCsvErrors([]);
+    setCsvSuccessMsg('');
     e.target.value = '';
   };
 
@@ -875,10 +876,10 @@ export const Wing3ExamCell: React.FC<Wing3ExamCellProps> = ({ mode }) => {
                       Load Example CSV
                     </button>
                     <label className="cursor-pointer rounded-md border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50">
-                      Upload .csv File
+                      Upload .xlsx / .csv
                       <input
                         type="file"
-                        accept=".csv,text/csv"
+                        accept=".xlsx,.xls,.csv,text/csv"
                         onChange={handleCsvFileUpload}
                         className="sr-only"
                       />
@@ -972,6 +973,24 @@ export const Wing3ExamCell: React.FC<Wing3ExamCellProps> = ({ mode }) => {
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <BulkImportButton
+                  buttonLabel="Import Rooms"
+                  title="Bulk Import Exam Halls / Rooms"
+                  description="Upload Excel (.xlsx) or CSV of examination halls with rows, columns, and seats per bench."
+                  templateBaseName={`${activeTenant.shortCode}_Exam_Rooms`}
+                  sheetName="Exam Rooms"
+                  columns={[
+                    { key: 'name', label: 'Room Name', aliases: ['Hall', 'Room', 'Name'], required: true, example: 'LH-101' },
+                    { key: 'rows', label: 'Bench Rows', aliases: ['Rows'], required: true, example: '6' },
+                    { key: 'cols', label: 'Bench Cols', aliases: ['Cols', 'Columns'], required: true, example: '4' },
+                    { key: 'benchSeats', label: 'Seats Per Bench', aliases: ['BenchSeats', 'Seats'], example: '2' },
+                  ]}
+                  validateRow={(r) => {
+                    if (!r.name) return { ok: false, error: 'Room Name is required.' };
+                    return { ok: true, value: { name: r.name, rows: Math.max(2, Math.min(12, Number(r.rows) || 6)), cols: Math.max(2, Math.min(8, Number(r.cols) || 4)), benchSeats: Math.max(1, Math.min(6, Number(r.benchSeats) || 2)), perBenchMode: 'auto' as const, seatingPattern: 'PHASESHIFT' as const, isActive: true } };
+                  }}
+                  onImport={(rows) => { rows.forEach((row) => addExamRoom(row)); return rows.length; }}
+                />
                 <select
                   aria-label="Apply seating pattern to all rooms"
                   defaultValue=""

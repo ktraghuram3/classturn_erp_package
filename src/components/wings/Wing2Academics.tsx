@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { CalendarClock, CheckCircle2, Download, ExternalLink, MessageCircle, Plus } from 'lucide-react';
 import { useErp } from '../../state/ErpContext';
+import { BulkImportButton } from '../BulkImportModal';
 import { AttendanceStatus, StudentLeave } from '../../types/erp';
 import {
   buildAttendanceSummaryMap,
@@ -572,7 +573,28 @@ export const Wing2Academics: React.FC = () => {
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h2 className="text-base font-semibold text-slate-900">Lesson Plan</h2>
                 <div className="flex items-center gap-1.5">
-                  <button
+                  <BulkImportButton
+                  buttonLabel="Import Syllabus"
+                  title="Bulk Import Lesson Plans & Syllabus Units"
+                  description="Upload Excel (.xlsx) or CSV of syllabus units mapped to Subject Codes."
+                  templateBaseName={`${activeTenant.shortCode}_Lesson_Plans`}
+                  sheetName="Lesson Plans"
+                  columns={[
+                    { key: 'subjectCode', label: 'Subject Code', aliases: ['Code', 'Subject'], required: true, example: state.subjects[0]?.code ?? 'CS301' },
+                    { key: 'unitTitle', label: 'Unit / Topic Title', aliases: ['Title', 'Topic', 'Unit'], required: true, example: 'Unit 1: Core Concepts' },
+                    { key: 'plannedDate', label: 'Planned Date', aliases: ['Date'], example: new Date().toISOString().slice(0, 10) },
+                    { key: 'notes', label: 'Notes', aliases: ['Description'], example: 'Lecture + Lab exercises' },
+                    { key: 'linkUrl', label: 'Reference URL', aliases: ['Link', 'URL'], example: '' },
+                  ]}
+                  validateRow={(r) => {
+                    if (!r.subjectCode || !r.unitTitle) return { ok: false, error: 'Subject Code and Unit Title are required.' };
+                    const matchedSub = state.subjects.find((s) => s.code.toLowerCase() === r.subjectCode.toLowerCase() || s.name.toLowerCase() === r.subjectCode.toLowerCase()) ?? state.subjects[0];
+                    if (!matchedSub) return { ok: false, error: 'Add subjects in Master Setup first.' };
+                    return { ok: true, value: { subjectId: matchedSub.id, unitTitle: r.unitTitle, notes: r.notes || 'Class notes and exercises.', linkUrl: r.linkUrl || undefined, plannedDate: r.plannedDate || new Date().toISOString().slice(0, 10) } };
+                  }}
+                  onImport={(rows) => { rows.forEach((row) => addLessonPlan(row)); return rows.length; }}
+                />
+                <button
                     type="button"
                     onClick={() => handleExportLessons('csv')}
                     className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap"

@@ -1,6 +1,8 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Download, Pencil, Printer, Search, Trash2, Upload, UserPlus, X } from 'lucide-react';
 import { useErp } from '../../state/ErpContext';
+import { BulkImportButton } from '../BulkImportModal';
+import { buildParsedCsvText, parseSpreadsheetFile } from '../../utils/bulkSpreadsheetImport';
 import { CertificateType, EnquiryStage, Student, StudentStatus } from '../../types/erp';
 import {
   buildAttendanceSummaryMap,
@@ -220,12 +222,16 @@ export const Wing1Admissions: React.FC = () => {
     );
   };
 
-  const handleUploadStudentCsvFile = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleUploadStudentCsvFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => setBulkCsvText(String(reader.result ?? ''));
-    reader.readAsText(file);
+    try {
+      const parsed = await parseSpreadsheetFile(file);
+      setBulkCsvText(buildParsedCsvText(parsed));
+    } catch {
+      setBulkCsvText(await file.text());
+    }
+    e.target.value = '';
   };
 
   const handleConfirmStudentImport = () => {
@@ -605,6 +611,29 @@ export const Wing1Admissions: React.FC = () => {
                 <span className="font-mono text-xs text-slate-600 tabular-nums">
                   {state.enquiries.length} leads
                 </span>
+                <BulkImportButton
+                  buttonLabel="Import Enquiries"
+                  title="Bulk Import Admission Enquiries"
+                  description="Upload Excel (.xlsx) or CSV leads from website, walk-ins, or counseling portals."
+                  templateBaseName={`${activeTenant.shortCode}_Enquiries`}
+                  sheetName="Enquiries"
+                  columns={[
+                    { key: 'applicantName', label: 'Applicant Name', aliases: ['Name', 'StudentName'], required: true, example: 'Ananya Verma' },
+                    { key: 'phone', label: 'Phone', aliases: ['Mobile'], required: true, example: '+91 98765 00001' },
+                    { key: 'email', label: 'Email', example: 'ananya@example.com' },
+                    { key: 'deptCode', label: 'Department Code', aliases: ['Department', 'Program', 'Branch'], example: state.departments[0]?.code ?? '' },
+                    { key: 'source', label: 'Source', example: 'Website' },
+                    { key: 'notes', label: 'Notes', example: 'Interested in admission' },
+                  ]}
+                  validateRow={(r) => {
+                    if (!r.applicantName || !r.phone) return { ok: false, error: 'Applicant Name and Phone are required.' };
+                    const matchedDept = state.departments.find((d) => d.code.toLowerCase() === r.deptCode.toLowerCase() || d.name.toLowerCase() === r.deptCode.toLowerCase()) ?? state.departments[0];
+                    const validSources = ['Walk-in', 'Website', 'Counseling Portal', 'Referral'] as const;
+                    const src = (validSources.find((s) => s.toLowerCase() === (r.source || 'Website').toLowerCase()) ?? 'Website') as (typeof validSources)[number];
+                    return { ok: true, value: { applicantName: r.applicantName, phone: r.phone, email: r.email || `${r.applicantName.toLowerCase().replace(/\s+/g, '.')}@applicant.edu`, departmentId: matchedDept?.id ?? '', source: src, stage: 'NEW' as const, counselorName: 'Admission Desk', nextFollowupDate: new Date(Date.now() + 2 * 86400000).toISOString().slice(0, 10), notes: r.notes || 'Bulk imported enquiry.' } };
+                  }}
+                  onImport={(rows) => { rows.forEach((row) => addEnquiry(row)); return rows.length; }}
+                />
                 <button
                   type="button"
                   onClick={() => handleExportEnquiries('csv')}
@@ -1017,10 +1046,10 @@ export const Wing1Admissions: React.FC = () => {
                   </button>
                   <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-800 hover:bg-slate-50 whitespace-nowrap">
                     <Upload className="h-3.5 w-3.5" aria-hidden="true" />
-                    Upload .CSV File
+                    Upload .XLSX / .CSV
                     <input
                       type="file"
-                      accept=".csv,text/csv"
+                      accept=".xlsx,.xls,.csv,text/csv"
                       onChange={handleUploadStudentCsvFile}
                       className="sr-only"
                     />

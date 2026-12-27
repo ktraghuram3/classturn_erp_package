@@ -1,6 +1,8 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { CalendarPlus, Download, Plus, Printer, Search, Trash2, Upload } from 'lucide-react';
 import { useErp } from '../../state/ErpContext';
+import { BulkImportButton } from '../BulkImportModal';
+import { buildParsedCsvText, parseSpreadsheetFile } from '../../utils/bulkSpreadsheetImport';
 import { Exam } from '../../types/erp';
 import {
   calculateObeAttainment,
@@ -261,12 +263,16 @@ export const Wing3ExamsObe: React.FC = () => {
     );
   };
 
-  const handleUploadMarksCsvFile = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleUploadMarksCsvFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => setMarksCsvText(String(reader.result ?? ''));
-    reader.readAsText(file);
+    try {
+      const parsed = await parseSpreadsheetFile(file);
+      setMarksCsvText(buildParsedCsvText(parsed));
+    } catch {
+      setMarksCsvText(await file.text());
+    }
+    e.target.value = '';
   };
 
   const handleConfirmMarksImport = () => {
@@ -1239,10 +1245,10 @@ export const Wing3ExamsObe: React.FC = () => {
                   </button>
                   <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-800 hover:bg-slate-50 whitespace-nowrap">
                     <Upload className="h-3.5 w-3.5" aria-hidden="true" />
-                    Upload .CSV
+                    Upload .XLSX / .CSV
                     <input
                       type="file"
-                      accept=".csv,text/csv"
+                      accept=".xlsx,.xls,.csv,text/csv"
                       onChange={handleUploadMarksCsvFile}
                       className="sr-only"
                     />
@@ -1783,6 +1789,27 @@ export const Wing3ExamsObe: React.FC = () => {
                 </p>
               </div>
               <div className="flex items-center gap-1.5">
+                <BulkImportButton
+                  buttonLabel="Import Backlogs"
+                  title="Bulk Import Backlog / Supplementary Registrations"
+                  description="Upload Excel (.xlsx) or CSV mapping student Roll Numbers to Subject Codes."
+                  templateBaseName={`${activeTenant.shortCode}_Backlogs`}
+                  sheetName="Backlogs"
+                  columns={[
+                    { key: 'rollNo', label: 'Roll No', aliases: ['PIN', 'StudentId', 'RollNumber'], required: true, example: state.students[0]?.pinOrRollNo ?? '23001-CM-001' },
+                    { key: 'subjectCode', label: 'Subject Code', aliases: ['Code', 'Subject'], required: true, example: state.subjects[0]?.code ?? 'CS301' },
+                    { key: 'examName', label: 'Exam Name', aliases: ['Exam'], example: 'Supplementary Exam 2026' },
+                    { key: 'feePaid', label: 'Fee Paid', aliases: ['Paid'], example: 'NO' },
+                  ]}
+                  validateRow={(r) => {
+                    const stu = state.students.find((s) => s.pinOrRollNo.toLowerCase() === r.rollNo.toLowerCase());
+                    if (!stu) return { ok: false, error: `Unknown Roll No "${r.rollNo}".` };
+                    const sub = state.subjects.find((s) => s.code.toLowerCase() === r.subjectCode.toLowerCase());
+                    if (!sub) return { ok: false, error: `Unknown Subject Code "${r.subjectCode}".` };
+                    return { ok: true, value: { studentId: stu.id, subjectId: sub.id, examName: r.examName || 'Supplementary Exam', feePaid: /^(yes|true|paid|1)$/i.test(r.feePaid) } };
+                  }}
+                  onImport={(rows) => { rows.forEach((row) => addBacklogRegistration(row)); return rows.length; }}
+                />
                 <button
                   type="button"
                   onClick={() => handleExportBacklogs('csv')}
