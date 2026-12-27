@@ -21,6 +21,24 @@ export interface FaceCaptureAnalysis {
   brightnessScore: number; // 0..100
   roiPixels: Uint8ClampedArray;
   snapshotDataUrl: string;
+  ear?: number;
+  leftEar?: number;
+  rightEar?: number;
+  noseOffset?: { x: number; y: number };
+  detectionScore?: number;
+  engine: 'neural-128d' | 'fallback-48d';
+}
+
+export interface EyeBlinkLivenessResult {
+  passed: boolean;
+  blinkDetected: boolean;
+  minEar: number;
+  maxEar: number;
+  earDelta: number;
+  landmarkPoseDelta?: number;
+  bestFrame: FaceCaptureAnalysis | null;
+  reason: string;
+  engine: 'neural-128d' | 'fallback-48d';
 }
 
 export interface FaceMatchResult {
@@ -37,6 +55,99 @@ export interface GeoCheckResult {
   longitude?: number;
   accuracyMeters?: number;
   error?: string;
+}
+
+type FaceApiModule = typeof import('@vladmandic/face-api');
+
+let cachedFaceApi: FaceApiModule | null = null;
+let modelsLoaded = false;
+let modelLoadPromise: Promise<boolean> | null = null;
+
+function getModelsBaseUrl(): string {
+  const metaEnv =
+    typeof import.meta !== 'undefined'
+      ? (import.meta as unknown as { env?: { BASE_URL?: string } }).env
+      : undefined;
+  const rawBase = metaEnv?.BASE_URL || '/';
+  const normalized = rawBase.endsWith('/') ? rawBase : `${rawBase}/`;
+  return `${normalized}models`;
+}
+
+/**
+ * Lazily loads @vladmandic/face-api and the 3 tiny neural models from `${BASE_URL}models`.
+ * Singleton promise prevents duplicate concurrent downloads. Returns false on failure
+ * so the app can gracefully fall back to the 48-D ROI extractor.
+ */
+export async function ensureFaceApiModelsLoaded(
+  onStatus?: (msg: string) => void
+): Promise<boolean> {
+  if (modelsLoaded && cachedFaceApi) {
+    return true;
+  }
+  if (modelLoadPromise) {
+    return modelLoadPromise;
+  }
+
+  modelLoadPromise = (async () => {
+    try {
+      onStatus?.('Loading neural face detection engine...');
+      const faceapi = await import('@vladmandic/face-api');
+      const modelUrl = getModelsBaseUrl();
+
+      onStatus?.('Loading 128-D face recognition models (offline-ready)...');
+      await Promise.all([
+        faceapi.nets.tinyFaceDetector.loadFromUri(modelUrl),
+        faceapi.nets.faceLandmark68TinyNet.loadFromUri(modelUrl),
+        faceapi.nets.faceRecognitionNet.loadFromUri(modelUrl),
+      ]);
+
+      cachedFaceApi = faceapi;
+      modelsLoaded = true;
+      return true;
+    } catch (err) {
+      console.warn('face-api neural models unavailable, falling back to 48-D ROI:', err);
+      modelsLoaded = false;
+      modelLoadPromise = null;
+      return false;
+    }
+  })();
+
+  return modelLoadPromise;
+}
+
+export function isNeuralFaceEngineReady(): boolean {
+  return modelsLoaded && cachedFaceApi !== null;
+}
+
+function pointDistance(
+  p1: { x: number; y: number },
+  p2: { x: number; y: number }
+): number {
+  const dx = p1.x - p2.x;
+  const dy = p1.y - p2.y;
+  return Math.sqrt(dx * dx + dy * dy);
+}
+
+/**
+ * Computes the Eye Aspect Ratio (EAR) for 6-point eye landmarks
+ * (indices 36..41 for left eye, 42..47 for right eye):
+ *   EAR = (dist(p2, p6) + dist(p3, p5)) / (2 * dist(p1, p4))
+ */
+export function computeEyeAspectRatio(
+  eyePoints: Array<{ x: number; y: number }>
+): number {
+  if (!Array.isArray(eyePoints) || eyePoints.length < 6) {
+    return 0;
+  }
+  const [p1, p2, p3, p4, p5, p6] = eyePoints;
+  const verticalA = pointDistance(p2, p6);
+  const verticalB = pointDistance(p3, p5);
+  const horizontal = pointDistance(p1, p4);
+  if (!Number.isFinite(horizontal) || horizontal <= 1e-6) {
+    return 0;
+  }
+  const ear = (verticalA + verticalB) / (2 * horizontal);
+  return Number.isFinite(ear) ? Math.round(ear * 10000) / 10000 : 0;
 }
 
 interface NativeFaceDetectorLike {
@@ -57,9 +168,89 @@ function getNativeFaceDetector(): NativeFaceDetectorLike | null {
   return null;
 }
 
+function sampleRoiAndThumbnail(
+  video: HTMLVideoElement,
+  cropX: number,
+  cropY: number,
+  cropW: number,
+  cropH: number
+): {
+  pixels: Uint8ClampedArray;
+  lum: Float32Array;
+  meanLum: number;
+  stdLum: number;
+  skinRatio: number;
+  snapshotDataUrl: string;
+} | null {
+  const workSize = 64;
+  const canvas = document.createElement('canvas');
+  canvas.width = workSize;
+  canvas.height = workSize;
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  if (!ctx) return null;
+
+  ctx.drawImage(video, cropX, cropY, Math.max(1, cropW), Math.max(1, cropH), 0, 0, workSize, workSize);
+  const imgData = ctx.getImageData(0, 0, workSize, workSize);
+  const pixels = imgData.data;
+
+  const lum = new Float32Array(workSize * workSize);
+  let lumSum = 0;
+  let skinLikePixels = 0;
+  let totalCenterPixels = 0;
+
+  for (let y = 0; y < workSize; y++) {
+    for (let x = 0; x < workSize; x++) {
+      const idx = (y * workSize + x) * 4;
+      const r = pixels[idx];
+      const g = pixels[idx + 1];
+      const b = pixels[idx + 2];
+      const yVal = 0.299 * r + 0.587 * g + 0.114 * b;
+      lum[y * workSize + x] = yVal;
+      lumSum += yVal;
+
+      const nx = (x - workSize / 2) / (workSize * 0.42);
+      const ny = (y - workSize / 2) / (workSize * 0.48);
+      if (nx * nx + ny * ny <= 1) {
+        totalCenterPixels += 1;
+        const cb = 128 - 0.168736 * r - 0.331264 * g + 0.5 * b;
+        const cr = 128 + 0.5 * r - 0.418688 * g - 0.081312 * b;
+        if (yVal > 35 && cb >= 72 && cb <= 135 && cr >= 128 && cr <= 182) {
+          skinLikePixels += 1;
+        }
+      }
+    }
+  }
+
+  const meanLum = lumSum / (workSize * workSize);
+  let varSum = 0;
+  for (let i = 0; i < lum.length; i++) {
+    const d = lum[i] - meanLum;
+    varSum += d * d;
+  }
+  const stdLum = Math.sqrt(varSum / lum.length);
+  const skinRatio = totalCenterPixels > 0 ? skinLikePixels / totalCenterPixels : 0;
+
+  // Compact preview thumbnail for instant confirmation UI (never stored in Firestore)
+  const thumbCanvas = document.createElement('canvas');
+  thumbCanvas.width = 160;
+  thumbCanvas.height = 160;
+  const tCtx = thumbCanvas.getContext('2d');
+  let snapshotDataUrl = '';
+  if (tCtx) {
+    tCtx.drawImage(video, cropX, cropY, Math.max(1, cropW), Math.max(1, cropH), 0, 0, 160, 160);
+    snapshotDataUrl = thumbCanvas.toDataURL('image/jpeg', 0.72);
+  }
+
+  return { pixels, lum, meanLum, stdLum, skinRatio, snapshotDataUrl };
+}
+
 /**
- * Extracts a compact 48-dimensional illumination-normalized facial signature
- * (4x4 luminance + 4x4 structural gradient + 4x4 chroma balance) from a live video frame.
+ * Analyzes a live video frame using @vladmandic/face-api (TinyFaceDetector +
+ * 68-point tiny landmarks + 128-D neural face descriptor).
+ * If neural models fail to load (e.g. WebGL disabled), falls back gracefully
+ * to the compact 48-D illumination-normalized ROI extractor.
+ * If neural models ARE loaded and no face is detected, returns faceDetected: false
+ * with an empty signature (never fakes a match from an empty frame).
  */
 export async function analyzeVideoFrameForFace(
   video: HTMLVideoElement
@@ -81,6 +272,82 @@ export async function analyzeVideoFrameForFace(
   let cropX = Math.round((vw - cropW) / 2);
   let cropY = Math.round((vh - cropH) / 2);
 
+  // Attempt 128-D neural face detection & embedding
+  const neuralReady = await ensureFaceApiModelsLoaded();
+  if (neuralReady && cachedFaceApi) {
+    try {
+      const faceapi = cachedFaceApi;
+      const detection = await faceapi
+        .detectSingleFace(
+          video,
+          new faceapi.TinyFaceDetectorOptions({ inputSize: 320, scoreThreshold: 0.45 })
+        )
+        .withFaceLandmarks(true)
+        .withFaceDescriptor();
+
+      if (!detection) {
+        const emptySample = sampleRoiAndThumbnail(video, cropX, cropY, cropW, cropH);
+        return {
+          signature: [],
+          faceDetected: false,
+          brightnessScore: emptySample
+            ? Math.min(100, Math.round((emptySample.meanLum / 220) * 100))
+            : 0,
+          roiPixels: emptySample?.pixels ?? new Uint8ClampedArray(0),
+          snapshotDataUrl: '',
+          engine: 'neural-128d',
+        };
+      }
+
+      const box = detection.detection.box;
+      const padX = Math.round(box.width * 0.12);
+      const padY = Math.round(box.height * 0.15);
+      cropX = Math.max(0, Math.round(box.x - padX));
+      cropY = Math.max(0, Math.round(box.y - padY));
+      cropW = Math.min(vw - cropX, Math.round(box.width + padX * 2));
+      cropH = Math.min(vh - cropY, Math.round(box.height + padY * 2));
+
+      const positions = detection.landmarks.positions;
+      const leftEye = positions.slice(36, 42);
+      const rightEye = positions.slice(42, 48);
+      const leftEar = computeEyeAspectRatio(leftEye);
+      const rightEar = computeEyeAspectRatio(rightEye);
+      const ear =
+        leftEar > 0 && rightEar > 0
+          ? Math.round(((leftEar + rightEar) / 2) * 10000) / 10000
+          : Math.max(leftEar, rightEar);
+
+      const noseTip = positions[30];
+      const noseOffset = noseTip
+        ? {
+            x: Math.round(((noseTip.x - box.x) / Math.max(1, box.width)) * 10000) / 10000,
+            y: Math.round(((noseTip.y - box.y) / Math.max(1, box.height)) * 10000) / 10000,
+          }
+        : undefined;
+
+      const sample = sampleRoiAndThumbnail(video, cropX, cropY, cropW, cropH);
+
+      return {
+        signature: Array.from(detection.descriptor),
+        faceDetected: true,
+        brightnessScore: sample
+          ? Math.min(100, Math.round((sample.meanLum / 220) * 100))
+          : 50,
+        roiPixels: sample?.pixels ?? new Uint8ClampedArray(0),
+        snapshotDataUrl: sample?.snapshotDataUrl ?? '',
+        ear,
+        leftEar,
+        rightEar,
+        noseOffset,
+        detectionScore: Math.round(detection.detection.score * 1000) / 1000,
+        engine: 'neural-128d',
+      };
+    } catch (err) {
+      console.warn('Neural face inference error, falling back to 48-D ROI:', err);
+    }
+  }
+
+  // Fallback: compact 48-D illumination-normalized ROI descriptor
   let nativeDetected = false;
   const detector = getNativeFaceDetector();
   if (detector) {
@@ -99,56 +366,11 @@ export async function analyzeVideoFrameForFace(
     }
   }
 
+  const sample = sampleRoiAndThumbnail(video, cropX, cropY, cropW, cropH);
+  if (!sample) return null;
+
+  const { pixels, lum, meanLum, stdLum, skinRatio, snapshotDataUrl } = sample;
   const workSize = 64;
-  const canvas = document.createElement('canvas');
-  canvas.width = workSize;
-  canvas.height = workSize;
-  const ctx = canvas.getContext('2d', { willReadFrequently: true });
-  if (!ctx) return null;
-
-  ctx.drawImage(video, cropX, cropY, Math.max(1, cropW), Math.max(1, cropH), 0, 0, workSize, workSize);
-  const imgData = ctx.getImageData(0, 0, workSize, workSize);
-  const pixels = imgData.data;
-
-  // Build luminance & chroma maps
-  const lum = new Float32Array(workSize * workSize);
-  let lumSum = 0;
-  let skinLikePixels = 0;
-  let totalCenterPixels = 0;
-
-  for (let y = 0; y < workSize; y++) {
-    for (let x = 0; x < workSize; x++) {
-      const idx = (y * workSize + x) * 4;
-      const r = pixels[idx];
-      const g = pixels[idx + 1];
-      const b = pixels[idx + 2];
-      const yVal = 0.299 * r + 0.587 * g + 0.114 * b;
-      lum[y * workSize + x] = yVal;
-      lumSum += yVal;
-
-      // Center oval check for face presence
-      const nx = (x - workSize / 2) / (workSize * 0.42);
-      const ny = (y - workSize / 2) / (workSize * 0.48);
-      if (nx * nx + ny * ny <= 1) {
-        totalCenterPixels += 1;
-        // Broad YCbCr skin-tone cluster spanning all human skin tones
-        const cb = 128 - 0.168736 * r - 0.331264 * g + 0.5 * b;
-        const cr = 128 + 0.5 * r - 0.418688 * g - 0.081312 * b;
-        if (yVal > 35 && cb >= 72 && cb <= 135 && cr >= 128 && cr <= 182) {
-          skinLikePixels += 1;
-        }
-      }
-    }
-  }
-
-  const meanLum = lumSum / (workSize * workSize);
-  let varSum = 0;
-  for (let i = 0; i < lum.length; i++) {
-    const d = lum[i] - meanLum;
-    varSum += d * d;
-  }
-  const stdLum = Math.sqrt(varSum / lum.length);
-  const skinRatio = totalCenterPixels > 0 ? skinLikePixels / totalCenterPixels : 0;
 
   // Face presence: either native detector confirmed OR enough contrast & central facial tone
   const faceDetected = nativeDetected || (meanLum > 28 && stdLum > 12 && skinRatio > 0.14);
@@ -192,23 +414,13 @@ export async function analyzeVideoFrameForFace(
   const norm = Math.sqrt(rawVec.reduce((acc, v) => acc + v * v, 0)) || 1;
   const signature = rawVec.map((v) => Math.round((v / norm) * 1000) / 1000);
 
-  // Compact preview thumbnail for instant confirmation UI (never stored in Firestore)
-  const thumbCanvas = document.createElement('canvas');
-  thumbCanvas.width = 160;
-  thumbCanvas.height = 160;
-  const tCtx = thumbCanvas.getContext('2d');
-  let snapshotDataUrl = '';
-  if (tCtx) {
-    tCtx.drawImage(video, cropX, cropY, Math.max(1, cropW), Math.max(1, cropH), 0, 0, 160, 160);
-    snapshotDataUrl = thumbCanvas.toDataURL('image/jpeg', 0.72);
-  }
-
   return {
     signature,
     faceDetected,
     brightnessScore: Math.min(100, Math.round((meanLum / 220) * 100)),
     roiPixels: pixels,
     snapshotDataUrl,
+    engine: 'fallback-48d',
   };
 }
 
@@ -234,8 +446,269 @@ export function computeLivenessMotionScore(
   return samples > 0 ? Math.round((diffTotal / samples) * 10) / 10 : 0;
 }
 
+/**
+ * Runs an active Eye-Blink Liveness Challenge (68-point EAR) up to 16 frames (~150ms apart, ~2.4s max).
+ * Stops early as soon as a real eye blink is verified.
+ * Rejects static photos/screens using EAR drop/reopen, nose landmark pose delta, and ROI pixel motion.
+ * Falls back cleanly to pixel motion liveness if neural models are unavailable.
+ */
+export async function runEyeBlinkLivenessChallenge(
+  video: HTMLVideoElement,
+  onProgress?: (msg: string) => void
+): Promise<EyeBlinkLivenessResult> {
+  const neuralReady = await ensureFaceApiModelsLoaded(onProgress);
+  const maxFrames = 16;
+  const intervalMs = 150;
+
+  let minEar = Number.POSITIVE_INFINITY;
+  let maxEar = 0;
+  let blinkPhase: 'INIT' | 'OPEN' | 'CLOSED' | 'REOPENED' = 'INIT';
+  let firstNose: { x: number; y: number } | null = null;
+  let maxNoseDelta = 0;
+  let firstPixels: Uint8ClampedArray | null = null;
+  let prevPixels: Uint8ClampedArray | null = null;
+  let maxMotion = 0;
+  let bestFrame: FaceCaptureAnalysis | null = null;
+  let bestScore = -1;
+  let detectedCount = 0;
+  let activeEngine: 'neural-128d' | 'fallback-48d' = neuralReady ? 'neural-128d' : 'fallback-48d';
+
+  for (let i = 0; i < maxFrames; i++) {
+    const frame = await analyzeVideoFrameForFace(video);
+    if (!frame) {
+      await new Promise((r) => window.setTimeout(r, intervalMs));
+      continue;
+    }
+
+    activeEngine = frame.engine;
+
+    if (!frame.faceDetected) {
+      onProgress?.('Center your face clearly inside the oval...');
+      await new Promise((r) => window.setTimeout(r, intervalMs));
+      continue;
+    }
+
+    detectedCount += 1;
+
+    if (!firstPixels && frame.roiPixels.length > 0) {
+      firstPixels = frame.roiPixels;
+    }
+    if (frame.roiPixels.length > 0) {
+      if (prevPixels) {
+        maxMotion = Math.max(maxMotion, computeLivenessMotionScore(prevPixels, frame.roiPixels));
+      }
+      if (firstPixels) {
+        maxMotion = Math.max(maxMotion, computeLivenessMotionScore(firstPixels, frame.roiPixels));
+      }
+      prevPixels = frame.roiPixels;
+    }
+
+    const frameQuality =
+      frame.engine === 'neural-128d'
+        ? (frame.detectionScore ?? 0.5) * (0.5 + (frame.ear ?? 0.25))
+        : frame.brightnessScore / 100;
+    if (frameQuality > bestScore) {
+      bestScore = frameQuality;
+      bestFrame = frame;
+    }
+
+    if (frame.engine === 'neural-128d') {
+      const ear = frame.ear ?? 0;
+      if (ear > 0) {
+        minEar = Math.min(minEar, ear);
+        maxEar = Math.max(maxEar, ear);
+
+        if (blinkPhase === 'INIT' || blinkPhase === 'OPEN') {
+          if (ear >= 0.23) {
+            blinkPhase = 'OPEN';
+          } else if (ear < 0.22 && blinkPhase === 'OPEN') {
+            blinkPhase = 'CLOSED';
+          }
+        } else if (blinkPhase === 'CLOSED') {
+          if (ear >= 0.23 || ear - minEar >= 0.045) {
+            blinkPhase = 'REOPENED';
+          }
+        }
+      }
+
+      if (frame.noseOffset) {
+        if (!firstNose) {
+          firstNose = frame.noseOffset;
+        } else {
+          const delta = Math.hypot(
+            frame.noseOffset.x - firstNose.x,
+            frame.noseOffset.y - firstNose.y
+          );
+          maxNoseDelta = Math.max(maxNoseDelta, delta);
+        }
+      }
+
+      const earDelta = Number.isFinite(minEar) ? Math.max(0, maxEar - minEar) : 0;
+      const blinkDetected =
+        blinkPhase === 'REOPENED' || (Number.isFinite(minEar) && minEar < 0.22 && earDelta >= 0.055);
+
+      if (blinkDetected && maxMotion >= 1.0) {
+        onProgress?.(`Eye blink verified (EAR ${minEar.toFixed(2)} -> ${maxEar.toFixed(2)})`);
+        return {
+          passed: true,
+          blinkDetected: true,
+          minEar: Number.isFinite(minEar) ? Math.round(minEar * 1000) / 1000 : 0,
+          maxEar: Math.round(maxEar * 1000) / 1000,
+          earDelta: Math.round(earDelta * 1000) / 1000,
+          landmarkPoseDelta: Math.round(maxNoseDelta * 1000) / 1000,
+          bestFrame,
+          reason: `Eye blink verified (EAR delta ${earDelta.toFixed(3)} · motion ${maxMotion.toFixed(1)}).`,
+          engine: 'neural-128d',
+        };
+      }
+
+      if (i === 0) {
+        onProgress?.('Liveness check: blink your eyes naturally...');
+      } else if (blinkPhase === 'CLOSED') {
+        onProgress?.('Great! Open your eyes to complete blink check...');
+      } else {
+        onProgress?.(
+          `Blink now (${Math.round(((i + 1) / maxFrames) * 100)}%) · EAR ${ear > 0 ? ear.toFixed(2) : '--'}`
+        );
+      }
+    } else {
+      // Fallback 48-D mode: pixel motion liveness
+      if (detectedCount >= 3 && maxMotion >= 1.8) {
+        return {
+          passed: true,
+          blinkDetected: false,
+          minEar: 0,
+          maxEar: 0,
+          earDelta: 0,
+          bestFrame,
+          reason: `Fallback motion liveness passed (motion score ${maxMotion.toFixed(1)}).`,
+          engine: 'fallback-48d',
+        };
+      }
+      onProgress?.('Liveness check (fallback): blink or tilt head slightly...');
+    }
+
+    await new Promise((r) => window.setTimeout(r, intervalMs));
+  }
+
+  const finalMinEar = Number.isFinite(minEar) ? Math.round(minEar * 1000) / 1000 : 0;
+  const finalMaxEar = Math.round(maxEar * 1000) / 1000;
+  const finalEarDelta = Number.isFinite(minEar)
+    ? Math.round(Math.max(0, maxEar - minEar) * 1000) / 1000
+    : 0;
+  const finalPoseDelta = Math.round(maxNoseDelta * 1000) / 1000;
+
+  if (detectedCount === 0 || !bestFrame) {
+    return {
+      passed: false,
+      blinkDetected: false,
+      minEar: finalMinEar,
+      maxEar: finalMaxEar,
+      earDelta: finalEarDelta,
+      landmarkPoseDelta: finalPoseDelta,
+      bestFrame: null,
+      reason: 'No face detected inside the frame. Ensure good lighting and retry.',
+      engine: activeEngine,
+    };
+  }
+
+  if (activeEngine === 'fallback-48d') {
+    const passed = maxMotion >= 1.8;
+    return {
+      passed,
+      blinkDetected: false,
+      minEar: 0,
+      maxEar: 0,
+      earDelta: 0,
+      bestFrame,
+      reason: passed
+        ? `Fallback motion liveness passed (motion ${maxMotion.toFixed(1)}).`
+        : `Static frame rejected (motion score ${maxMotion.toFixed(1)} < 1.8). Move slightly and retry.`,
+      engine: 'fallback-48d',
+    };
+  }
+
+  const blinkDetected =
+    blinkPhase === 'REOPENED' || (Number.isFinite(minEar) && minEar < 0.22 && finalEarDelta >= 0.055);
+  const poseVerified = finalPoseDelta >= 0.045 && maxMotion >= 2.0;
+
+  if (blinkDetected && maxMotion >= 1.0) {
+    return {
+      passed: true,
+      blinkDetected: true,
+      minEar: finalMinEar,
+      maxEar: finalMaxEar,
+      earDelta: finalEarDelta,
+      landmarkPoseDelta: finalPoseDelta,
+      bestFrame,
+      reason: `Eye blink verified (EAR delta ${finalEarDelta.toFixed(3)}).`,
+      engine: 'neural-128d',
+    };
+  }
+
+  if (poseVerified) {
+    return {
+      passed: true,
+      blinkDetected: false,
+      minEar: finalMinEar,
+      maxEar: finalMaxEar,
+      earDelta: finalEarDelta,
+      landmarkPoseDelta: finalPoseDelta,
+      bestFrame,
+      reason: `Live 3D head movement verified (pose delta ${finalPoseDelta.toFixed(3)} · motion ${maxMotion.toFixed(1)}).`,
+      engine: 'neural-128d',
+    };
+  }
+
+  return {
+    passed: false,
+    blinkDetected: false,
+    minEar: finalMinEar,
+    maxEar: finalMaxEar,
+    earDelta: finalEarDelta,
+    landmarkPoseDelta: finalPoseDelta,
+    bestFrame,
+    reason: blinkDetected
+      ? `Insufficient live frame motion (${maxMotion.toFixed(1)}). Possible spoof photo/screen blocked.`
+      : `No eye blink detected (EAR ${finalMinEar.toFixed(2)}..${finalMaxEar.toFixed(2)}, delta ${finalEarDelta.toFixed(3)}, motion ${maxMotion.toFixed(1)}). Blink naturally to prove liveness.`,
+    engine: 'neural-128d',
+  };
+}
+
+/**
+ * Compares two face signatures:
+ * - Both 128-D neural embeddings: exact Euclidean distance calibrated monotonically:
+ *     d = 0.00 -> 99%
+ *     d = 0.42 -> 84%
+ *     d = 0.54 -> 72%
+ *     d >= 0.90 -> 0%
+ * - Both legacy (< 128-D, e.g., 48-D): cosine similarity.
+ * - Mismatched dimensions (e.g., 128 vs 48): returns 0 so UI prompts re-enrollment.
+ */
 export function compareFaceSignatures(a: number[], b: number[]): number {
   if (!a.length || !b.length || a.length !== b.length) return 0;
+
+  if (a.length === 128 && b.length === 128) {
+    let sumSq = 0;
+    for (let i = 0; i < 128; i++) {
+      const diff = a[i] - b[i];
+      sumSq += diff * diff;
+    }
+    const d = Math.sqrt(sumSq);
+    if (!Number.isFinite(d) || d >= 0.9) return 0;
+    let pct: number;
+    if (d <= 0) {
+      pct = 99;
+    } else if (d <= 0.42) {
+      pct = 99 - (d / 0.42) * 15; // 0.0 -> 99, 0.42 -> 84
+    } else if (d <= 0.54) {
+      pct = 84 - ((d - 0.42) / 0.12) * 12; // 0.42 -> 84, 0.54 -> 72
+    } else {
+      pct = 72 * ((0.9 - d) / 0.36); // 0.54 -> 72, 0.90 -> 0
+    }
+    return Math.round(Math.max(0, Math.min(99, pct)));
+  }
+
   let dot = 0;
   let magA = 0;
   let magB = 0;
@@ -247,7 +720,7 @@ export function compareFaceSignatures(a: number[], b: number[]): number {
   const denom = Math.sqrt(magA) * Math.sqrt(magB);
   if (!denom) return 0;
   const cosine = Math.max(-1, Math.min(1, dot / denom));
-  // Calibrate cosine [-0.2..1] to 0..100% intuitive confidence
+  // Calibrate legacy cosine [-0.1..1] to 0..100% intuitive confidence
   const pct = Math.round(Math.max(0, Math.min(100, ((cosine + 0.1) / 1.1) * 100)));
   return pct;
 }

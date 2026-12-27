@@ -21,6 +21,7 @@ import {
   ShieldAlert,
   ShieldCheck,
   Smartphone,
+  SwitchCamera,
   Trash2,
   UserCheck,
   UserPlus,
@@ -43,6 +44,7 @@ import {
   computeLivenessMotionScore,
   DEFAULT_GEOFENCE_ZONES,
   detectDeviceLabel,
+  ensureFaceApiModelsLoaded,
   evaluateGeofence,
   evaluateShiftPunchStatus,
   GeoCheckResult,
@@ -51,6 +53,7 @@ import {
   playPunchFeedback,
   registerDeviceBiometricPasskey,
   requestCurrentGpsPosition,
+  runEyeBlinkLivenessChallenge,
   verifyDeviceBiometricPasskey,
 } from '../../utils/faceBiometricEngine';
 import { inferStaffGroup, STAFF_GROUP_CATALOG } from '../../utils/instituteTerminology';
@@ -166,6 +169,14 @@ export const AttendanceMobileApp: React.FC = () => {
   }, [state.employees, state.students, deptById]);
 
   const biometricProfiles = state.biometricProfiles ?? [];
+  const neuralProfileCount = useMemo(
+    () => biometricProfiles.filter((bp) => bp.signature.length === 128).length,
+    [biometricProfiles]
+  );
+  const legacyProfileCount = useMemo(
+    () => biometricProfiles.filter((bp) => bp.signature.length > 0 && bp.signature.length < 128).length,
+    [biometricProfiles]
+  );
   const geofenceZones = useMemo(
     () =>
       state.geofenceZones && state.geofenceZones.length > 0
@@ -219,6 +230,7 @@ export const AttendanceMobileApp: React.FC = () => {
   const [cameraError, setCameraError] = useState<string | null>(null);
   const [scanBusy, setScanBusy] = useState(false);
   const [livenessPrompt, setLivenessPrompt] = useState<string | null>(null);
+  const [faceEngineMode, setFaceEngineMode] = useState<'idle' | 'neural-128d' | 'fallback-48d'>('idle');
   const [lastPunchFeedback, setLastPunchFeedback] = useState<{
     ok: boolean;
     title: string;
@@ -249,19 +261,29 @@ export const AttendanceMobileApp: React.FC = () => {
       }
       try {
         stopCamera();
-        const stream = await navigator.mediaDevices.getUserMedia({
-          video: {
-            facingMode: mode,
-            width: { ideal: 640 },
-            height: { ideal: 480 },
-          },
-          audio: false,
-        });
+        let stream: MediaStream;
+        try {
+          stream = await navigator.mediaDevices.getUserMedia({
+            video: {
+              facingMode: { ideal: mode },
+              width: { ideal: 640 },
+              height: { ideal: 480 },
+            },
+            audio: false,
+          });
+        } catch {
+          // Fallback for single-camera laptops/desktops that reject facingMode constraints
+          stream = await navigator.mediaDevices.getUserMedia({
+            video: true,
+            audio: false,
+          });
+        }
         streamRef.current = stream;
         if (videoRef.current) {
           videoRef.current.srcObject = stream;
           await videoRef.current.play();
         }
+        setFacingMode(mode);
         setCameraActive(true);
         return true;
       } catch (err) {
@@ -277,6 +299,14 @@ export const AttendanceMobileApp: React.FC = () => {
     },
     [facingMode, stopCamera]
   );
+
+  const toggleCameraFacing = useCallback(() => {
+    const next: 'user' | 'environment' = facingMode === 'user' ? 'environment' : 'user';
+    setFacingMode(next);
+    if (cameraActive || streamRef.current) {
+      void startCamera(next);
+    }
+  }, [facingMode, cameraActive, startCamera]);
 
   // Stop camera when navigating to non-camera tabs or unmounting
   useEffect(() => {
@@ -341,17 +371,23 @@ export const AttendanceMobileApp: React.FC = () => {
     if (checkStrictGeofenceBlock()) return;
 
     if (!cameraActive || !videoRef.current) {
-      const ok = await startCamera('user');
+      const ok = await startCamera(facingMode);
       if (!ok) return;
       await new Promise((r) => window.setTimeout(r, 450));
     }
     if (!videoRef.current) return;
 
     setScanBusy(true);
-    setLivenessPrompt('Hold steady inside the oval...');
+    setLivenessPrompt('Initializing neural face engine...');
     try {
-      const frame1 = await analyzeVideoFrameForFace(videoRef.current);
-      if (!frame1 || !frame1.faceDetected) {
+      const neuralLoaded = await ensureFaceApiModelsLoaded(setLivenessPrompt);
+      setFaceEngineMode(neuralLoaded ? 'neural-128d' : 'fallback-48d');
+
+      const liveness = await runEyeBlinkLivenessChallenge(videoRef.current, setLivenessPrompt);
+      setFaceEngineMode(liveness.engine);
+
+      const bestFrame = liveness.bestFrame;
+      if (!bestFrame || !bestFrame.faceDetected) {
         playPunchFeedback('REJECT');
         setLastPunchFeedback({
           ok: false,
@@ -361,36 +397,40 @@ export const AttendanceMobileApp: React.FC = () => {
         return;
       }
 
-      setLivenessPrompt('Liveness check: blink or tilt your head slightly...');
-      await new Promise((r) => window.setTimeout(r, 650));
-
-      const frame2 = await analyzeVideoFrameForFace(videoRef.current);
-      if (!frame2) {
-        setLastPunchFeedback({
-          ok: false,
-          title: 'Capture Interrupted',
-          detail: 'Camera frame interrupted. Please try again.',
-        });
-        return;
-      }
-
-      const motionScore = computeLivenessMotionScore(frame1.roiPixels, frame2.roiPixels);
-      const livenessPassed = motionScore >= 1.8;
-
-      if (!livenessPassed) {
+      if (!liveness.passed) {
         playPunchFeedback('REJECT');
         setLastPunchFeedback({
           ok: false,
           title: 'Spoof / Static Photo Blocked',
-          detail: `Liveness motion score (${motionScore}) was too static. Blink or move naturally to prevent proxy photo attacks.`,
+          detail: liveness.reason,
+          snapshot: bestFrame.snapshotDataUrl || undefined,
         });
         return;
       }
 
       // Compare against enrolled face template (or auto-enroll on first verified punch)
       let confidencePct = 96;
-      if (selectedProfile && selectedProfile.signature.length === frame2.signature.length) {
-        confidencePct = compareFaceSignatures(frame2.signature, selectedProfile.signature);
+      const hasStoredSignature = Boolean(selectedProfile && selectedProfile.signature.length > 0);
+      if (hasStoredSignature && selectedProfile) {
+        if (selectedProfile.signature.length !== bestFrame.signature.length) {
+          playPunchFeedback('REJECT');
+          const storedLabel =
+            selectedProfile.signature.length === 128
+              ? '128-D neural'
+              : `legacy ${selectedProfile.signature.length}-D`;
+          const liveLabel =
+            bestFrame.signature.length === 128
+              ? '128-D neural'
+              : `fallback ${bestFrame.signature.length}-D`;
+          setLastPunchFeedback({
+            ok: false,
+            title: 'Face Profile Upgrade Required',
+            detail: `${selectedPerson.name} has a ${storedLabel} template, while this scan produced a ${liveLabel} vector. Re-enroll in Setup tab to upgrade.`,
+            snapshot: bestFrame.snapshotDataUrl || undefined,
+          });
+          return;
+        }
+        confidencePct = compareFaceSignatures(bestFrame.signature, selectedProfile.signature);
         if (confidencePct < 72) {
           playPunchFeedback('REJECT');
           setLastPunchFeedback({
@@ -398,7 +438,7 @@ export const AttendanceMobileApp: React.FC = () => {
             title: 'Face Mismatch Detected',
             detail: `Live face matched ${selectedPerson.name} at only ${confidencePct}% (minimum 72% required). Re-enroll in Setup if lighting changed.`,
             confidence: confidencePct,
-            snapshot: frame2.snapshotDataUrl,
+            snapshot: bestFrame.snapshotDataUrl || undefined,
           });
           return;
         }
@@ -408,7 +448,8 @@ export const AttendanceMobileApp: React.FC = () => {
           personKind: selectedPerson.kind,
           personCode: selectedPerson.code,
           personName: selectedPerson.name,
-          signature: frame2.signature,
+          signature: bestFrame.signature,
+          passkeyCredentialId: selectedProfile?.passkeyCredentialId,
           enrolledAt: new Date().toISOString(),
           enrolledBy: activeDemoUser?.fullName ?? authUser?.displayName ?? state.activeRole,
         });
@@ -442,13 +483,18 @@ export const AttendanceMobileApp: React.FC = () => {
         sourceApp: 'ANDROID_APP',
       });
 
+      const engineTag =
+        liveness.engine === 'neural-128d'
+          ? `128-D Neural · ${liveness.blinkDetected ? `EAR blink (${liveness.minEar.toFixed(2)}→${liveness.maxEar.toFixed(2)})` : '3D pose verified'}`
+          : 'Fallback 48-D · motion verified';
+
       playPunchFeedback('SUCCESS');
       setLastPunchFeedback({
         ok: true,
         title: `${punch.personName} · Punched ${punch.direction} (${punch.status})`,
-        detail: `Face + Active Liveness verified (${confidencePct}% match) · Live-synced to ERP Suite at ${formatTime12(punch.punchedAt)}.`,
+        detail: `${engineTag} (${confidencePct}% match) · ${facingMode === 'user' ? 'Front Cam' : 'Back Cam'} · Synced at ${formatTime12(punch.punchedAt)}.`,
         confidence: confidencePct,
-        snapshot: frame2.snapshotDataUrl,
+        snapshot: bestFrame.snapshotDataUrl || undefined,
       });
     } finally {
       setLivenessPrompt(null);
@@ -555,75 +601,93 @@ export const AttendanceMobileApp: React.FC = () => {
   } | null>(null);
   const lastKioskHitMapRef = useRef<Map<string, number>>(new Map());
   const prevKioskPixelsRef = useRef<Uint8ClampedArray | null>(null);
+  const kioskScanBusyRef = useRef(false);
 
   useEffect(() => {
     if (tab !== 'KIOSK' || !kioskAutoScan || !cameraActive) return;
 
+    let cancelled = false;
+    void ensureFaceApiModelsLoaded().then((ok) => {
+      if (!cancelled) {
+        setFaceEngineMode(ok ? 'neural-128d' : 'fallback-48d');
+      }
+    });
+
     const interval = window.setInterval(async () => {
-      if (!videoRef.current) return;
+      if (!videoRef.current || kioskScanBusyRef.current) return;
       const enrolledWithFace = biometricProfiles.filter((bp) => bp.signature.length >= 16);
       if (enrolledWithFace.length === 0) return;
 
-      const analysis = await analyzeVideoFrameForFace(videoRef.current);
-      if (!analysis || !analysis.faceDetected) {
-        prevKioskPixelsRef.current = null;
-        return;
+      kioskScanBusyRef.current = true;
+      try {
+        const analysis = await analyzeVideoFrameForFace(videoRef.current);
+        if (!analysis || !analysis.faceDetected) {
+          prevKioskPixelsRef.current = null;
+          return;
+        }
+        setFaceEngineMode(analysis.engine);
+
+        const prevPixels = prevKioskPixelsRef.current;
+        prevKioskPixelsRef.current = analysis.roiPixels;
+        if (!prevPixels) return;
+
+        const motion = computeLivenessMotionScore(prevPixels, analysis.roiPixels);
+        if (motion < 1.5) return; // Require live movement
+
+        const matchThreshold = analysis.engine === 'neural-128d' ? 72 : 76;
+        const match = matchFaceAgainstProfiles(analysis.signature, enrolledWithFace, matchThreshold);
+        if (!match.matched || !match.profile) return;
+
+        const nowMs = Date.now();
+        const lastHit = lastKioskHitMapRef.current.get(match.profile.personId) ?? 0;
+        if (nowMs - lastHit < 25000) return; // 25s anti-duplicate cooldown
+
+        lastKioskHitMapRef.current.set(match.profile.personId, nowMs);
+        const person = allPeople.find((p) => p.id === match.profile!.personId);
+        const now = new Date();
+        const autoStatus =
+          kioskDirection === 'OUT'
+            ? 'PRESENT'
+            : evaluateShiftPunchStatus(now, geofenceZones[0], match.profile.personKind);
+
+        const punch = recordLiveAttendancePunch({
+          personKind: match.profile.personKind,
+          personId: match.profile.personId,
+          personCode: match.profile.personCode,
+          personName: match.profile.personName,
+          departmentOrUnit: person?.unit ?? match.profile.personKind,
+          date: now.toISOString().slice(0, 10),
+          punchedAt: now.toISOString(),
+          direction: kioskDirection,
+          status: autoStatus,
+          method: 'FACE_LIVENESS',
+          livenessPassed: true,
+          matchConfidencePct: match.confidencePct,
+          subjectId:
+            match.profile.personKind === 'STUDENT' ? selectedSubjectId || undefined : undefined,
+          periodNo: match.profile.personKind === 'STUDENT' ? selectedPeriodNo : undefined,
+          geofenceStatus: geoResult.status === 'UNVERIFIED' ? 'INSIDE' : geoResult.status,
+          distanceMeters: geoResult.distanceMeters ?? 0,
+          zoneName: geoResult.zoneName || geofenceZones[0]?.name || 'Gate Kiosk',
+          deviceLabel: 'Gate Face Kiosk',
+          sourceApp: 'KIOSK',
+        });
+
+        playPunchFeedback('SUCCESS');
+        setKioskBanner({
+          ok: true,
+          headline: `${punch.personName} (${punch.personCode}) — ${punch.direction} · ${punch.status}`,
+          subline: `${analysis.engine === 'neural-128d' ? '128-D Neural' : 'Fallback 48-D'} Match (${match.confidencePct}%) · Live synced to ERP`,
+        });
+      } finally {
+        kioskScanBusyRef.current = false;
       }
-
-      const prevPixels = prevKioskPixelsRef.current;
-      prevKioskPixelsRef.current = analysis.roiPixels;
-      if (!prevPixels) return;
-
-      const motion = computeLivenessMotionScore(prevPixels, analysis.roiPixels);
-      if (motion < 1.5) return; // Require live movement
-
-      const match = matchFaceAgainstProfiles(analysis.signature, enrolledWithFace, 76);
-      if (!match.matched || !match.profile) return;
-
-      const nowMs = Date.now();
-      const lastHit = lastKioskHitMapRef.current.get(match.profile.personId) ?? 0;
-      if (nowMs - lastHit < 25000) return; // 25s anti-duplicate cooldown
-
-      lastKioskHitMapRef.current.set(match.profile.personId, nowMs);
-      const person = allPeople.find((p) => p.id === match.profile!.personId);
-      const now = new Date();
-      const autoStatus =
-        kioskDirection === 'OUT'
-          ? 'PRESENT'
-          : evaluateShiftPunchStatus(now, geofenceZones[0], match.profile.personKind);
-
-      const punch = recordLiveAttendancePunch({
-        personKind: match.profile.personKind,
-        personId: match.profile.personId,
-        personCode: match.profile.personCode,
-        personName: match.profile.personName,
-        departmentOrUnit: person?.unit ?? match.profile.personKind,
-        date: now.toISOString().slice(0, 10),
-        punchedAt: now.toISOString(),
-        direction: kioskDirection,
-        status: autoStatus,
-        method: 'FACE_LIVENESS',
-        livenessPassed: true,
-        matchConfidencePct: match.confidencePct,
-        subjectId:
-          match.profile.personKind === 'STUDENT' ? selectedSubjectId || undefined : undefined,
-        periodNo: match.profile.personKind === 'STUDENT' ? selectedPeriodNo : undefined,
-        geofenceStatus: geoResult.status === 'UNVERIFIED' ? 'INSIDE' : geoResult.status,
-        distanceMeters: geoResult.distanceMeters ?? 0,
-        zoneName: geoResult.zoneName || geofenceZones[0]?.name || 'Gate Kiosk',
-        deviceLabel: 'Gate Face Kiosk',
-        sourceApp: 'KIOSK',
-      });
-
-      playPunchFeedback('SUCCESS');
-      setKioskBanner({
-        ok: true,
-        headline: `${punch.personName} (${punch.personCode}) — ${punch.direction} · ${punch.status}`,
-        subline: `Sub-second Face Match (${match.confidencePct}%) · Live synced to ERP`,
-      });
     }, 950);
 
-    return () => window.clearInterval(interval);
+    return () => {
+      cancelled = true;
+      window.clearInterval(interval);
+    };
   }, [
     tab,
     kioskAutoScan,
@@ -840,7 +904,7 @@ export const AttendanceMobileApp: React.FC = () => {
     if (!targetPerson) return;
 
     if (!cameraActive || !videoRef.current) {
-      const ok = await startCamera('user');
+      const ok = await startCamera(facingMode);
       if (!ok) return;
       await new Promise((r) => window.setTimeout(r, 450));
     }
@@ -848,12 +912,16 @@ export const AttendanceMobileApp: React.FC = () => {
 
     setScanBusy(true);
     try {
+      const neuralLoaded = await ensureFaceApiModelsLoaded((msg) => setEnrollStatusMsg(msg));
+      setFaceEngineMode(neuralLoaded ? 'neural-128d' : 'fallback-48d');
+
       const analysis = await analyzeVideoFrameForFace(videoRef.current);
       if (!analysis || !analysis.faceDetected) {
         setEnrollStatusMsg('No face detected in the oval. Position clearly in light and retry.');
         playPunchFeedback('REJECT');
         return;
       }
+      setFaceEngineMode(analysis.engine);
       const existing = biometricProfiles.find((bp) => bp.personId === targetPerson.id);
       enrollBiometricFaceProfile({
         personId: targetPerson.id,
@@ -866,7 +934,11 @@ export const AttendanceMobileApp: React.FC = () => {
         enrolledBy: activeDemoUser?.fullName ?? authUser?.displayName ?? state.activeRole,
       });
       playPunchFeedback('SUCCESS');
-      setEnrollStatusMsg(`Face biometric enrolled for ${targetPerson.name} (${targetPerson.code}).`);
+      setEnrollStatusMsg(
+        analysis.engine === 'neural-128d'
+          ? `128-D neural face enrolled for ${targetPerson.name} (${targetPerson.code}) via ${facingMode === 'user' ? 'Front Cam' : 'Back Cam'}.`
+          : `Fallback 48-D face enrolled for ${targetPerson.name} (${targetPerson.code}). Re-enroll when neural models are available.`
+      );
     } finally {
       setScanBusy(false);
     }
@@ -1256,14 +1328,24 @@ export const AttendanceMobileApp: React.FC = () => {
                       {cameraError ??
                         'Start the camera to verify identity with active blink/motion anti-spoofing.'}
                     </p>
-                    <button
-                      type="button"
-                      onClick={() => void startCamera(facingMode)}
-                      className="mt-4 inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-[#167c73] px-5 py-2.5 text-xs font-semibold text-white hover:bg-[#11635b]"
-                    >
-                      <Camera className="h-4 w-4" aria-hidden="true" />
-                      <span>Start Camera</span>
-                    </button>
+                    <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => void startCamera(facingMode)}
+                        className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-[#167c73] px-5 py-2.5 text-xs font-semibold text-white hover:bg-[#11635b]"
+                      >
+                        <Camera className="h-4 w-4" aria-hidden="true" />
+                        <span>Start Camera</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={toggleCameraFacing}
+                        className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-white/15 px-4 py-2.5 text-xs font-semibold text-white hover:bg-white/25 whitespace-nowrap"
+                      >
+                        <SwitchCamera className="h-4 w-4" aria-hidden="true" />
+                        <span>{facingMode === 'user' ? 'Front Cam' : 'Back Cam'}</span>
+                      </button>
+                    </div>
                   </div>
                 )}
 
@@ -1282,28 +1364,28 @@ export const AttendanceMobileApp: React.FC = () => {
 
                     {/* Top Camera Controls */}
                     <div className="absolute top-3 left-3 right-3 flex items-center justify-between gap-2">
-                      <span className="rounded-lg bg-slate-950/70 px-2.5 py-1 text-[11px] font-medium text-white backdrop-blur-xs">
-                        {selectedProfile
-                          ? 'Face Profile Enrolled'
-                          : 'First punch auto-enrolls face'}
+                      <span className="rounded-lg bg-slate-950/75 px-2.5 py-1 text-[11px] font-medium text-white backdrop-blur-xs">
+                        {selectedProfile?.signature.length === 128
+                          ? '128-D Neural Enrolled'
+                          : selectedProfile && selectedProfile.signature.length > 0
+                            ? 'Legacy 48-D (Re-enroll)'
+                            : 'First punch auto-enrolls 128-D'}
+                        {faceEngineMode === 'fallback-48d' ? ' · Fallback' : ''}
                       </span>
                       <div className="flex items-center gap-1.5">
                         <button
                           type="button"
-                          onClick={() => {
-                            const next = facingMode === 'user' ? 'environment' : 'user';
-                            setFacingMode(next);
-                            void startCamera(next);
-                          }}
-                          className="rounded-lg bg-slate-950/70 px-2.5 py-1.5 text-[11px] font-medium text-white hover:bg-slate-900"
+                          onClick={toggleCameraFacing}
+                          className="inline-flex items-center gap-1.5 rounded-lg bg-slate-950/75 px-2.5 py-1.5 text-[11px] font-medium text-white hover:bg-slate-900 whitespace-nowrap"
                         >
-                          Flip Camera
+                          <SwitchCamera className="h-3.5 w-3.5" aria-hidden="true" />
+                          <span>{facingMode === 'user' ? 'Front Cam' : 'Back Cam'}</span>
                         </button>
                         <button
                           type="button"
                           onClick={stopCamera}
                           aria-label="Stop camera"
-                          className="rounded-lg bg-slate-950/70 p-1.5 text-white hover:bg-rose-600"
+                          className="rounded-lg bg-slate-950/75 p-1.5 text-white hover:bg-rose-600"
                         >
                           <CameraOff className="h-4 w-4" aria-hidden="true" />
                         </button>
@@ -1552,20 +1634,38 @@ export const AttendanceMobileApp: React.FC = () => {
                     <ScanFace className="h-10 w-10 text-[#5eead4]" aria-hidden="true" />
                     <p className="mt-3 text-sm font-semibold">Launch Continuous Face Kiosk</p>
                     <p className="mt-1 max-w-sm text-xs text-slate-300">
-                      {biometricProfiles.filter((b) => b.signature.length >= 16).length} enrolled
-                      face profile(s) ready for automatic walk-up matching.
+                      {neuralProfileCount} 128-D neural profile(s) ready
+                      {legacyProfileCount > 0
+                        ? ` · ${legacyProfileCount} legacy 48-D (re-enroll in Setup)`
+                        : ''}
+                      .
                     </p>
-                    <button
-                      type="button"
-                      onClick={async () => {
-                        const ok = await startCamera('user');
-                        if (ok) setKioskAutoScan(true);
-                      }}
-                      className="mt-4 inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-[#167c73] px-5 py-2.5 text-xs font-semibold text-white hover:bg-[#11635b]"
-                    >
-                      <Camera className="h-4 w-4" aria-hidden="true" />
-                      <span>Start Kiosk Camera</span>
-                    </button>
+                    <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          const ok = await startCamera(facingMode);
+                          if (ok) {
+                            setKioskAutoScan(true);
+                            void ensureFaceApiModelsLoaded().then((loaded) =>
+                              setFaceEngineMode(loaded ? 'neural-128d' : 'fallback-48d')
+                            );
+                          }
+                        }}
+                        className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-[#167c73] px-5 py-2.5 text-xs font-semibold text-white hover:bg-[#11635b]"
+                      >
+                        <Camera className="h-4 w-4" aria-hidden="true" />
+                        <span>Start Kiosk Camera</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={toggleCameraFacing}
+                        className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-white/15 px-4 py-2.5 text-xs font-semibold text-white hover:bg-white/25 whitespace-nowrap"
+                      >
+                        <SwitchCamera className="h-4 w-4" aria-hidden="true" />
+                        <span>{facingMode === 'user' ? 'Front Cam' : 'Back Cam'}</span>
+                      </button>
+                    </div>
                   </div>
                 )}
 
@@ -1574,13 +1674,21 @@ export const AttendanceMobileApp: React.FC = () => {
                     <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
                       <div className="h-[72%] w-[46%] rounded-[50%] border-2 border-[#5eead4] shadow-[0_0_0_9999px_rgba(2,6,23,0.4)]" />
                     </div>
-                    <div className="absolute top-3 left-3 right-3 flex items-center justify-between gap-2">
+                    <div className="absolute top-3 left-3 right-3 flex flex-wrap items-center justify-between gap-2">
                       <span className="rounded-lg bg-slate-950/75 px-3 py-1 text-xs font-medium text-white">
                         {kioskAutoScan
-                          ? `Auto-Scanning ${biometricProfiles.filter((b) => b.signature.length >= 16).length} Face(s)...`
+                          ? `Scanning ${neuralProfileCount} 128-D${legacyProfileCount > 0 ? ` (+${legacyProfileCount} legacy)` : ''}...`
                           : 'Kiosk Camera Paused'}
                       </span>
-                      <div className="flex gap-1.5">
+                      <div className="flex flex-wrap gap-1.5">
+                        <button
+                          type="button"
+                          onClick={toggleCameraFacing}
+                          className="inline-flex items-center gap-1 rounded-lg bg-slate-950/75 px-2.5 py-1.5 text-xs font-medium text-white hover:bg-slate-900 whitespace-nowrap"
+                        >
+                          <SwitchCamera className="h-3.5 w-3.5" aria-hidden="true" />
+                          <span>{facingMode === 'user' ? 'Front Cam' : 'Back Cam'}</span>
+                        </button>
                         <button
                           type="button"
                           onClick={() => setKioskAutoScan((v) => !v)}
@@ -2114,20 +2222,55 @@ export const AttendanceMobileApp: React.FC = () => {
                   ref={videoRef}
                   playsInline
                   muted
-                  className={`h-full w-full object-cover scale-x-[-1] ${
-                    cameraActive ? 'opacity-100' : 'opacity-0'
-                  }`}
+                  className={`h-full w-full object-cover ${
+                    facingMode === 'user' ? 'scale-x-[-1]' : ''
+                  } ${cameraActive ? 'opacity-100' : 'opacity-0'}`}
                 />
                 {!cameraActive && (
-                  <div className="absolute inset-0 flex flex-col items-center justify-center text-white">
+                  <div className="absolute inset-0 flex flex-wrap items-center justify-center gap-2 p-4 text-white">
                     <button
                       type="button"
-                      onClick={() => void startCamera('user')}
+                      onClick={() => void startCamera(facingMode)}
                       className="inline-flex min-h-[42px] items-center gap-2 rounded-xl bg-white/15 px-4 py-2 text-xs font-semibold text-white hover:bg-white/25"
                     >
                       <Camera className="h-4 w-4" aria-hidden="true" />
                       <span>Open Camera Preview</span>
                     </button>
+                    <button
+                      type="button"
+                      onClick={toggleCameraFacing}
+                      className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl bg-white/10 px-3.5 py-2 text-xs font-semibold text-white hover:bg-white/20 whitespace-nowrap"
+                    >
+                      <SwitchCamera className="h-4 w-4" aria-hidden="true" />
+                      <span>{facingMode === 'user' ? 'Front Cam' : 'Back Cam'}</span>
+                    </button>
+                  </div>
+                )}
+                {cameraActive && (
+                  <div className="absolute top-2.5 left-2.5 right-2.5 flex items-center justify-between gap-2">
+                    <span className="rounded-lg bg-slate-950/75 px-2.5 py-1 text-[11px] font-medium text-white">
+                      {faceEngineMode === 'fallback-48d'
+                        ? 'Fallback 48-D'
+                        : '128-D Neural Ready'}
+                    </span>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={toggleCameraFacing}
+                        className="inline-flex items-center gap-1.5 rounded-lg bg-slate-950/75 px-2.5 py-1.5 text-[11px] font-medium text-white hover:bg-slate-900 whitespace-nowrap"
+                      >
+                        <SwitchCamera className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>{facingMode === 'user' ? 'Front Cam' : 'Back Cam'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={stopCamera}
+                        aria-label="Stop camera preview"
+                        className="rounded-lg bg-slate-950/75 p-1.5 text-white hover:bg-rose-600"
+                      >
+                        <CameraOff className="h-3.5 w-3.5" aria-hidden="true" />
+                      </button>
+                    </div>
                   </div>
                 )}
               </div>
@@ -2148,32 +2291,49 @@ export const AttendanceMobileApp: React.FC = () => {
                   </p>
                 ) : (
                   <ul className="divide-y divide-slate-100 rounded-xl border border-slate-200">
-                    {biometricProfiles.map((bp: BiometricFaceProfile) => (
-                      <li
-                        key={bp.personId}
-                        className="flex items-center justify-between gap-3 px-3.5 py-2.5 text-xs"
-                      >
-                        <div className="min-w-0">
-                          <p className="truncate font-semibold text-[#1c1e21]">
-                            {bp.personName}{' '}
-                            <span className="font-mono text-slate-500">{bp.personCode}</span>
-                          </p>
-                          <p className="text-[11px] text-slate-500">
-                            {bp.personKind === 'STAFF' ? 'Staff' : 'Student'} ·{' '}
-                            {bp.signature.length > 0 ? 'Face Vector Active' : 'No Face Vector'} ·{' '}
-                            {bp.passkeyCredentialId ? 'Fingerprint Bound' : 'No Fingerprint'}
-                          </p>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => removeBiometricFaceProfile(bp.personId)}
-                          aria-label={`Remove biometric profile for ${bp.personName}`}
-                          className="rounded-lg p-2 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+                    {biometricProfiles.map((bp: BiometricFaceProfile) => {
+                      const isNeural128 = bp.signature.length === 128;
+                      const isLegacy = bp.signature.length > 0 && bp.signature.length < 128;
+                      return (
+                        <li
+                          key={bp.personId}
+                          className="flex items-center justify-between gap-3 px-3.5 py-2.5 text-xs"
                         >
-                          <Trash2 className="h-4 w-4" aria-hidden="true" />
-                        </button>
-                      </li>
-                    ))}
+                          <div className="min-w-0">
+                            <p className="truncate font-semibold text-[#1c1e21]">
+                              {bp.personName}{' '}
+                              <span className="font-mono text-slate-500">{bp.personCode}</span>
+                            </p>
+                            <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-slate-500">
+                              <span>{bp.personKind === 'STAFF' ? 'Staff' : 'Student'}</span>
+                              {isNeural128 ? (
+                                <span className="rounded bg-[#edf7f6] px-1.5 py-0.5 text-[10px] font-semibold text-[#0d4f49]">
+                                  128-D Neural
+                                </span>
+                              ) : isLegacy ? (
+                                <span className="rounded bg-amber-50 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800">
+                                  Legacy 48-D (Re-enroll)
+                                </span>
+                              ) : (
+                                <span>No Face Vector</span>
+                              )}
+                              <span>·</span>
+                              <span>
+                                {bp.passkeyCredentialId ? 'Fingerprint Bound' : 'No Fingerprint'}
+                              </span>
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => removeBiometricFaceProfile(bp.personId)}
+                            aria-label={`Remove biometric profile for ${bp.personName}`}
+                            className="rounded-lg p-2 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+                          >
+                            <Trash2 className="h-4 w-4" aria-hidden="true" />
+                          </button>
+                        </li>
+                      );
+                    })}
                   </ul>
                 )}
               </div>

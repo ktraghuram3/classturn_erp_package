@@ -92,6 +92,15 @@ export default defineConfig(() => {
                 cacheableResponse: { statuses: [0, 200] },
               },
             },
+            {
+              urlPattern: /\/models\/.*\.(?:json|bin)$/i,
+              handler: 'CacheFirst',
+              options: {
+                cacheName: 'face-api-models-cache',
+                expiration: { maxEntries: 12, maxAgeSeconds: 60 * 60 * 24 * 365 },
+                cacheableResponse: { statuses: [0, 200] },
+              },
+            },
           ],
         },
         devOptions: {
@@ -114,6 +123,31 @@ export default defineConfig(() => {
           const distAssets = path.resolve(distDir, 'src/assets');
           if (fs.existsSync(distDir) && fs.existsSync(srcAssets)) {
             fs.cpSync(srcAssets, distAssets, {recursive: true, force: true});
+          }
+
+          // Copy @vladmandic/face-api neural model weights into dist/models/
+          const modelSrcDir = path.resolve(__dirname, 'node_modules/@vladmandic/face-api/model');
+          const modelDistDir = path.resolve(distDir, 'models');
+          const requiredModels = [
+            'tiny_face_detector_model-weights_manifest.json',
+            'tiny_face_detector_model.bin',
+            'face_landmark_68_tiny_model-weights_manifest.json',
+            'face_landmark_68_tiny_model.bin',
+            'face_recognition_model-weights_manifest.json',
+            'face_recognition_model.bin',
+          ];
+          if (fs.existsSync(distDir)) {
+            if (!fs.existsSync(modelSrcDir)) {
+              throw new Error(`Missing @vladmandic/face-api model directory: ${modelSrcDir}`);
+            }
+            fs.mkdirSync(modelDistDir, { recursive: true });
+            for (const fileName of requiredModels) {
+              const srcFile = path.join(modelSrcDir, fileName);
+              if (!fs.existsSync(srcFile)) {
+                throw new Error(`Missing required face-api model file: ${srcFile}`);
+              }
+              fs.copyFileSync(srcFile, path.join(modelDistDir, fileName));
+            }
           }
         },
       },
