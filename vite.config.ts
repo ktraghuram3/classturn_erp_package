@@ -53,6 +53,22 @@ export default defineConfig(() => {
               purpose: 'maskable',
             },
           ],
+          shortcuts: [
+            {
+              name: 'Attendance App',
+              short_name: 'Attend',
+              description: 'Open Face, Biometric & GPS Attendance App synced live with ERP',
+              url: `${base}?mode=attend`,
+              icons: [{ src: 'pwa-192x192.png', sizes: '192x192', type: 'image/png' }],
+            },
+            {
+              name: 'Face Kiosk Mode',
+              short_name: 'Kiosk',
+              description: 'Touchless Facial Recognition & QR Gate Kiosk',
+              url: `${base}?mode=attend&tab=kiosk`,
+              icons: [{ src: 'pwa-192x192.png', sizes: '192x192', type: 'image/png' }],
+            },
+          ],
         },
         workbox: {
           maximumFileSizeToCacheInBytes: 10 * 1024 * 1024,

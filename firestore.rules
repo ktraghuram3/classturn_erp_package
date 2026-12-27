@@ -325,6 +325,77 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidAttendancePunch(data, instituteId, punchId) {
+      return data.keys().hasAll([
+          'punchId',
+          'instituteId',
+          'actorUid',
+          'personKind',
+          'personId',
+          'personCode',
+          'personName',
+          'departmentOrUnit',
+          'date',
+          'punchedAt',
+          'direction',
+          'status',
+          'method',
+          'livenessPassed',
+          'geofenceStatus',
+          'deviceLabel',
+          'sourceApp',
+          'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'punchId',
+          'instituteId',
+          'actorUid',
+          'personKind',
+          'personId',
+          'personCode',
+          'personName',
+          'departmentOrUnit',
+          'date',
+          'punchedAt',
+          'direction',
+          'status',
+          'method',
+          'livenessPassed',
+          'matchConfidencePct',
+          'subjectId',
+          'periodNo',
+          'geofenceStatus',
+          'distanceMeters',
+          'zoneName',
+          'deviceLabel',
+          'sourceApp',
+          'createdAt'
+        ])
+        && data.punchId is string && data.punchId == punchId && isValidId(data.punchId)
+        && data.instituteId is string && data.instituteId == instituteId && isValidId(data.instituteId)
+        && data.actorUid is string && isValidId(data.actorUid)
+        && data.personKind in ['STUDENT', 'STAFF']
+        && data.personId is string && data.personId.size() >= 1 && data.personId.size() <= 128
+        && data.personCode is string && data.personCode.size() >= 1 && data.personCode.size() <= 64
+        && data.personName is string && data.personName.size() >= 1 && data.personName.size() <= 120
+        && data.departmentOrUnit is string && data.departmentOrUnit.size() >= 1 && data.departmentOrUnit.size() <= 80
+        && data.date is string && data.date.size() == 10 && data.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && data.punchedAt is string && data.punchedAt.size() >= 10 && data.punchedAt.size() <= 40
+        && data.direction in ['IN', 'OUT']
+        && data.status in ['PRESENT', 'LATE', 'HALF_DAY', 'ABSENT', 'ON_DUTY']
+        && data.method in ['FACE_LIVENESS', 'BIOMETRIC_PASSKEY', 'QR_BADGE', 'GPS_SELFIE', 'MANUAL_APP', 'ERP_WEB']
+        && data.livenessPassed is bool
+        && (!('matchConfidencePct' in data) || (data.matchConfidencePct is number && data.matchConfidencePct >= 0 && data.matchConfidencePct <= 100))
+        && (!('subjectId' in data) || (data.subjectId is string && data.subjectId.size() <= 128))
+        && (!('periodNo' in data) || (data.periodNo is int && data.periodNo >= 1 && data.periodNo <= 12))
+        && data.geofenceStatus in ['INSIDE', 'OUTSIDE', 'UNVERIFIED']
+        && (!('distanceMeters' in data) || (data.distanceMeters is number && data.distanceMeters >= 0 && data.distanceMeters <= 1000000))
+        && (!('zoneName' in data) || (data.zoneName is string && data.zoneName.size() <= 80))
+        && data.deviceLabel is string && data.deviceLabel.size() >= 1 && data.deviceLabel.size() <= 80
+        && data.sourceApp in ['ANDROID_APP', 'KIOSK', 'ERP_WEB']
+        && data.createdAt is timestamp;
+    }
+
     function isWorkspaceOwner(workspaceId) {
       return isVerifiedUser()
         && exists(/databases/$(database)/documents/workspaces/$(workspaceId))
@@ -700,6 +771,29 @@ service cloud.firestore {
           && (isAdmin() || isInstituteStaff(instituteId));
         allow update: if false;
         allow delete: if false;
+      }
+
+      // 5g. Real-Time Biometric, Face & Mobile Attendance Punches (Append-Only Live Stream)
+      match /attendancePunches/{punchId} {
+        allow get: if isVerifiedUser()
+          && isValidId(instituteId) && isValidId(punchId)
+          && (isAdmin() || isInstituteOwner(instituteId) || isActiveInstituteMember(instituteId));
+        allow list: if isVerifiedUser()
+          && isValidId(instituteId)
+          && (isAdmin() || isInstituteOwner(instituteId) || isActiveInstituteMember(instituteId));
+        allow create: if isVerifiedUser()
+          && isValidId(instituteId) && isValidId(punchId)
+          && isValidAttendancePunch(incoming(), instituteId, punchId)
+          && incoming().actorUid == request.auth.uid
+          && incoming().createdAt == request.time
+          && (
+            isAdmin()
+            || isInstituteStaff(instituteId)
+            || (isActiveInstituteMember(instituteId) && incoming().personKind == 'STUDENT')
+          );
+        allow update: if false;
+        allow delete: if isValidId(instituteId) && isValidId(punchId)
+          && (isAdmin() || isInstituteCollegeAdmin(instituteId));
       }
     }
   }

@@ -21,10 +21,18 @@ import {
   resolveUserCloudInstitute,
   revokeCloudMemberInvite,
   saveInstituteModulesToCloud,
+  subscribeLiveAttendanceModules,
+  subscribeLiveAttendancePunches,
   syncInstituteMemberToCloud,
   syncSupportTicketToCloud,
   upsertInstituteRecordAtomic,
+  writeAttendancePunchToCloud,
 } from '../utils/firestoreSync';
+import {
+  DEFAULT_GEOFENCE_ZONES,
+  loadOfflinePunchQueue,
+  saveOfflinePunchQueue,
+} from '../utils/faceBiometricEngine';
 import {
   createProductionBlankState,
   getDefaultLandingForRole,
@@ -36,8 +44,11 @@ import {
   AlertDispatchLog,
   AmcSchedule,
   ArchivedTermRecord,
+  AttendancePunch,
   AttendanceStatus,
   AuditLog,
+  BiometricFaceProfile,
+  GeofenceZone,
   BacklogRegistration,
   BankConfig,
   BankReconciliationStatus,
@@ -627,6 +638,23 @@ interface ErpContextValue {
     kind: 'STUDENT' | 'STAFF',
     rows: Array<{ codeOrRoll: string; date: string; status: 'PRESENT' | 'LATE' | 'ABSENT' }>
   ) => { matched: number; skipped: number };
+
+  // Live Android Attendance App & Biometric Sync
+  attendanceAppMode: boolean;
+  attendanceAppTab: 'PUNCH' | 'KIOSK' | 'ROLL' | 'LIVE' | 'SETUP';
+  setAttendanceAppMode: (open: boolean, initialTab?: 'PUNCH' | 'KIOSK' | 'ROLL' | 'LIVE' | 'SETUP') => void;
+  setAttendanceAppTab: (tab: 'PUNCH' | 'KIOSK' | 'ROLL' | 'LIVE' | 'SETUP') => void;
+  liveAttendanceConnected: boolean;
+  lastLivePunchAt: string | null;
+  offlinePunchQueueCount: number;
+  flushOfflinePunchQueue: () => Promise<number>;
+  recordLiveAttendancePunch: (
+    input: Omit<AttendancePunch, 'id' | 'syncStatus'>
+  ) => AttendancePunch;
+  enrollBiometricFaceProfile: (profile: BiometricFaceProfile) => void;
+  removeBiometricFaceProfile: (personId: string) => void;
+  upsertGeofenceZone: (zone: GeofenceZone) => void;
+  deleteGeofenceZone: (zoneId: string) => void;
 }
 
 const ErpContext = createContext<ErpContextValue | null>(null);
@@ -725,6 +753,12 @@ function loadPersistedState(): ErpState {
       committees: Array.isArray(parsed.committees) ? parsed.committees : seed.committees,
       campusEvents: Array.isArray(parsed.campusEvents) ? parsed.campusEvents : seed.campusEvents,
       alertLogs: Array.isArray(parsed.alertLogs) ? parsed.alertLogs : seed.alertLogs,
+      attendancePunches: Array.isArray(parsed.attendancePunches) ? parsed.attendancePunches : [],
+      biometricProfiles: Array.isArray(parsed.biometricProfiles) ? parsed.biometricProfiles : [],
+      geofenceZones:
+        Array.isArray(parsed.geofenceZones) && parsed.geofenceZones.length > 0
+          ? parsed.geofenceZones
+          : DEFAULT_GEOFENCE_ZONES,
     };
   } catch {
     return seed;
@@ -797,6 +831,67 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
     return false;
   });
+  const [attendanceAppMode, setAttendanceAppModeState] = useState<boolean>(() => {
+    try {
+      if (typeof window !== 'undefined') {
+        const params = new URLSearchParams(window.location.search);
+        const modeParam = (params.get('mode') ?? '').toLowerCase();
+        return modeParam === 'attend' || window.location.hash.toLowerCase().includes('attend');
+      }
+    } catch {
+      // Ignore URL parsing errors
+    }
+    return false;
+  });
+  const [attendanceAppTab, setAttendanceAppTab] = useState<
+    'PUNCH' | 'KIOSK' | 'ROLL' | 'LIVE' | 'SETUP'
+  >(() => {
+    try {
+      if (typeof window !== 'undefined') {
+        const tabParam = (new URLSearchParams(window.location.search).get('tab') ?? '').toUpperCase();
+        if (
+          tabParam === 'PUNCH' ||
+          tabParam === 'KIOSK' ||
+          tabParam === 'ROLL' ||
+          tabParam === 'LIVE' ||
+          tabParam === 'SETUP'
+        ) {
+          return tabParam;
+        }
+      }
+    } catch {
+      // Ignore URL parsing errors
+    }
+    return 'PUNCH';
+  });
+  const setAttendanceAppMode = (
+    open: boolean,
+    initialTab?: 'PUNCH' | 'KIOSK' | 'ROLL' | 'LIVE' | 'SETUP'
+  ) => {
+    if (initialTab) setAttendanceAppTab(initialTab);
+    setAttendanceAppModeState(open);
+    if (open) setPublicSiteMode(false);
+    try {
+      if (typeof window !== 'undefined') {
+        const url = new URL(window.location.href);
+        if (open) {
+          url.searchParams.set('mode', 'attend');
+          if (initialTab) url.searchParams.set('tab', initialTab.toLowerCase());
+        } else {
+          url.searchParams.delete('mode');
+          url.searchParams.delete('tab');
+        }
+        window.history.replaceState({}, '', url.toString());
+      }
+    } catch {
+      // Non-fatal history update
+    }
+  };
+  const [liveAttendanceConnected, setLiveAttendanceConnected] = useState(false);
+  const [lastLivePunchAt, setLastLivePunchAt] = useState<string | null>(null);
+  const [offlinePunchQueueCount, setOfflinePunchQueueCount] = useState<number>(
+    () => loadOfflinePunchQueue().length
+  );
   const [loginModalOpen, setLoginModalOpen] = useState<boolean>(false);
   const [activeDemoUser, setActiveDemoUser] = useState<DemoUserAccount | null>(initialSessionUser);
   const [printableDoc, setPrintableDoc] = useState<PrintableDocumentPayload | null>(null);
@@ -1022,6 +1117,295 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     return () => window.clearTimeout(timer);
   }, [state, authReady, authUser]);
+
+  // Helper: applies one or more live AttendancePunches into ERP attendanceRecords & staffAttendance cleanly
+  const applyPunchesIntoErpState = (
+    prev: ErpState,
+    incomingPunches: AttendancePunch[]
+  ): ErpState => {
+    if (incomingPunches.length === 0) return prev;
+    const existingPunches = prev.attendancePunches ?? [];
+    const byId = new Map<string, AttendancePunch>();
+    incomingPunches.forEach((p) => byId.set(p.id, p));
+    existingPunches.forEach((p) => {
+      if (!byId.has(p.id)) byId.set(p.id, p);
+    });
+    const mergedPunches = Array.from(byId.values())
+      .sort((a, b) => b.punchedAt.localeCompare(a.punchedAt))
+      .slice(0, 200);
+
+    let nextStudentAtt = prev.attendanceRecords;
+    let studentChanged = false;
+    let nextStaffAtt = prev.staffAttendance;
+    let staffChanged = false;
+
+    for (const punch of incomingPunches) {
+      if (punch.personKind === 'STUDENT') {
+        const stu =
+          prev.students.find((s) => s.id === punch.personId) ??
+          prev.students.find(
+            (s) => s.pinOrRollNo.trim().toUpperCase() === punch.personCode.trim().toUpperCase()
+          );
+        if (!stu) continue;
+        const subjectId =
+          punch.subjectId ||
+          prev.subjects.find(
+            (sb) => sb.departmentId === stu.departmentId && sb.semester === stu.semester
+          )?.id ||
+          prev.subjects[0]?.id;
+        if (!subjectId) continue;
+        const periodNo = punch.periodNo ?? 1;
+        const mappedStatus: AttendanceStatus =
+          punch.status === 'ABSENT'
+            ? 'ABSENT'
+            : punch.status === 'LATE' || punch.status === 'HALF_DAY'
+              ? 'LATE'
+              : punch.status === 'ON_DUTY'
+                ? 'ON_DUTY'
+                : 'PRESENT';
+        if (!studentChanged) {
+          nextStudentAtt = [...prev.attendanceRecords];
+          studentChanged = true;
+        }
+        const idx = nextStudentAtt.findIndex(
+          (a) =>
+            a.studentId === stu.id &&
+            a.subjectId === subjectId &&
+            a.attendanceDate === punch.date &&
+            a.periodNo === periodNo
+        );
+        if (idx >= 0) {
+          nextStudentAtt[idx] = {
+            ...nextStudentAtt[idx],
+            status: mappedStatus,
+            verifiedBy: punch.method,
+            punchedAt: punch.punchedAt,
+          };
+        } else {
+          nextStudentAtt.unshift({
+            id: `att-${punch.id}`,
+            studentId: stu.id,
+            subjectId,
+            attendanceDate: punch.date,
+            periodNo,
+            status: mappedStatus,
+            verifiedBy: punch.method,
+            punchedAt: punch.punchedAt,
+          });
+        }
+      } else {
+        const emp =
+          prev.employees.find((e) => e.id === punch.personId) ??
+          prev.employees.find(
+            (e) => e.employeeCode.trim().toUpperCase() === punch.personCode.trim().toUpperCase()
+          );
+        if (!emp) continue;
+        const mappedStaff: StaffAttendanceStatus =
+          punch.status === 'ABSENT'
+            ? 'ABSENT'
+            : punch.status === 'HALF_DAY'
+              ? 'HALF_DAY'
+              : 'PRESENT';
+        if (!staffChanged) {
+          nextStaffAtt = [...prev.staffAttendance];
+          staffChanged = true;
+        }
+        const idx = nextStaffAtt.findIndex(
+          (r) => r.employeeId === emp.id && r.date === punch.date
+        );
+        const timeStr = punch.punchedAt.slice(11, 16);
+        if (idx >= 0) {
+          const cur = nextStaffAtt[idx];
+          nextStaffAtt[idx] = {
+            ...cur,
+            status: punch.direction === 'OUT' ? cur.status : mappedStaff,
+            checkInAt: punch.direction === 'IN' ? cur.checkInAt || timeStr : cur.checkInAt,
+            checkOutAt: punch.direction === 'OUT' ? timeStr : cur.checkOutAt,
+            verifiedBy: punch.method,
+          };
+        } else {
+          nextStaffAtt.unshift({
+            id: `satt-${punch.id}`,
+            employeeId: emp.id,
+            date: punch.date,
+            status: mappedStaff,
+            checkInAt: punch.direction === 'IN' ? timeStr : undefined,
+            checkOutAt: punch.direction === 'OUT' ? timeStr : undefined,
+            verifiedBy: punch.method,
+          });
+        }
+      }
+    }
+
+    return {
+      ...prev,
+      attendancePunches: mergedPunches,
+      attendanceRecords: nextStudentAtt,
+      staffAttendance: nextStaffAtt,
+    };
+  };
+
+  // Real-time Cloud Firestore onSnapshot live sync between Android Attendance App and ERP Suite
+  useEffect(() => {
+    if (!authReady || !authUser || !authUser.emailVerified || !cloudInstituteId) {
+      setLiveAttendanceConnected(false);
+      return;
+    }
+
+    setLiveAttendanceConnected(true);
+    const unsubPunches = subscribeLiveAttendancePunches(
+      cloudInstituteId,
+      (cloudPunches) => {
+        if (cloudPunches.length === 0) return;
+        setLastLivePunchAt(cloudPunches[0]?.punchedAt ?? new Date().toISOString());
+        skipNextCloudWriteRef.current = true;
+        setState((prev) => applyPunchesIntoErpState(prev, cloudPunches));
+      },
+      () => {
+        setLiveAttendanceConnected(false);
+      }
+    );
+
+    const unsubModules = subscribeLiveAttendanceModules(
+      cloudInstituteId,
+      (modKey, payload, updatedByUid) => {
+        // Ignore self-writes to avoid echo jitter; always pull cross-device updates live
+        if (updatedByUid && updatedByUid === authUser.uid) return;
+        skipNextCloudWriteRef.current = true;
+        setState((prev) => {
+          if (modKey === 'wing2') {
+            return {
+              ...prev,
+              attendanceRecords: Array.isArray(payload.attendanceRecords)
+                ? (payload.attendanceRecords as ErpState['attendanceRecords'])
+                : prev.attendanceRecords,
+              attendancePunches: Array.isArray(payload.attendancePunches)
+                ? (payload.attendancePunches as AttendancePunch[])
+                : prev.attendancePunches,
+            };
+          }
+          if (modKey === 'wing5') {
+            return {
+              ...prev,
+              staffAttendance: Array.isArray(payload.staffAttendance)
+                ? (payload.staffAttendance as ErpState['staffAttendance'])
+                : prev.staffAttendance,
+            };
+          }
+          if (modKey === 'core') {
+            return {
+              ...prev,
+              biometricProfiles: Array.isArray(payload.biometricProfiles)
+                ? (payload.biometricProfiles as BiometricFaceProfile[])
+                : prev.biometricProfiles,
+              geofenceZones:
+                Array.isArray(payload.geofenceZones) && payload.geofenceZones.length > 0
+                  ? (payload.geofenceZones as GeofenceZone[])
+                  : prev.geofenceZones,
+            };
+          }
+          return prev;
+        });
+        setLastCloudSyncAt(new Date().toISOString());
+      }
+    );
+
+    return () => {
+      unsubPunches();
+      unsubModules();
+      setLiveAttendanceConnected(false);
+    };
+  }, [authReady, authUser, cloudInstituteId]);
+
+  // Multi-tab same-device live BroadcastChannel sync (instant <50ms sync between Attendance App tab & ERP tab)
+  const broadcastChannelRef = useRef<BroadcastChannel | null>(null);
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof BroadcastChannel === 'undefined') return;
+    const channel = new BroadcastChannel('classturn_live_attendance_v1');
+    broadcastChannelRef.current = channel;
+    channel.onmessage = (event: MessageEvent) => {
+      const msg = event.data as
+        | { type: 'PUNCH'; punch: AttendancePunch }
+        | { type: 'STATE_SYNC'; attendanceRecords?: ErpState['attendanceRecords']; staffAttendance?: ErpState['staffAttendance']; biometricProfiles?: BiometricFaceProfile[]; geofenceZones?: GeofenceZone[] }
+        | undefined;
+      if (!msg) return;
+      if (msg.type === 'PUNCH' && msg.punch) {
+        setLastLivePunchAt(msg.punch.punchedAt);
+        skipNextCloudWriteRef.current = true;
+        setState((prev) => applyPunchesIntoErpState(prev, [msg.punch]));
+      } else if (msg.type === 'STATE_SYNC') {
+        skipNextCloudWriteRef.current = true;
+        setState((prev) => ({
+          ...prev,
+          attendanceRecords: msg.attendanceRecords ?? prev.attendanceRecords,
+          staffAttendance: msg.staffAttendance ?? prev.staffAttendance,
+          biometricProfiles: msg.biometricProfiles ?? prev.biometricProfiles,
+          geofenceZones: msg.geofenceZones ?? prev.geofenceZones,
+        }));
+      }
+    };
+    return () => {
+      channel.close();
+      broadcastChannelRef.current = null;
+    };
+  }, []);
+
+  // Auto-flush offline attendance punch queue whenever connectivity returns
+  const flushOfflinePunchQueue: ErpContextValue['flushOfflinePunchQueue'] = async () => {
+    const queue = loadOfflinePunchQueue();
+    if (queue.length === 0) {
+      setOfflinePunchQueueCount(0);
+      return 0;
+    }
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      return 0;
+    }
+    const instId = cloudInstituteIdRef.current;
+    const user = auth.currentUser;
+    if (!instId || !user || !user.emailVerified) {
+      // Local mode: mark locally synced
+      const synced = queue.map((p) => ({ ...p, syncStatus: 'SYNCED' as const }));
+      setState((prev) => applyPunchesIntoErpState(prev, synced));
+      saveOfflinePunchQueue([]);
+      setOfflinePunchQueueCount(0);
+      return synced.length;
+    }
+
+    const remaining: AttendancePunch[] = [];
+    let flushed = 0;
+    for (const punch of queue) {
+      try {
+        await writeAttendancePunchToCloud({
+          instituteId: instId,
+          actorUid: user.uid,
+          punch: { ...punch, syncStatus: 'SYNCED' },
+        });
+        flushed += 1;
+      } catch {
+        remaining.push(punch);
+      }
+    }
+    saveOfflinePunchQueue(remaining);
+    setOfflinePunchQueueCount(remaining.length);
+    if (flushed > 0) {
+      setState((prev) => ({
+        ...prev,
+        attendancePunches: (prev.attendancePunches ?? []).map((p) =>
+          remaining.some((r) => r.id === p.id) ? p : { ...p, syncStatus: 'SYNCED' }
+        ),
+      }));
+      setBannerNotice(`Synced ${flushed} queued offline attendance punches to Cloud ERP.`);
+    }
+    return flushed;
+  };
+
+  useEffect(() => {
+    const handleOnline = () => {
+      void flushOfflinePunchQueue();
+    };
+    window.addEventListener('online', handleOnline);
+    return () => window.removeEventListener('online', handleOnline);
+  }, []);
 
   const clearDriveAccessToken = () => {
     setGoogleAccessToken(null);
@@ -2701,6 +3085,15 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           publishedAt: new Date().toISOString(),
         };
       });
+
+      try {
+        broadcastChannelRef.current?.postMessage({
+          type: 'STATE_SYNC',
+          attendanceRecords: mergedAttendance,
+        });
+      } catch {
+        // Non-fatal broadcast
+      }
 
       return {
         ...prev,
@@ -4785,7 +5178,16 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         date,
         status: e.status,
       }));
-      return { ...prev, staffAttendance: [...added, ...kept] };
+      const nextStaff = [...added, ...kept];
+      try {
+        broadcastChannelRef.current?.postMessage({
+          type: 'STATE_SYNC',
+          staffAttendance: nextStaff,
+        });
+      } catch {
+        // Non-fatal broadcast
+      }
+      return { ...prev, staffAttendance: nextStaff };
     });
     notify(`Saved daily roll for ${entries.length} staff on ${date}.`);
   };
@@ -5447,6 +5849,118 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return { matched, skipped };
   };
 
+  const recordLiveAttendancePunch: ErpContextValue['recordLiveAttendancePunch'] = (input) => {
+    const isOffline = typeof navigator !== 'undefined' && !navigator.onLine;
+    const isCloudReady = Boolean(
+      !isOffline && authUser && authUser.emailVerified && cloudInstituteIdRef.current
+    );
+    const punch: AttendancePunch = {
+      ...input,
+      id: `pch_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+      syncStatus: isOffline ? 'PENDING_OFFLINE' : 'SYNCED',
+    };
+
+    setLastLivePunchAt(punch.punchedAt);
+    setState((prev) => {
+      const updated = applyPunchesIntoErpState(prev, [punch]);
+      return {
+        ...updated,
+        auditLogs: appendAudit(updated, {
+          moduleWing: punch.personKind === 'STAFF' ? 'WING_5' : 'WING_2',
+          action: 'LIVE_ATTENDANCE_PUNCH',
+          entityTable: punch.personKind === 'STAFF' ? 'staff_attendance' : 'student_attendance',
+          entityId: punch.personCode,
+          summary: `${punch.personName} (${punch.personCode}) punched ${punch.direction} [${punch.status}] via ${punch.method} · ${punch.sourceApp}`,
+        }),
+      };
+    });
+
+    try {
+      broadcastChannelRef.current?.postMessage({ type: 'PUNCH', punch });
+    } catch {
+      // Non-fatal broadcast
+    }
+
+    if (isOffline) {
+      const queue = [...loadOfflinePunchQueue(), punch];
+      saveOfflinePunchQueue(queue);
+      setOfflinePunchQueueCount(queue.length);
+      notify(`Saved offline punch for ${punch.personName}. Will auto-sync to ERP when online.`);
+    } else if (isCloudReady && authUser && cloudInstituteIdRef.current) {
+      void writeAttendancePunchToCloud({
+        instituteId: cloudInstituteIdRef.current,
+        actorUid: authUser.uid,
+        punch,
+      }).catch(() => {
+        const queue = [...loadOfflinePunchQueue(), { ...punch, syncStatus: 'PENDING_OFFLINE' as const }];
+        saveOfflinePunchQueue(queue);
+        setOfflinePunchQueueCount(queue.length);
+      });
+    }
+
+    return punch;
+  };
+
+  const enrollBiometricFaceProfile: ErpContextValue['enrollBiometricFaceProfile'] = (profile) => {
+    setState((prev) => {
+      const existing = prev.biometricProfiles ?? [];
+      const next = [profile, ...existing.filter((p) => p.personId !== profile.personId)];
+      try {
+        broadcastChannelRef.current?.postMessage({ type: 'STATE_SYNC', biometricProfiles: next });
+      } catch {
+        // Ignore broadcast error
+      }
+      return {
+        ...prev,
+        biometricProfiles: next,
+        auditLogs: appendAudit(prev, {
+          moduleWing: 'WING_8',
+          action: 'BIOMETRIC_FACE_ENROLLED',
+          entityTable: 'biometric_profiles',
+          entityId: profile.personCode,
+          summary: `Enrolled facial biometric signature for ${profile.personName} (${profile.personCode}).`,
+        }),
+      };
+    });
+    notify(`Enrolled biometric face profile for ${profile.personName}. Ready for sub-second Kiosk & App matching.`);
+  };
+
+  const removeBiometricFaceProfile: ErpContextValue['removeBiometricFaceProfile'] = (personId) => {
+    setState((prev) => {
+      const next = (prev.biometricProfiles ?? []).filter((p) => p.personId !== personId);
+      return { ...prev, biometricProfiles: next };
+    });
+    notify('Removed biometric face profile.');
+  };
+
+  const upsertGeofenceZone: ErpContextValue['upsertGeofenceZone'] = (zone) => {
+    setState((prev) => {
+      const existing = prev.geofenceZones ?? DEFAULT_GEOFENCE_ZONES;
+      const exists = existing.some((z) => z.id === zone.id);
+      const next = exists
+        ? existing.map((z) => (z.id === zone.id ? zone : z))
+        : [...existing, zone];
+      try {
+        broadcastChannelRef.current?.postMessage({ type: 'STATE_SYNC', geofenceZones: next });
+      } catch {
+        // Ignore broadcast error
+      }
+      return { ...prev, geofenceZones: next };
+    });
+    notify(`Saved campus geofence zone "${zone.name}" (${zone.radiusMeters}m radius).`);
+  };
+
+  const deleteGeofenceZone: ErpContextValue['deleteGeofenceZone'] = (zoneId) => {
+    setState((prev) => {
+      const next = (prev.geofenceZones ?? DEFAULT_GEOFENCE_ZONES).filter((z) => z.id !== zoneId);
+      return {
+        ...prev,
+        geofenceZones: next.length > 0 ? next : DEFAULT_GEOFENCE_ZONES,
+      };
+    });
+    notify('Removed geofence zone.');
+  };
+
   return (
     <ErpContext.Provider
       value={{
@@ -5653,6 +6167,19 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         updateFacilityBookingStatus,
         sendSimulatedAlert,
         importBiometricAttendance,
+        attendanceAppMode,
+        attendanceAppTab,
+        setAttendanceAppMode,
+        setAttendanceAppTab,
+        liveAttendanceConnected,
+        lastLivePunchAt,
+        offlinePunchQueueCount,
+        flushOfflinePunchQueue,
+        recordLiveAttendancePunch,
+        enrollBiometricFaceProfile,
+        removeBiometricFaceProfile,
+        upsertGeofenceZone,
+        deleteGeofenceZone,
       }}
     >
       {children}

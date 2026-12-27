@@ -5,6 +5,8 @@ import {
   getDoc,
   getDocs,
   limit,
+  onSnapshot,
+  orderBy,
   query,
   runTransaction,
   serverTimestamp,
@@ -13,9 +15,11 @@ import {
   updateDoc,
   where,
   writeBatch,
+  type Unsubscribe,
 } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType } from '../firebase';
 import {
+  AttendancePunch,
   AuditLog,
   ErpState,
   InstituteMember,
@@ -111,6 +115,8 @@ function sliceModules(state: ErpState): Record<ModuleKey, Record<string, unknown
       lastAutoCloudSnapshotAt: state.lastAutoCloudSnapshotAt ?? null,
       instituteMembers: sanitizeMembersForCloud(state.instituteMembers),
       supportTickets: state.supportTickets ?? [],
+      biometricProfiles: (state.biometricProfiles ?? []).slice(0, 300),
+      geofenceZones: (state.geofenceZones ?? []).slice(0, 20),
     },
     wing1: {
       enquiries: state.enquiries,
@@ -127,6 +133,7 @@ function sliceModules(state: ErpState): Record<ModuleKey, Record<string, unknown
       timetableLocks: state.timetableLocks,
       facultyWeeklyTargets: state.facultyWeeklyTargets,
       attendanceRecords: state.attendanceRecords,
+      attendancePunches: (state.attendancePunches ?? []).slice(0, 200),
       assignments: state.assignments,
       lessonPlans: state.lessonPlans,
       assignmentSubmissions: state.assignmentSubmissions,
@@ -1301,3 +1308,178 @@ export async function syncSupportTicketToCloud(params: {
     handleFirestoreError(err, OperationType.WRITE, ticketPath);
   }
 }
+
+// ============================================================================
+// REAL-TIME BIOMETRIC & MOBILE ATTENDANCE LIVE SYNC (App <-> ERP Suite)
+// ============================================================================
+
+export async function writeAttendancePunchToCloud(params: {
+  instituteId: string;
+  actorUid: string;
+  punch: AttendancePunch;
+}): Promise<void> {
+  const safeId = sanitizeDocId(params.punch.id);
+  const punchPath = `institutes/${params.instituteId}/attendancePunches/${safeId}`;
+  const punchRef = doc(db, 'institutes', params.instituteId, 'attendancePunches', safeId);
+
+  const payload: Record<string, unknown> = {
+    punchId: safeId,
+    instituteId: params.instituteId,
+    actorUid: params.actorUid,
+    personKind: params.punch.personKind,
+    personId: (params.punch.personId || 'unknown').slice(0, 128),
+    personCode: (params.punch.personCode || 'CODE').slice(0, 64),
+    personName: (params.punch.personName || 'Campus Member').slice(0, 120),
+    departmentOrUnit: (params.punch.departmentOrUnit || 'General').slice(0, 80),
+    date: /^\d{4}-\d{2}-\d{2}$/.test(params.punch.date)
+      ? params.punch.date
+      : new Date().toISOString().slice(0, 10),
+    punchedAt: (params.punch.punchedAt || new Date().toISOString()).slice(0, 40),
+    direction: params.punch.direction,
+    status: params.punch.status,
+    method: params.punch.method,
+    livenessPassed: Boolean(params.punch.livenessPassed),
+    geofenceStatus: params.punch.geofenceStatus,
+    deviceLabel: (params.punch.deviceLabel || 'Android App').slice(0, 80),
+    sourceApp: params.punch.sourceApp,
+    createdAt: serverTimestamp(),
+  };
+
+  if (typeof params.punch.matchConfidencePct === 'number') {
+    payload.matchConfidencePct = Math.max(0, Math.min(100, Math.round(params.punch.matchConfidencePct)));
+  }
+  if (params.punch.subjectId) {
+    payload.subjectId = params.punch.subjectId.slice(0, 128);
+  }
+  if (typeof params.punch.periodNo === 'number') {
+    payload.periodNo = Math.max(1, Math.min(12, Math.round(params.punch.periodNo)));
+  }
+  if (typeof params.punch.distanceMeters === 'number') {
+    payload.distanceMeters = Math.max(0, Math.min(1000000, Math.round(params.punch.distanceMeters)));
+  }
+  if (params.punch.zoneName) {
+    payload.zoneName = params.punch.zoneName.slice(0, 80);
+  }
+
+  try {
+    await setDoc(punchRef, payload);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.CREATE, punchPath);
+  }
+}
+
+export function subscribeLiveAttendancePunches(
+  instituteId: string,
+  onPunches: (punches: AttendancePunch[]) => void,
+  onError?: (err: unknown) => void
+): Unsubscribe {
+  const path = `institutes/${instituteId}/attendancePunches`;
+  const q = query(
+    collection(db, 'institutes', instituteId, 'attendancePunches'),
+    orderBy('createdAt', 'desc'),
+    limit(80)
+  );
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const list: AttendancePunch[] = [];
+      snapshot.forEach((docSnap) => {
+        const d = docSnap.data();
+        const punchedIso =
+          typeof d.punchedAt === 'string' && d.punchedAt.length >= 10
+            ? d.punchedAt
+            : d.createdAt instanceof Timestamp
+              ? d.createdAt.toDate().toISOString()
+              : new Date().toISOString();
+        list.push({
+          id: String(d.punchId ?? docSnap.id),
+          personKind: d.personKind === 'STAFF' ? 'STAFF' : 'STUDENT',
+          personId: String(d.personId ?? ''),
+          personCode: String(d.personCode ?? ''),
+          personName: String(d.personName ?? 'Campus Member'),
+          departmentOrUnit: String(d.departmentOrUnit ?? 'General'),
+          date: String(d.date ?? punchedIso.slice(0, 10)),
+          punchedAt: punchedIso,
+          direction: d.direction === 'OUT' ? 'OUT' : 'IN',
+          status:
+            d.status === 'LATE' ||
+            d.status === 'HALF_DAY' ||
+            d.status === 'ABSENT' ||
+            d.status === 'ON_DUTY'
+              ? d.status
+              : 'PRESENT',
+          method:
+            d.method === 'FACE_LIVENESS' ||
+            d.method === 'BIOMETRIC_PASSKEY' ||
+            d.method === 'QR_BADGE' ||
+            d.method === 'GPS_SELFIE' ||
+            d.method === 'MANUAL_APP' ||
+            d.method === 'ERP_WEB'
+              ? d.method
+              : 'MANUAL_APP',
+          livenessPassed: Boolean(d.livenessPassed),
+          matchConfidencePct:
+            typeof d.matchConfidencePct === 'number' ? d.matchConfidencePct : undefined,
+          subjectId: typeof d.subjectId === 'string' ? d.subjectId : undefined,
+          periodNo: typeof d.periodNo === 'number' ? d.periodNo : undefined,
+          geofenceStatus:
+            d.geofenceStatus === 'INSIDE' || d.geofenceStatus === 'OUTSIDE'
+              ? d.geofenceStatus
+              : 'UNVERIFIED',
+          distanceMeters: typeof d.distanceMeters === 'number' ? d.distanceMeters : undefined,
+          zoneName: typeof d.zoneName === 'string' ? d.zoneName : undefined,
+          deviceLabel: String(d.deviceLabel ?? 'Android Device'),
+          sourceApp:
+            d.sourceApp === 'KIOSK' || d.sourceApp === 'ERP_WEB' ? d.sourceApp : 'ANDROID_APP',
+          syncStatus: 'SYNCED',
+        });
+      });
+      onPunches(list);
+    },
+    (error) => {
+      if (onError) {
+        onError(error);
+      } else {
+        try {
+          handleFirestoreError(error, OperationType.LIST, path);
+        } catch {
+          // Handled cleanly
+        }
+      }
+    }
+  );
+}
+
+export function subscribeLiveAttendanceModules(
+  instituteId: string,
+  onModulePayload: (moduleKey: 'core' | 'wing2' | 'wing5', data: Record<string, unknown>, updatedByUid: string) => void
+): Unsubscribe {
+  const keys: Array<'core' | 'wing2' | 'wing5'> = ['core', 'wing2', 'wing5'];
+  const unsubs = keys.map((modKey) => {
+    const ref = doc(db, 'institutes', instituteId, 'modules', modKey);
+    const modPath = `institutes/${instituteId}/modules/${modKey}`;
+    return onSnapshot(
+      ref,
+      (snap) => {
+        if (!snap.exists()) return;
+        const raw = snap.data();
+        const payload = raw?.data as Record<string, unknown> | undefined;
+        if (payload && typeof payload === 'object') {
+          onModulePayload(modKey, payload, String(raw?.updatedByUid ?? ''));
+        }
+      },
+      (error) => {
+        try {
+          handleFirestoreError(error, OperationType.GET, modPath);
+        } catch {
+          // Non-fatal listener guard
+        }
+      }
+    );
+  });
+
+  return () => {
+    unsubs.forEach((fn) => fn());
+  };
+}
+

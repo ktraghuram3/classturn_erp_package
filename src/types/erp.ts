@@ -221,6 +221,64 @@ export interface TimetableSlot {
 
 export type AttendanceStatus = 'PRESENT' | 'ABSENT' | 'LATE' | 'ON_DUTY';
 
+export type AttendanceVerificationMethod =
+  | 'FACE_LIVENESS'
+  | 'BIOMETRIC_PASSKEY'
+  | 'QR_BADGE'
+  | 'GPS_SELFIE'
+  | 'MANUAL_APP'
+  | 'ERP_WEB';
+
+export type AttendancePunchDirection = 'IN' | 'OUT';
+
+export type GeofenceStatus = 'INSIDE' | 'OUTSIDE' | 'UNVERIFIED';
+
+export interface AttendancePunch {
+  id: string;
+  personKind: 'STUDENT' | 'STAFF';
+  personId: string;
+  personCode: string;
+  personName: string;
+  departmentOrUnit: string;
+  date: string;
+  punchedAt: string;
+  direction: AttendancePunchDirection;
+  status: 'PRESENT' | 'LATE' | 'HALF_DAY' | 'ABSENT' | 'ON_DUTY';
+  method: AttendanceVerificationMethod;
+  livenessPassed: boolean;
+  matchConfidencePct?: number;
+  subjectId?: string;
+  periodNo?: number;
+  geofenceStatus: GeofenceStatus;
+  distanceMeters?: number;
+  zoneName?: string;
+  deviceLabel: string;
+  sourceApp: 'ANDROID_APP' | 'KIOSK' | 'ERP_WEB';
+  syncStatus: 'SYNCED' | 'PENDING_OFFLINE';
+}
+
+export interface BiometricFaceProfile {
+  personId: string;
+  personKind: 'STUDENT' | 'STAFF';
+  personCode: string;
+  personName: string;
+  signature: number[];
+  passkeyCredentialId?: string;
+  enrolledAt: string;
+  enrolledBy: string;
+}
+
+export interface GeofenceZone {
+  id: string;
+  name: string;
+  latitude: number;
+  longitude: number;
+  radiusMeters: number;
+  strictEnforce: boolean;
+  shiftStartTime: string;
+  graceMinutes: number;
+}
+
 export interface AttendanceRecord {
   id: string;
   studentId: string;
@@ -228,6 +286,8 @@ export interface AttendanceRecord {
   attendanceDate: string;
   periodNo: number;
   status: AttendanceStatus;
+  verifiedBy?: AttendanceVerificationMethod;
+  punchedAt?: string;
 }
 
 export interface Assignment {
@@ -492,6 +552,9 @@ export interface StaffAttendanceRecord {
   employeeId: string;
   date: string;
   status: StaffAttendanceStatus;
+  checkInAt?: string;
+  checkOutAt?: string;
+  verifiedBy?: AttendanceVerificationMethod;
 }
 
 export interface StaffShift {
@@ -1235,6 +1298,9 @@ export interface ErpState {
   staffAttendance: StaffAttendanceRecord[];
   staffShifts: StaffShift[];
   payrollRuns: PayrollRun[];
+  attendancePunches?: AttendancePunch[];
+  biometricProfiles?: BiometricFaceProfile[];
+  geofenceZones?: GeofenceZone[];
   libraryBooks: LibraryBook[];
   hostelRooms: HostelRoom[];
   hostelRollCalls: HostelRollCall[];

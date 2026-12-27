@@ -17,6 +17,7 @@ import { LoginPage } from './components/LoginPage';
 import { DemoLoginModal } from './components/DemoLoginModal';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { OfflineIndicator } from './components/PWAControls';
+import { AttendanceMobileApp } from './components/attendance/AttendanceMobileApp';
 import { getDefaultLandingForRole } from './utils/demoAccounts';
 import { WingCode } from './types/erp';
 
@@ -78,7 +79,14 @@ const RoleRestrictedNotice: React.FC<{ wingCode: WingCode }> = ({ wingCode }) =>
 };
 
 const ErpWorkspaceRouter: React.FC = () => {
-  const { activeNav, isWingEnabled, rolePermissions, publicSiteMode, isAuthenticated } = useErp();
+  const {
+    activeNav,
+    isWingEnabled,
+    rolePermissions,
+    publicSiteMode,
+    attendanceAppMode,
+    isAuthenticated,
+  } = useErp();
 
   if (publicSiteMode) {
     return (
@@ -94,6 +102,16 @@ const ErpWorkspaceRouter: React.FC = () => {
     return (
       <>
         <LoginPage />
+        <OfflineIndicator />
+      </>
+    );
+  }
+
+  if (attendanceAppMode) {
+    return (
+      <>
+        <AttendanceMobileApp />
+        <DemoLoginModal />
         <OfflineIndicator />
       </>
     );

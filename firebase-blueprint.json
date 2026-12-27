@@ -282,6 +282,56 @@
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["ownerId", "actorRole", "moduleWing", "action", "entityTable", "entityId", "summary", "createdAt"]
+    },
+    "AttendancePunchDoc": {
+      "title": "AttendancePunchDoc",
+      "description": "Real-time biometric, facial recognition, QR, or mobile app attendance punch synced live between the Android Attendance App and ERP Suite.",
+      "type": "object",
+      "properties": {
+        "punchId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "instituteId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "actorUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "personKind": { "type": "string", "enum": ["STUDENT", "STAFF"], "maxLength": 16 },
+        "personId": { "type": "string", "maxLength": 128 },
+        "personCode": { "type": "string", "maxLength": 64 },
+        "personName": { "type": "string", "maxLength": 120 },
+        "departmentOrUnit": { "type": "string", "maxLength": 80 },
+        "date": { "type": "string", "maxLength": 16, "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+        "punchedAt": { "type": "string", "maxLength": 40 },
+        "direction": { "type": "string", "enum": ["IN", "OUT"], "maxLength": 8 },
+        "status": { "type": "string", "enum": ["PRESENT", "LATE", "HALF_DAY", "ABSENT", "ON_DUTY"], "maxLength": 16 },
+        "method": { "type": "string", "enum": ["FACE_LIVENESS", "BIOMETRIC_PASSKEY", "QR_BADGE", "GPS_SELFIE", "MANUAL_APP", "ERP_WEB"], "maxLength": 24 },
+        "livenessPassed": { "type": "boolean" },
+        "matchConfidencePct": { "type": "number" },
+        "subjectId": { "type": "string", "maxLength": 128 },
+        "periodNo": { "type": "number" },
+        "geofenceStatus": { "type": "string", "enum": ["INSIDE", "OUTSIDE", "UNVERIFIED"], "maxLength": 16 },
+        "distanceMeters": { "type": "number" },
+        "zoneName": { "type": "string", "maxLength": 80 },
+        "deviceLabel": { "type": "string", "maxLength": 80 },
+        "sourceApp": { "type": "string", "enum": ["ANDROID_APP", "KIOSK", "ERP_WEB"], "maxLength": 16 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "punchId",
+        "instituteId",
+        "actorUid",
+        "personKind",
+        "personId",
+        "personCode",
+        "personName",
+        "departmentOrUnit",
+        "date",
+        "punchedAt",
+        "direction",
+        "status",
+        "method",
+        "livenessPassed",
+        "geofenceStatus",
+        "deviceLabel",
+        "sourceApp",
+        "createdAt"
+      ]
     }
   },
   "firestore": {
@@ -336,6 +386,10 @@
     "/institutes/{instituteId}/auditLogs/{logId}": {
       "schema": { "$ref": "#/entities/ImmutableAuditLog" },
       "description": "Append-only immutable audit logs per institute."
+    },
+    "/institutes/{instituteId}/attendancePunches/{punchId}": {
+      "schema": { "$ref": "#/entities/AttendancePunchDoc" },
+      "description": "Real-time append-only attendance punch stream syncing Android Attendance App, Gate Kiosks, and ERP Suite live."
     }
   }
 }

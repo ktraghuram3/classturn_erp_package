@@ -13,6 +13,7 @@ import {
   MailCheck,
   RefreshCw,
   ShieldCheck,
+  Smartphone,
   UserCheck,
   UserPlus,
 } from 'lucide-react';
@@ -40,6 +41,8 @@ export const LoginPage: React.FC = () => {
     refreshEmailVerification,
     signOutGoogle,
     setPublicSiteMode,
+    attendanceAppMode,
+    setAttendanceAppMode,
     bannerNotice,
     dismissBannerNotice,
   } = useErp();
@@ -257,23 +260,8 @@ export const LoginPage: React.FC = () => {
               </>
             )}
 
-            <a
-              href="/"
-              className="inline-flex items-center gap-1.5 rounded-lg border border-[#ced0d4] bg-white px-3 py-1.5 text-xs font-medium text-[#1c1e21] hover:border-[#167c73] hover:text-[#167c73] whitespace-nowrap shrink-0"
-            >
-              <ArrowLeft className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-              <span>ClassTurn</span>
-            </a>
-            <button
-              type="button"
-              onClick={toggleCtTheme}
-              title={ctDarkTheme ? 'Switch to Light Theme' : 'Switch to Dark Theme'}
-              aria-label="Toggle ClassTurn Light or Dark Theme"
-              className="inline-flex items-center gap-1.5 rounded-lg border border-[#ced0d4] bg-white px-2.5 py-1.5 text-xs font-medium text-[#1c1e21] hover:border-[#167c73] hover:text-[#167c73] whitespace-nowrap shrink-0"
-            >
-              {ctDarkTheme ? <Sun className="h-3.5 w-3.5 shrink-0" aria-hidden="true" /> : <Moon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />}
-              <span className="hidden sm:inline">{ctDarkTheme ? 'Light' : 'Dark'}</span>
-            </button>
+            <a href="/" className="inline-flex items-center gap-1.5 rounded-lg border border-[#ced0d4] bg-white px-3 py-1.5 text-xs font-medium text-[#1c1e21] hover:border-[#167c73] hover:text-[#167c73] whitespace-nowrap shrink-0"><ArrowLeft className="h-3.5 w-3.5 shrink-0" aria-hidden="true" /><span>ClassTurn</span></a>
+            <button type="button" onClick={toggleCtTheme} title={ctDarkTheme ? 'Switch to Light Theme' : 'Switch to Dark Theme'} aria-label="Toggle ClassTurn Light or Dark Theme" className="inline-flex items-center gap-1.5 rounded-lg border border-[#ced0d4] bg-white px-2.5 py-1.5 text-xs font-medium text-[#1c1e21] hover:border-[#167c73] hover:text-[#167c73] whitespace-nowrap shrink-0">{ctDarkTheme ? <Sun className="h-3.5 w-3.5 shrink-0" aria-hidden="true" /> : <Moon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />}<span className="hidden sm:inline">{ctDarkTheme ? 'Light' : 'Dark'}</span></button>
             <button
               type="button"
               onClick={() => setPublicSiteMode(true)}
@@ -285,6 +273,27 @@ export const LoginPage: React.FC = () => {
           </div>
         </div>
       </header>
+
+      {/* Attendance App Launch Banner when opened via Android QR / Home-Screen Shortcut */}
+      {attendanceAppMode && (
+        <div className="border-b border-[#167c73]/30 bg-[#0d4f49] px-4 py-2.5 text-xs text-white">
+          <div className="mx-auto flex max-w-[1280px] flex-wrap items-center justify-between gap-2 sm:px-4">
+            <span className="inline-flex items-center gap-2 font-medium">
+              <Smartphone className="h-3.5 w-3.5 text-[#9ce0d8] shrink-0" aria-hidden="true" />
+              <span>
+                Signing in to ClassTurn Attend (Face, Biometric &amp; Live ERP Sync)
+              </span>
+            </span>
+            <button
+              type="button"
+              onClick={() => setAttendanceAppMode(false)}
+              className="font-semibold text-[#9ce0d8] hover:text-white hover:underline whitespace-nowrap"
+            >
+              Open Full ERP Instead
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Inline Status / Sign-Out Notice */}
       {bannerNotice && (

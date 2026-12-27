@@ -26,6 +26,7 @@ test('firestore.rules covers every collection declared in firebase-blueprint.jso
     '/institutes/{instituteId}/snapshots/{snapshotId}',
     '/institutes/{instituteId}/supportTickets/{ticketId}',
     '/institutes/{instituteId}/auditLogs/{logId}',
+    '/institutes/{instituteId}/attendancePunches/{punchId}',
   ];
 
   for (const p of expectedPaths) {
@@ -44,12 +45,13 @@ test('firestore.rules covers every collection declared in firebase-blueprint.jso
     'match /snapshots/{snapshotId}',
     'match /supportTickets/{ticketId}',
     'match /auditLogs/{logId}',
+    'match /attendancePunches/{punchId}',
   ]) {
     assert.ok(rules.includes(snippet), `Missing ${snippet} in firestore.rules`);
   }
 });
 
-test('firestore.rules enforces email_verified, Master Gate, atomic invite claim, and immutable auditLogs', () => {
+test('firestore.rules enforces email_verified, Master Gate, atomic invite claim, and immutable logs/punches', () => {
   assert.ok(rules.includes('request.auth.token.email_verified == true'));
   assert.ok(rules.includes('get(/databases/$(database)/documents/workspaces/$(workspaceId)).data.ownerId == request.auth.uid'));
   assert.ok(rules.includes('isValidAtomicInviteClaim(instituteId, memberUid)'));
@@ -59,6 +61,9 @@ test('firestore.rules enforces email_verified, Master Gate, atomic invite claim,
   const auditSection = rules.slice(rules.lastIndexOf('match /auditLogs/{logId}'));
   assert.ok(auditSection.includes('allow update: if false;'));
   assert.ok(auditSection.includes('allow delete: if false;'));
+  const punchSection = rules.slice(rules.lastIndexOf('match /attendancePunches/{punchId}'));
+  assert.ok(punchSection.includes('isValidAttendancePunch(incoming(), instituteId, punchId)'));
+  assert.ok(punchSection.includes('allow update: if false;'));
 });
 
 test('firestore.rules and blueprint allow all 19 login roles including Stores and Maintenance', () => {

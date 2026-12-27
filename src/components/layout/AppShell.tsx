@@ -23,6 +23,7 @@ import {
   Menu,
   RotateCcw,
   Settings,
+  Smartphone,
   UserPlus,
   Users,
   Wallet,
@@ -253,6 +254,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
     signInWithGoogle,
     signOutGoogle,
     setPublicSiteMode,
+    setAttendanceAppMode,
     setLoginModalOpen,
     activeDemoUser,
     signOutWorkspace,
@@ -425,17 +427,31 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
           </span>
         </div>
 
-        <button
-          type="button"
-          onClick={() => {
-            setPublicSiteMode(true);
-            setMobileMenuOpen(false);
-          }}
-          className="inline-flex w-full items-center justify-center gap-1.5 rounded-md border border-[#ced0d4] bg-white px-2 py-1.5 text-[11px] font-medium text-slate-700 hover:border-[#167c73] hover:text-[#167c73] whitespace-nowrap"
-        >
-          <Globe className="h-3 w-3 shrink-0" aria-hidden="true" />
-          <span>Public Campus Website</span>
-        </button>
+        <div className="space-y-1.5">
+          <button
+            type="button"
+            onClick={() => {
+              setAttendanceAppMode(true, 'PUNCH');
+              setMobileMenuOpen(false);
+            }}
+            className="inline-flex w-full items-center justify-center gap-1.5 rounded-md border border-[#167c73] bg-[#edf7f6] px-2 py-1.5 text-[11px] font-semibold text-[#0d4f49] hover:bg-[#167c73] hover:text-white transition-colors whitespace-nowrap"
+          >
+            <Smartphone className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            <span>Attendance App (Face &amp; Bio)</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setPublicSiteMode(true);
+              setMobileMenuOpen(false);
+            }}
+            className="inline-flex w-full items-center justify-center gap-1.5 rounded-md border border-[#ced0d4] bg-white px-2 py-1.5 text-[11px] font-medium text-slate-700 hover:border-[#167c73] hover:text-[#167c73] whitespace-nowrap"
+          >
+            <Globe className="h-3 w-3 shrink-0" aria-hidden="true" />
+            <span>Public Campus Website</span>
+          </button>
+        </div>
       </div>
 
       {/* Primary Module Navigation — Strictly Scoped to Active Role */}
@@ -584,23 +600,8 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
-            <a
-              href="/"
-              className="inline-flex items-center gap-1 rounded-lg border border-[#ced0d4] bg-white px-2.5 py-1.5 text-xs font-medium text-[#1c1e21] hover:border-[#167c73] hover:text-[#167c73] whitespace-nowrap"
-            >
-              <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
-              <span className="hidden md:inline">ClassTurn</span>
-            </a>
-            <button
-              type="button"
-              onClick={toggleCtTheme}
-              title={ctDarkTheme ? 'Switch to Light Theme' : 'Switch to Dark Theme'}
-              aria-label="Toggle ClassTurn Light or Dark Theme"
-              className="inline-flex items-center gap-1 rounded-lg border border-[#ced0d4] bg-white px-2.5 py-1.5 text-xs font-medium text-[#1c1e21] hover:border-[#167c73] hover:text-[#167c73] whitespace-nowrap"
-            >
-              {ctDarkTheme ? <Sun className="h-3.5 w-3.5" aria-hidden="true" /> : <Moon className="h-3.5 w-3.5" aria-hidden="true" />}
-              <span className="hidden md:inline">{ctDarkTheme ? 'Light' : 'Dark'}</span>
-            </button>
+            <a href="/" className="inline-flex items-center gap-1 rounded-lg border border-[#ced0d4] bg-white px-2.5 py-1.5 text-xs font-medium text-[#1c1e21] hover:border-[#167c73] hover:text-[#167c73] whitespace-nowrap"><ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" /><span className="hidden md:inline">ClassTurn</span></a>
+            <button type="button" onClick={toggleCtTheme} title={ctDarkTheme ? 'Switch to Light Theme' : 'Switch to Dark Theme'} aria-label="Toggle ClassTurn Light or Dark Theme" className="inline-flex items-center gap-1 rounded-lg border border-[#ced0d4] bg-white px-2.5 py-1.5 text-xs font-medium text-[#1c1e21] hover:border-[#167c73] hover:text-[#167c73] whitespace-nowrap">{ctDarkTheme ? <Sun className="h-3.5 w-3.5" aria-hidden="true" /> : <Moon className="h-3.5 w-3.5" aria-hidden="true" />}<span className="hidden md:inline">{ctDarkTheme ? 'Light' : 'Dark'}</span></button>
             {canUndo && (
               <button
                 type="button"
