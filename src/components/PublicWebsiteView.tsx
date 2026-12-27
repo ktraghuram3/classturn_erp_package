@@ -1215,8 +1215,8 @@ export const PublicWebsiteView: React.FC = () => {
             )}
           </div>
 
-          {/* Online Admission Enquiry Form */}
           )}
+          {/* Online Admission Enquiry Form */}
           {cfg.admissionsOpen && (<div id="apply" className="lg:col-span-6 space-y-4">
             <div className="flex items-center gap-2">
               <GraduationCap className="h-5 w-5 text-[var(--site-primary)]" aria-hidden="true" />
