@@ -8,7 +8,7 @@ const firestoreDatabaseId = (firebaseConfig as { firestoreDatabaseId?: string })
   .firestoreDatabaseId;
 export const db = firestoreDatabaseId ? getFirestore(app, firestoreDatabaseId) : getFirestore(app);
 export const auth = getAuth(app);
-export const GOOGLE_WORKSPACE_SCOPES = ['https://www.googleapis.com/auth/drive'] as const;
+export const GOOGLE_WORKSPACE_SCOPES: readonly string[] = [];
 export const googleProvider = new GoogleAuthProvider();
 GOOGLE_WORKSPACE_SCOPES.forEach((scope) => googleProvider.addScope(scope));
 googleProvider.setCustomParameters({ prompt: 'select_account' });
