@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Check, Copy, ExternalLink, Globe, LayoutTemplate, Palette, Save } from 'lucide-react';
+import { Check, Copy, ExternalLink, Eye, Globe, ImagePlus, LayoutTemplate, Palette, Plus, Save, Trash2, Upload } from 'lucide-react';
 import { useErp } from '../../state/ErpContext';
 import { WebsiteLayoutTemplate, WebsiteTheme, WebsiteUrlMode } from '../../types/erp';
 import {
@@ -92,6 +92,31 @@ const TemplateWireframePreview: React.FC<{ template: WebsiteLayoutTemplate }> = 
   );
 };
 
+async function compressImageFileToDataUrl(file: File, maxWidth: number, quality = 0.78, preserveAlpha = false): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('Unable to read image file.'));
+    reader.onload = () => {
+      const raw = String(reader.result ?? '');
+      if (file.type === 'image/svg+xml') { resolve(raw); return; }
+      const img = new Image();
+      img.onerror = () => reject(new Error('Unsupported image format.'));
+      img.onload = () => {
+        const scale = img.width > maxWidth ? maxWidth / img.width : 1;
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.max(1, Math.round(img.width * scale));
+        canvas.height = Math.max(1, Math.round(img.height * scale));
+        const ctx = canvas.getContext('2d');
+        if (!ctx) { resolve(raw); return; }
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        resolve(canvas.toDataURL(preserveAlpha ? 'image/png' : 'image/jpeg', quality));
+      };
+      img.src = raw;
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
 export const Wing8WebsiteCmsPanel: React.FC = () => {
   const { state, activeTenant, updateWebsiteConfig, setPublicSiteMode } = useErp();
   const cfg = state.websiteConfig;
@@ -130,6 +155,23 @@ export const Wing8WebsiteCmsPanel: React.FC = () => {
   const [showPlacements, setShowPlacements] = useState(cfg.showPlacements);
   const [showFeeSummary, setShowFeeSummary] = useState(cfg.showFeeSummary);
   const [showPublicTenders, setShowPublicTenders] = useState(cfg.showPublicTenders);
+  const [customLogoUrl, setCustomLogoUrl] = useState(cfg.customLogoUrl ?? '');
+  const [customHeroImageUrl, setCustomHeroImageUrl] = useState(cfg.customHeroImageUrl ?? '');
+  const [customAboutImageUrl, setCustomAboutImageUrl] = useState(cfg.customAboutImageUrl ?? '');
+  const [galleryImages, setGalleryImages] = useState<Array<{ id: string; url: string; caption: string }>>(cfg.galleryImages ?? []);
+  const [newGalleryUrl, setNewGalleryUrl] = useState('');
+  const [newGalleryCaption, setNewGalleryCaption] = useState('');
+  const [customAnnouncement, setCustomAnnouncement] = useState(cfg.customAnnouncement ?? '');
+  const [showNotices, setShowNotices] = useState(cfg.showNotices !== false);
+  const [showAbout, setShowAbout] = useState(cfg.showAbout !== false);
+  const [showPrograms, setShowPrograms] = useState(cfg.showPrograms !== false);
+  const [showFaculty, setShowFaculty] = useState(cfg.showFaculty !== false);
+  const [showEvents, setShowEvents] = useState(cfg.showEvents !== false);
+  const [showCommittees, setShowCommittees] = useState(cfg.showCommittees !== false);
+  const [showVerifyPortal, setShowVerifyPortal] = useState(cfg.showVerifyPortal !== false);
+  const [showGallery, setShowGallery] = useState(cfg.showGallery !== false);
+  const [showContactFooter, setShowContactFooter] = useState(cfg.showContactFooter !== false);
+  const [mediaNotice, setMediaNotice] = useState<string | null>(null);
   const [copiedUrl, setCopiedUrl] = useState(false);
 
   const previewConfig = useMemo(
@@ -722,52 +764,116 @@ export const Wing8WebsiteCmsPanel: React.FC = () => {
           </div>
         </div>
 
-        <div className="grid grid-cols-1 gap-3 border-t border-slate-200 pt-4 sm:grid-cols-2 lg:grid-cols-3 text-xs text-slate-700">
-          <label className="flex items-center gap-2">
-            <input
-              type="checkbox"
-              checked={published}
-              onChange={(e) => setPublished(e.target.checked)}
-              className="rounded border-slate-300 text-[#167c73]"
-            />
-            Website Published Live
-          </label>
-          <label className="flex items-center gap-2">
-            <input
-              type="checkbox"
-              checked={admissionsOpen}
-              onChange={(e) => setAdmissionsOpen(e.target.checked)}
-              className="rounded border-slate-300 text-[#167c73]"
-            />
-            Show Admissions Enquiry Form
-          </label>
-          <label className="flex items-center gap-2">
-            <input
-              type="checkbox"
-              checked={showPlacements}
-              onChange={(e) => setShowPlacements(e.target.checked)}
-              className="rounded border-slate-300 text-[#167c73]"
-            />
-            Show Placements / Results
-          </label>
-          <label className="flex items-center gap-2">
-            <input
-              type="checkbox"
-              checked={showFeeSummary}
-              onChange={(e) => setShowFeeSummary(e.target.checked)}
-              className="rounded border-slate-300 text-[#167c73]"
-            />
-            Show Public Fee Summary
-          </label>
-          <label className="flex items-center gap-2">
-            <input
-              type="checkbox"
-              checked={showPublicTenders}
-              onChange={(e) => setShowPublicTenders(e.target.checked)}
-              className="rounded border-slate-300 text-[#167c73]"
-            />
-            Show Open Public Tenders
-          </label>
+        <div className="space-y-4 border-t border-slate-200 pt-6">
+          <div className="flex items-center gap-2">
+            <ImagePlus className="h-4 w-4 text-[#167c73]" aria-hidden="true" />
+            <div>
+              <h2 className="text-sm font-semibold text-slate-900">Custom Images, Logo &amp; Campus Photo Gallery</h2>
+              <p className="text-xs text-slate-500">Upload custom logo, hero banner, about photo, and up to 6 gallery photos (auto-compressed) or paste HTTPS URLs.</p>
+            </div>
+          </div>
+          {mediaNotice && <div className="rounded-lg border border-slate-200 bg-[#f0f2f5] px-3 py-2 text-xs text-slate-700">{mediaNotice}</div>}
+          <div>
+            <label htmlFor="cms-announcement" className="block text-xs font-medium text-slate-700">Top Announcement Ribbon (Optional — leave blank to hide)</label>
+            <input id="cms-announcement" type="text" value={customAnnouncement} onChange={(e) => setCustomAnnouncement(e.target.value)} placeholder="e.g. Admissions Open 2026-27 · NAAC A+ Accredited" className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900" />
+          </div>
+          <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
+            {[
+              { label: 'Institute Logo', val: customLogoUrl, set: setCustomLogoUrl, maxW: 256, alpha: true, reset: 'Reset', btn: 'Upload Logo', previewCls: 'h-14 w-14 object-contain p-1' },
+              { label: 'Custom Hero Banner', val: customHeroImageUrl, set: setCustomHeroImageUrl, maxW: 1200, alpha: false, reset: 'Use Preset', btn: 'Upload Hero Photo', previewCls: 'h-20 w-full object-cover' },
+              { label: 'About Section Photo', val: customAboutImageUrl, set: setCustomAboutImageUrl, maxW: 1000, alpha: false, reset: 'Use Preset', btn: 'Upload About Photo', previewCls: 'h-20 w-full object-cover' },
+            ].map((slot) => (
+              <div key={slot.label} className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-semibold text-slate-900">{slot.label}</span>
+                  {slot.val && <button type="button" onClick={() => slot.set('')} className="text-[11px] font-medium text-rose-600 hover:underline">{slot.reset}</button>}
+                </div>
+                {slot.val && <img src={slot.val} alt={slot.label} className={`rounded-lg border border-slate-200 bg-white ${slot.previewCls}`} />}
+                <input type="url" value={slot.val} onChange={(e) => slot.set(e.target.value)} placeholder="Paste image URL or upload below" className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900" />
+                <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:border-[#167c73] hover:text-[#167c73]">
+                  <Upload className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>{slot.btn}</span>
+                  <input type="file" accept="image/*" className="hidden" onChange={async (e) => {
+                    const f = e.target.files?.[0]; if (!f) return;
+                    try { const u = await compressImageFileToDataUrl(f, slot.maxW, slot.alpha ? 0.85 : 0.78, slot.alpha); slot.set(u); setMediaNotice(`Loaded "${f.name}" for ${slot.label}. Click Save Website Settings.`); }
+                    catch (err) { setMediaNotice(err instanceof Error ? err.message : 'Unable to load image.'); }
+                    e.target.value = '';
+                  }} />
+                </label>
+              </div>
+            ))}
+          </div>
+          <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 className="text-xs font-semibold text-slate-900">Campus Photo Gallery ({galleryImages.length}/6)</h3>
+                <p className="text-[11px] text-slate-500">Add labs, library, auditorium, hostel, or campus event photos.</p>
+              </div>
+              {galleryImages.length < 6 && (
+                <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-[#167c73] px-3 py-1.5 text-xs font-medium text-white hover:bg-[#0f5c54]">
+                  <Upload className="h-3.5 w-3.5" aria-hidden="true" /><span>Upload Gallery Photo</span>
+                  <input type="file" accept="image/*" className="hidden" onChange={async (e) => {
+                    const f = e.target.files?.[0]; if (!f) return;
+                    try { const u = await compressImageFileToDataUrl(f, 960, 0.75, false); setGalleryImages((p) => [...p.slice(0, 5), { id: `gal-${Date.now()}`, url: u, caption: f.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ') }]); setMediaNotice(`Added "${f.name}" to Campus Gallery.`); }
+                    catch (err) { setMediaNotice(err instanceof Error ? err.message : 'Unable to load gallery photo.'); }
+                    e.target.value = '';
+                  }} />
+                </label>
+              )}
+            </div>
+            {galleryImages.length < 6 && (
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-12">
+                <input type="url" value={newGalleryUrl} onChange={(e) => setNewGalleryUrl(e.target.value)} placeholder="Or paste image URL (https://...)" className="sm:col-span-6 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900" />
+                <input type="text" value={newGalleryCaption} onChange={(e) => setNewGalleryCaption(e.target.value)} placeholder="Caption (e.g. Robotics Lab)" className="sm:col-span-4 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900" />
+                <button type="button" onClick={() => { if (!newGalleryUrl.trim()) return; setGalleryImages((p) => [...p.slice(0, 5), { id: `gal-${Date.now()}`, url: newGalleryUrl.trim(), caption: newGalleryCaption.trim() || 'Campus View' }]); setNewGalleryUrl(''); setNewGalleryCaption(''); }} className="sm:col-span-2 inline-flex items-center justify-center gap-1 rounded-lg border border-[#167c73] bg-white px-2.5 py-1.5 text-xs font-medium text-[#167c73] hover:bg-[#f0f2f5]"><Plus className="h-3.5 w-3.5" aria-hidden="true" />Add URL</button>
+              </div>
+            )}
+            {galleryImages.length > 0 && (
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                {galleryImages.map((item) => (
+                  <div key={item.id} className="overflow-hidden rounded-lg border border-slate-200 bg-white">
+                    <img src={item.url} alt={item.caption} className="h-28 w-full object-cover" />
+                    <div className="flex items-center gap-2 p-2">
+                      <input type="text" value={item.caption} onChange={(e) => setGalleryImages((p) => p.map((g) => (g.id === item.id ? { ...g, caption: e.target.value } : g)))} className="min-w-0 flex-1 rounded border border-slate-200 px-2 py-1 text-xs text-slate-900" />
+                      <button type="button" aria-label={`Remove ${item.caption}`} onClick={() => setGalleryImages((p) => p.filter((g) => g.id !== item.id))} className="rounded p-1 text-rose-600 hover:bg-rose-50"><Trash2 className="h-3.5 w-3.5" aria-hidden="true" /></button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+        <div className="space-y-3 border-t border-slate-200 pt-5">
+          <div className="flex items-center gap-2">
+            <Eye className="h-4 w-4 text-[#167c73]" aria-hidden="true" />
+            <div>
+              <h2 className="text-sm font-semibold text-slate-900">Section Visibility Controls (Show / Hide Public Content)</h2>
+              <p className="text-xs text-slate-500">Toggle any section on or off; top navigation links auto-hide when a section is hidden.</p>
+            </div>
+          </div>
+          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3 text-xs text-slate-700">
+            {[
+              { label: 'Website Published Live', val: published, set: setPublished },
+              { label: 'Show Notice Board', val: showNotices, set: setShowNotices },
+              { label: 'Show About Institute', val: showAbout, set: setShowAbout },
+              { label: 'Show Campus Photo Gallery', val: showGallery, set: setShowGallery },
+              { label: 'Show Programs / Departments', val: showPrograms, set: setShowPrograms },
+              { label: 'Show Public Fee Summary', val: showFeeSummary, set: setShowFeeSummary },
+              { label: 'Show Faculty Directory', val: showFaculty, set: setShowFaculty },
+              { label: 'Show Placements / Results', val: showPlacements, set: setShowPlacements },
+              { label: 'Show Campus Events', val: showEvents, set: setShowEvents },
+              { label: 'Show Governance & Safety Cells', val: showCommittees, set: setShowCommittees },
+              { label: 'Show Open Public Tenders', val: showPublicTenders, set: setShowPublicTenders },
+              { label: 'Show Certificate / Transcript Verify', val: showVerifyPortal, set: setShowVerifyPortal },
+              { label: 'Show Admissions Enquiry Form', val: admissionsOpen, set: setAdmissionsOpen },
+              { label: 'Show Contact Details in Footer', val: showContactFooter, set: setShowContactFooter },
+            ].map((item) => (
+              <label key={item.label} className="flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 hover:border-[#167c73] cursor-pointer">
+                <input type="checkbox" checked={item.val} onChange={(e) => item.set(e.target.checked)} className="rounded border-slate-300 text-[#167c73]" />
+                <span>{item.label}</span>
+              </label>
+            ))}
+          </div>
         </div>
 
         <div className="flex items-center justify-end gap-3 pt-2">
