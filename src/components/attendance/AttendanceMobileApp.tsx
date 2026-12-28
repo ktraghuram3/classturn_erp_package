@@ -192,12 +192,59 @@ export const AttendanceMobileApp: React.FC = () => {
   );
   const attendancePunches = state.attendancePunches ?? [];
 
+  // Role-based privacy scoping: Students & regular employees see ONLY their own punches
+  const currentRole = activeDemoUser?.role ?? state.activeRole;
+  const canViewCampusLog = ['Super Admin', 'Principal', 'HOD', 'HR', 'Security'].includes(
+    currentRole
+  );
+  const canUseKioskOrSetup = canViewCampusLog;
+  const canTakeRollCall = canViewCampusLog || currentRole === 'Faculty';
+  const isSelfOnlyUser = !canViewCampusLog;
+  const isPlayReviewDemo =
+    authUser?.email?.toLowerCase() === 'mailmepolyer+classturnreview@gmail.com';
+
+  const selfPerson = useMemo(() => {
+    if (activeDemoUser?.linkedEmployeeId) {
+      return allPeople.find((p) => p.id === activeDemoUser.linkedEmployeeId) ?? null;
+    }
+    if (activeDemoUser?.linkedStudentId) {
+      return allPeople.find((p) => p.id === activeDemoUser.linkedStudentId) ?? null;
+    }
+    const loginEmail = (activeDemoUser?.email ?? authUser?.email ?? '').trim().toLowerCase();
+    if (!loginEmail) return null;
+    const emp = state.employees.find(
+      (e) => e.isActive && (e.email ?? '').trim().toLowerCase() === loginEmail
+    );
+    if (emp) return allPeople.find((p) => p.id === emp.id) ?? null;
+    const stu = state.students.find(
+      (s) => s.status === 'ACTIVE' && (s.email ?? '').trim().toLowerCase() === loginEmail
+    );
+    if (stu) return allPeople.find((p) => p.id === stu.id) ?? null;
+    return null;
+  }, [activeDemoUser, authUser, allPeople, state.employees, state.students]);
+
+  const scopedPunches = useMemo(() => {
+    if (!isSelfOnlyUser) return attendancePunches;
+    if (selfPerson) {
+      return attendancePunches.filter(
+        (p) => p.personId === selfPerson.id || p.personCode === selfPerson.code
+      );
+    }
+    if (authUser?.uid) {
+      return attendancePunches.filter(
+        (p) => (p as AttendancePunch & { actorUid?: string }).actorUid === authUser.uid
+      );
+    }
+    return [];
+  }, [attendancePunches, isSelfOnlyUser, selfPerson, authUser]);
+
   // Default selected person matches logged-in user if linked, else first employee or student
   const defaultPersonId = useMemo(() => {
+    if (selfPerson) return selfPerson.id;
     if (activeDemoUser?.linkedEmployeeId) return activeDemoUser.linkedEmployeeId;
     if (activeDemoUser?.linkedStudentId) return activeDemoUser.linkedStudentId;
     return allPeople[0]?.id ?? '';
-  }, [activeDemoUser, allPeople]);
+  }, [selfPerson, activeDemoUser, allPeople]);
 
   const [selectedKindFilter, setSelectedKindFilter] = useState<'ALL' | 'STAFF' | 'STUDENT'>('ALL');
   const [selectedPersonId, setSelectedPersonId] = useState<string>(defaultPersonId);
@@ -206,20 +253,38 @@ export const AttendanceMobileApp: React.FC = () => {
   const [selectedPeriodNo, setSelectedPeriodNo] = useState<number>(1);
 
   useEffect(() => {
+    if (isSelfOnlyUser && selfPerson) {
+      if (selectedPersonId !== selfPerson.id) {
+        setSelectedPersonId(selfPerson.id);
+      }
+      return;
+    }
     if (!selectedPersonId && defaultPersonId) {
       setSelectedPersonId(defaultPersonId);
     }
-  }, [defaultPersonId, selectedPersonId]);
+  }, [defaultPersonId, selectedPersonId, isSelfOnlyUser, selfPerson]);
 
   const filteredPeople = useMemo(() => {
+    if (isSelfOnlyUser) return selfPerson ? [selfPerson] : [];
     if (selectedKindFilter === 'ALL') return allPeople;
     return allPeople.filter((p) => p.kind === selectedKindFilter);
-  }, [allPeople, selectedKindFilter]);
+  }, [allPeople, selectedKindFilter, isSelfOnlyUser, selfPerson]);
 
   const selectedPerson = useMemo(
-    () => allPeople.find((p) => p.id === selectedPersonId) ?? filteredPeople[0] ?? null,
-    [allPeople, filteredPeople, selectedPersonId]
+    () =>
+      isSelfOnlyUser
+        ? selfPerson
+        : allPeople.find((p) => p.id === selectedPersonId) ?? filteredPeople[0] ?? null,
+    [allPeople, filteredPeople, selectedPersonId, isSelfOnlyUser, selfPerson]
   );
+
+  // Punch tab preview ALWAYS shows only the currently selected person's past punches (never broadcasts everyone's!)
+  const selectedPersonPunches = useMemo(() => {
+    if (!selectedPerson) return [];
+    return scopedPunches.filter(
+      (p) => p.personId === selectedPerson.id || p.personCode === selectedPerson.code
+    );
+  }, [scopedPunches, selectedPerson]);
 
   const selectedProfile = useMemo(
     () => biometricProfiles.find((bp) => bp.personId === selectedPerson?.id) ?? null,
@@ -355,17 +420,50 @@ export const AttendanceMobileApp: React.FC = () => {
   // ============================================================================
   // TAB 1: SELF / SUPERVISOR FACE + LIVENESS & BIOMETRIC PUNCH
   // ============================================================================
-  const checkStrictGeofenceBlock = (): boolean => {
+  const ensureCompulsoryGpsBeforePunch = async (): Promise<boolean> => {
     const primaryZone = geofenceZones[0];
-    if (primaryZone?.strictEnforce && geoResult.status !== 'INSIDE') {
+    let currentGeo = geoResult;
+    if (
+      (currentGeo.latitude == null || currentGeo.longitude == null) &&
+      !currentGeo.error
+    ) {
+      setGeoBusy(true);
+      const res = await requestCurrentGpsPosition();
+      setGeoBusy(false);
+      if (res.ok && res.coords) {
+        currentGeo = evaluateGeofence(res.coords, geofenceZones);
+        setGeoResult(currentGeo);
+      } else {
+        currentGeo = {
+          status: 'UNVERIFIED',
+          zoneName: primaryZone?.name ?? 'Main Campus',
+          error: res.error,
+        };
+        setGeoResult(currentGeo);
+      }
+    }
+
+    // Enabling GPS is strictly compulsory for EVERY punch
+    if (currentGeo.latitude == null || currentGeo.longitude == null) {
+      playPunchFeedback('REJECT');
+      setLastPunchFeedback({
+        ok: false,
+        title: 'GPS Required to Punch',
+        detail:
+          currentGeo.error ||
+          'Enabling GPS is compulsory for attendance. Allow Location access and tap "Verify GPS" first.',
+      });
+      return true;
+    }
+
+    // Enforce campus geofence radius by default (bypassed only on Play review demo account)
+    const enforceRadius = (primaryZone?.strictEnforce ?? true) && !isPlayReviewDemo;
+    if (enforceRadius && currentGeo.status !== 'INSIDE') {
       playPunchFeedback('REJECT');
       setLastPunchFeedback({
         ok: false,
         title: 'Blocked by Campus Geofence',
-        detail:
-          geoResult.status === 'OUTSIDE'
-            ? `You are ${geoResult.distanceMeters ?? '?'}m away from ${geoResult.zoneName} (limit ${primaryZone.radiusMeters}m). Move inside campus boundary.`
-            : 'Strict campus GPS lock is enabled. Tap "Verify GPS" before punching.',
+        detail: `You are ${currentGeo.distanceMeters ?? '?'}m away from ${currentGeo.zoneName} (limit ${primaryZone?.radiusMeters ?? 250}m). Move inside campus boundary to mark attendance.`,
       });
       return true;
     }
@@ -374,7 +472,7 @@ export const AttendanceMobileApp: React.FC = () => {
 
   const handleFaceLivenessPunch = async () => {
     if (!selectedPerson) return;
-    if (checkStrictGeofenceBlock()) return;
+    if (await ensureCompulsoryGpsBeforePunch()) return;
 
     if (!cameraActive || !videoRef.current) {
       const ok = await startCamera(facingMode);
@@ -510,7 +608,7 @@ export const AttendanceMobileApp: React.FC = () => {
 
   const handleAndroidBiometricPunch = async () => {
     if (!selectedPerson) return;
-    if (checkStrictGeofenceBlock()) return;
+    if (await ensureCompulsoryGpsBeforePunch()) return;
 
     setScanBusy(true);
     try {
@@ -863,14 +961,14 @@ export const AttendanceMobileApp: React.FC = () => {
   // ============================================================================
   const [liveFilter, setLiveFilter] = useState<'ALL' | 'STAFF' | 'STUDENT'>('ALL');
   const todayPunches = useMemo(
-    () => attendancePunches.filter((p) => p.date === todayIso),
-    [attendancePunches, todayIso]
+    () => scopedPunches.filter((p) => p.date === todayIso),
+    [scopedPunches, todayIso]
   );
 
   const filteredLivePunches = useMemo(() => {
-    if (liveFilter === 'ALL') return attendancePunches;
-    return attendancePunches.filter((p) => p.personKind === liveFilter);
-  }, [attendancePunches, liveFilter]);
+    if (isSelfOnlyUser || liveFilter === 'ALL') return scopedPunches;
+    return scopedPunches.filter((p) => p.personKind === liveFilter);
+  }, [scopedPunches, liveFilter, isSelfOnlyUser]);
 
   const todayStaffPresentCount = useMemo(() => {
     const set = new Set<string>();
@@ -903,7 +1001,7 @@ export const AttendanceMobileApp: React.FC = () => {
   const [zoneRadius, setZoneRadius] = useState(String(geofenceZones[0]?.radiusMeters ?? 250));
   const [zoneShiftStart, setZoneShiftStart] = useState(geofenceZones[0]?.shiftStartTime ?? '09:00');
   const [zoneGraceMin, setZoneGraceMin] = useState(String(geofenceZones[0]?.graceMinutes ?? 15));
-  const [zoneStrict, setZoneStrict] = useState(Boolean(geofenceZones[0]?.strictEnforce));
+  const [zoneStrict, setZoneStrict] = useState(geofenceZones[0]?.strictEnforce ?? true);
 
   const handleEnrollLiveFace = async () => {
     const targetPerson = allPeople.find((p) => p.id === enrollPersonId);
@@ -982,13 +1080,30 @@ export const AttendanceMobileApp: React.FC = () => {
     }
   };
 
-  const navTabs: Array<{ key: AppTab; label: string; icon: React.FC<{ className?: string }> }> = [
-    { key: 'PUNCH', label: 'Punch', icon: ScanFace },
-    { key: 'KIOSK', label: 'Kiosk', icon: QrCode },
-    { key: 'ROLL', label: 'Roll Call', icon: ClipboardList },
-    { key: 'LIVE', label: 'Live Log', icon: Activity },
-    { key: 'SETUP', label: 'Setup', icon: Settings2 },
-  ];
+  const navTabs = useMemo<
+    Array<{ key: AppTab; label: string; icon: React.FC<{ className?: string }> }>
+  >(() => {
+    const items: Array<{ key: AppTab; label: string; icon: React.FC<{ className?: string }> }> = [
+      { key: 'PUNCH', label: 'Punch', icon: ScanFace },
+    ];
+    if (canUseKioskOrSetup) {
+      items.push({ key: 'KIOSK', label: 'Kiosk', icon: QrCode });
+    }
+    if (canTakeRollCall) {
+      items.push({ key: 'ROLL', label: 'Roll Call', icon: ClipboardList });
+    }
+    items.push({ key: 'LIVE', label: isSelfOnlyUser ? 'My Punches' : 'Live Log', icon: Activity });
+    if (canUseKioskOrSetup) {
+      items.push({ key: 'SETUP', label: 'Setup', icon: Settings2 });
+    }
+    return items;
+  }, [canUseKioskOrSetup, canTakeRollCall, isSelfOnlyUser]);
+
+  useEffect(() => {
+    if (!navTabs.some((item) => item.key === tab)) {
+      setTab('PUNCH');
+    }
+  }, [navTabs, tab, setTab]);
 
   return (
     <div className="min-h-screen bg-white text-[#1c1e21] pb-20 lg:pb-8">
@@ -1133,8 +1248,8 @@ export const AttendanceMobileApp: React.FC = () => {
 
       {/* Main Content Canvas */}
       <main className="mx-auto max-w-7xl px-4 py-5 sm:px-6 space-y-5">
-        {/* Top Summary Bar: Live Clock + Today's Synced ERP Totals */}
-        <section className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        {/* Top Summary Bar: Live Clock + Role-Scoped Totals */}
+        <section className={`grid grid-cols-2 gap-3 ${isSelfOnlyUser ? 'lg:grid-cols-3' : 'lg:grid-cols-4'}`}>
           <div className="rounded-2xl border border-[#dadde1] bg-white p-4">
             <div className="flex items-center justify-between text-xs text-slate-500">
               <span>Live Campus Clock</span>
@@ -1150,53 +1265,97 @@ export const AttendanceMobileApp: React.FC = () => {
             <p className="mt-0.5 text-[11px] text-slate-500 font-mono tabular-nums">{todayIso}</p>
           </div>
 
-          <div className="rounded-2xl border border-[#dadde1] bg-white p-4">
-            <div className="flex items-center justify-between text-xs text-slate-500">
-              <span>Staff Present Today</span>
-              <Users className="h-3.5 w-3.5 text-[#167c73]" aria-hidden="true" />
-            </div>
-            <p className="mt-1.5 font-mono text-xl font-bold text-[#1c1e21] tabular-nums">
-              {todayStaffPresentCount}
-              <span className="text-sm font-normal text-slate-400">
-                /{state.employees.filter((e) => e.isActive).length}
-              </span>
-            </p>
-            <p className="mt-0.5 text-[11px] text-slate-500">Synced with HR Wing 5</p>
-          </div>
+          {!isSelfOnlyUser && (
+            <>
+              <div className="rounded-2xl border border-[#dadde1] bg-white p-4">
+                <div className="flex items-center justify-between text-xs text-slate-500">
+                  <span>Staff Present Today</span>
+                  <Users className="h-3.5 w-3.5 text-[#167c73]" aria-hidden="true" />
+                </div>
+                <p className="mt-1.5 font-mono text-xl font-bold text-[#1c1e21] tabular-nums">
+                  {todayStaffPresentCount}
+                  <span className="text-sm font-normal text-slate-400">
+                    /{state.employees.filter((e) => e.isActive).length}
+                  </span>
+                </p>
+                <p className="mt-0.5 text-[11px] text-slate-500">Synced with HR Wing 5</p>
+              </div>
 
-          <div className="rounded-2xl border border-[#dadde1] bg-white p-4">
-            <div className="flex items-center justify-between text-xs text-slate-500">
-              <span>Students Present Today</span>
-              <UserCheck className="h-3.5 w-3.5 text-[#167c73]" aria-hidden="true" />
-            </div>
-            <p className="mt-1.5 font-mono text-xl font-bold text-[#1c1e21] tabular-nums">
-              {todayStudentPresentCount}
-              <span className="text-sm font-normal text-slate-400">
-                /{state.students.filter((s) => s.status === 'ACTIVE').length}
-              </span>
-            </p>
-            <p className="mt-0.5 text-[11px] text-slate-500">Synced with Academics Wing 2</p>
-          </div>
+              <div className="rounded-2xl border border-[#dadde1] bg-white p-4">
+                <div className="flex items-center justify-between text-xs text-slate-500">
+                  <span>Students Present Today</span>
+                  <UserCheck className="h-3.5 w-3.5 text-[#167c73]" aria-hidden="true" />
+                </div>
+                <p className="mt-1.5 font-mono text-xl font-bold text-[#1c1e21] tabular-nums">
+                  {todayStudentPresentCount}
+                  <span className="text-sm font-normal text-slate-400">
+                    /{state.students.filter((s) => s.status === 'ACTIVE').length}
+                  </span>
+                </p>
+                <p className="mt-0.5 text-[11px] text-slate-500">Synced with Academics Wing 2</p>
+              </div>
+            </>
+          )}
 
-          <div className="rounded-2xl border border-[#dadde1] bg-white p-4">
-            <div className="flex items-center justify-between text-xs text-slate-500">
-              <span>Enrolled Faces · Punches</span>
-              <ScanFace className="h-3.5 w-3.5 text-[#167c73]" aria-hidden="true" />
+          {isSelfOnlyUser && (
+            <div className="rounded-2xl border border-[#dadde1] bg-white p-4">
+              <div className="flex items-center justify-between text-xs text-slate-500">
+                <span>My Punches Today</span>
+                <UserCheck className="h-3.5 w-3.5 text-[#167c73]" aria-hidden="true" />
+              </div>
+              <p className="mt-1.5 font-mono text-xl font-bold text-[#1c1e21] tabular-nums">
+                {todayPunches.length}
+              </p>
+              <p className="mt-0.5 text-[11px] text-slate-500">
+                {todayPunches[0]
+                  ? `Latest ${formatTime12(todayPunches[0].punchedAt)}`
+                  : 'No punch yet today'}
+              </p>
             </div>
-            <p className="mt-1.5 font-mono text-xl font-bold text-[#1c1e21] tabular-nums">
-              {biometricProfiles.length}
-              <span className="text-sm font-normal text-slate-400">
-                {' '}
-                · {todayPunches.length} today
-              </span>
-            </p>
-            <p className="mt-0.5 text-[11px] text-slate-500">
-              {offlinePunchQueueCount > 0
-                ? `${offlinePunchQueueCount} queued offline`
-                : lastLivePunchAt
-                  ? `Last sync ${formatTime12(lastLivePunchAt)}`
-                  : 'Ready for live punches'}
-            </p>
+          )}
+
+          <div className={`rounded-2xl border border-[#dadde1] bg-white p-4 ${isSelfOnlyUser ? 'col-span-2 lg:col-span-1' : ''}`}>
+            <div className="flex items-center justify-between text-xs text-slate-500">
+              <span>{isSelfOnlyUser ? 'GPS Status' : 'Enrolled Faces · Punches'}</span>
+              {isSelfOnlyUser ? (
+                <MapPin className="h-3.5 w-3.5 text-[#167c73]" aria-hidden="true" />
+              ) : (
+                <ScanFace className="h-3.5 w-3.5 text-[#167c73]" aria-hidden="true" />
+              )}
+            </div>
+            {isSelfOnlyUser ? (
+              <>
+                <p className="mt-1.5 font-display text-base font-bold text-[#1c1e21]">
+                  {geoResult.latitude != null
+                    ? geoResult.status === 'INSIDE'
+                      ? 'GPS Verified · Inside'
+                      : 'GPS Active · Outside'
+                    : 'GPS Required'}
+                </p>
+                <p className="mt-0.5 text-[11px] text-slate-500">
+                  {geoResult.latitude != null
+                    ? `${geoResult.distanceMeters ?? 0}m from ${geoResult.zoneName}`
+                    : 'Location compulsory to punch'}
+                </p>
+              </>
+            ) : (
+              <>
+                <p className="mt-1.5 font-mono text-xl font-bold text-[#1c1e21] tabular-nums">
+                  {biometricProfiles.length}
+                  <span className="text-sm font-normal text-slate-400">
+                    {' '}
+                    · {todayPunches.length} today
+                  </span>
+                </p>
+                <p className="mt-0.5 text-[11px] text-slate-500">
+                  {offlinePunchQueueCount > 0
+                    ? `${offlinePunchQueueCount} queued offline`
+                    : lastLivePunchAt
+                      ? `Last sync ${formatTime12(lastLivePunchAt)}`
+                      : 'Ready for live punches'}
+                </p>
+              </>
+            )}
           </div>
         </section>
 
@@ -1242,53 +1401,72 @@ export const AttendanceMobileApp: React.FC = () => {
                 </div>
               </div>
 
-              {/* Person Selector */}
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                <div>
-                  <label className="block text-xs font-medium text-slate-700">Category</label>
-                  <div className="mt-1 grid grid-cols-3 gap-1 rounded-xl bg-slate-100 p-1">
-                    {(['ALL', 'STAFF', 'STUDENT'] as const).map((k) => (
-                      <button
-                        key={k}
-                        type="button"
-                        onClick={() => setSelectedKindFilter(k)}
-                        className={`min-h-[36px] rounded-lg text-[11px] font-medium ${
-                          selectedKindFilter === k
-                            ? 'bg-white text-[#167c73] shadow-2xs'
-                            : 'text-slate-600'
-                        }`}
-                      >
-                        {k === 'ALL' ? 'All' : k === 'STAFF' ? 'Staff' : 'Students'}
-                      </button>
-                    ))}
+              {/* Person Selector (locked to self for Students & regular employees) */}
+              {isSelfOnlyUser ? (
+                <div className="rounded-xl border border-[#dadde1] bg-[#f7f8fa] px-4 py-3 flex items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="text-[11px] font-medium text-slate-500">Signed-In Profile</p>
+                    <p className="truncate text-sm font-semibold text-[#1c1e21]">
+                      {selectedPerson
+                        ? `${selectedPerson.name} (${selectedPerson.code})`
+                        : activeDemoUser?.fullName ?? authUser?.displayName ?? 'Profile Not Linked'}
+                    </p>
+                    <p className="text-[11px] text-slate-500">
+                      {selectedPerson
+                        ? `${selectedPerson.kind === 'STAFF' ? 'Staff' : 'Student'} · ${selectedPerson.unit}`
+                        : 'Ask your campus admin to link your email to your staff or student record.'}
+                    </p>
+                  </div>
+                  <ShieldCheck className="h-5 w-5 shrink-0 text-[#167c73]" aria-hidden="true" />
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                  <div>
+                    <label className="block text-xs font-medium text-slate-700">Category</label>
+                    <div className="mt-1 grid grid-cols-3 gap-1 rounded-xl bg-slate-100 p-1">
+                      {(['ALL', 'STAFF', 'STUDENT'] as const).map((k) => (
+                        <button
+                          key={k}
+                          type="button"
+                          onClick={() => setSelectedKindFilter(k)}
+                          className={`min-h-[36px] rounded-lg text-[11px] font-medium ${
+                            selectedKindFilter === k
+                              ? 'bg-white text-[#167c73] shadow-2xs'
+                              : 'text-slate-600'
+                          }`}
+                        >
+                          {k === 'ALL' ? 'All' : k === 'STAFF' ? 'Staff' : 'Students'}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="sm:col-span-2">
+                    <label
+                      htmlFor="attend-person-select"
+                      className="block text-xs font-medium text-slate-700"
+                    >
+                      Staff Member or Student
+                    </label>
+                    <select
+                      id="attend-person-select"
+                      value={selectedPerson?.id ?? ''}
+                      onChange={(e) => setSelectedPersonId(e.target.value)}
+                      className="mt-1 min-h-[44px] w-full rounded-xl border border-[#ced0d4] bg-white px-3 py-2 text-sm text-[#1c1e21] focus:border-[#167c73] focus:outline-none"
+                    >
+                      {filteredPeople.length === 0 ? (
+                        <option value="">No active staff or students in campus directory</option>
+                      ) : (
+                        filteredPeople.map((p) => (
+                          <option key={p.id} value={p.id}>
+                            [{p.kind === 'STAFF' ? 'Staff' : 'Student'}] {p.code} — {p.name} ({p.unit})
+                          </option>
+                        ))
+                      )}
+                    </select>
                   </div>
                 </div>
-
-                <div className="sm:col-span-2">
-                  <label
-                    htmlFor="attend-person-select"
-                    className="block text-xs font-medium text-slate-700"
-                  >
-                    Staff Member or Student
-                  </label>
-                  <select
-                    id="attend-person-select"
-                    value={selectedPerson?.id ?? ''}
-                    onChange={(e) => setSelectedPersonId(e.target.value)}
-                    className="mt-1 min-h-[44px] w-full rounded-xl border border-[#ced0d4] bg-white px-3 py-2 text-sm text-[#1c1e21] focus:border-[#167c73] focus:outline-none"
-                  >
-                    {filteredPeople.length === 0 ? (
-                      <option value="">No active staff or students in campus directory</option>
-                    ) : (
-                      filteredPeople.map((p) => (
-                        <option key={p.id} value={p.id}>
-                          [{p.kind === 'STAFF' ? 'Staff' : 'Student'}] {p.code} — {p.name} ({p.unit})
-                        </option>
-                      ))
-                    )}
-                  </select>
-                </div>
-              </div>
+              )}
 
               {/* Optional Subject & Period Selector when punching a Student */}
               {selectedPerson?.kind === 'STUDENT' && state.subjects.length > 0 && (
@@ -1455,7 +1633,7 @@ export const AttendanceMobileApp: React.FC = () => {
                     <p className="text-[11px] text-slate-500">
                       {geoResult.error
                         ? geoResult.error
-                        : `Shift start ${geofenceZones[0]?.shiftStartTime ?? '09:00'} · ${geofenceZones[0]?.graceMinutes ?? 15}m grace${geofenceZones[0]?.strictEnforce ? ' · Strict GPS Lock' : ''}`}
+                        : `Shift start ${geofenceZones[0]?.shiftStartTime ?? '09:00'} · ${geofenceZones[0]?.graceMinutes ?? 15}m grace · GPS Compulsory`}
                     </p>
                   </div>
                 </div>
@@ -1528,15 +1706,19 @@ export const AttendanceMobileApp: React.FC = () => {
               )}
             </section>
 
-            {/* Right 5 cols: Real-Time Synced Punches Preview */}
+            {/* Right 5 cols: Personal Past Punches Only (never exposes other people on the punch screen) */}
             <section className="lg:col-span-5 rounded-2xl border border-[#dadde1] bg-white p-5 space-y-4">
               <div className="flex items-center justify-between gap-2">
                 <div>
                   <h2 className="font-display text-base font-semibold text-[#1c1e21]">
-                    Live ERP Attendance Feed
+                    {isSelfOnlyUser || !selectedPerson
+                      ? 'My Recent Punches'
+                      : `Recent Punches · ${selectedPerson.name}`}
                   </h2>
                   <p className="text-xs text-slate-500">
-                    Every punch reflects immediately in ERP Wing 2 & Wing 5
+                    {isSelfOnlyUser
+                      ? 'Only your own attendance history is visible here.'
+                      : 'Showing only the selected person’s punch history.'}
                   </p>
                 </div>
                 <button
@@ -1544,7 +1726,7 @@ export const AttendanceMobileApp: React.FC = () => {
                   onClick={() => setTab('LIVE')}
                   className="text-xs font-medium text-[#167c73] hover:underline whitespace-nowrap"
                 >
-                  View All
+                  {isSelfOnlyUser ? 'My History' : 'Full Log'}
                 </button>
               </div>
 
@@ -1561,17 +1743,17 @@ export const AttendanceMobileApp: React.FC = () => {
                 </div>
               )}
 
-              {attendancePunches.length === 0 ? (
+              {selectedPersonPunches.length === 0 ? (
                 <div className="rounded-xl border border-dashed border-slate-200 p-6 text-center">
                   <ScanFace className="mx-auto h-7 w-7 text-slate-300" aria-hidden="true" />
-                  <p className="mt-2 text-xs font-medium text-slate-700">No live punches recorded yet</p>
+                  <p className="mt-2 text-xs font-medium text-slate-700">No punches recorded yet</p>
                   <p className="mt-1 text-[11px] text-slate-500">
-                    Mark a Face, Fingerprint, or QR punch on the left to watch it update the ERP live.
+                    Enable GPS and mark a Face or Fingerprint punch to record attendance here.
                   </p>
                 </div>
               ) : (
                 <ul className="divide-y divide-slate-100">
-                  {attendancePunches.slice(0, 8).map((p) => (
+                  {selectedPersonPunches.slice(0, 8).map((p) => (
                     <li key={p.id} className="flex items-center justify-between gap-3 py-3">
                       <div className="min-w-0">
                         <p className="truncate text-sm font-medium text-[#1c1e21]">
@@ -2088,27 +2270,31 @@ export const AttendanceMobileApp: React.FC = () => {
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#dadde1] px-5 py-4">
               <div>
                 <h1 className="font-display text-lg font-semibold text-[#1c1e21]">
-                  Live Attendance Punch Ledger
+                  {isSelfOnlyUser ? 'My Attendance History' : 'Live Attendance Punch Ledger'}
                 </h1>
                 <p className="text-xs text-slate-500">
-                  Bi-directionally synced between Android Attendance App, Gate Kiosks & ERP Suite
+                  {isSelfOnlyUser
+                    ? 'Private to your account · synced live with your campus ERP'
+                    : 'Bi-directionally synced between Android Attendance App, Gate Kiosks & ERP Suite'}
                 </p>
               </div>
               <div className="flex items-center gap-2">
-                <div className="inline-flex rounded-xl bg-slate-100 p-1">
-                  {(['ALL', 'STAFF', 'STUDENT'] as const).map((f) => (
-                    <button
-                      key={f}
-                      type="button"
-                      onClick={() => setLiveFilter(f)}
-                      className={`min-h-[36px] rounded-lg px-3 text-xs font-medium ${
-                        liveFilter === f ? 'bg-white text-[#167c73] shadow-2xs' : 'text-slate-600'
-                      }`}
-                    >
-                      {f === 'ALL' ? 'All' : f === 'STAFF' ? 'Staff' : 'Students'}
-                    </button>
-                  ))}
-                </div>
+                {!isSelfOnlyUser && (
+                  <div className="inline-flex rounded-xl bg-slate-100 p-1">
+                    {(['ALL', 'STAFF', 'STUDENT'] as const).map((f) => (
+                      <button
+                        key={f}
+                        type="button"
+                        onClick={() => setLiveFilter(f)}
+                        className={`min-h-[36px] rounded-lg px-3 text-xs font-medium ${
+                          liveFilter === f ? 'bg-white text-[#167c73] shadow-2xs' : 'text-slate-600'
+                        }`}
+                      >
+                        {f === 'ALL' ? 'All' : f === 'STAFF' ? 'Staff' : 'Students'}
+                      </button>
+                    ))}
+                  </div>
+                )}
                 {offlinePunchQueueCount > 0 && (
                   <button
                     type="button"
@@ -2496,7 +2682,10 @@ export const AttendanceMobileApp: React.FC = () => {
         aria-label="Mobile Attendance Navigation"
         className="fixed bottom-0 left-0 right-0 z-40 border-t border-[#dadde1] bg-white/95 backdrop-blur-md lg:hidden"
       >
-        <div className="grid h-14 grid-cols-5 items-center">
+        <div
+          className="grid h-14 items-center"
+          style={{ gridTemplateColumns: `repeat(${navTabs.length}, minmax(0, 1fr))` }}
+        >
           {navTabs.map((item) => {
             const Icon = item.icon;
             const active = tab === item.key;

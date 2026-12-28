@@ -9,7 +9,7 @@ export const DEFAULT_GEOFENCE_ZONES: GeofenceZone[] = [
     latitude: 17.385,
     longitude: 78.4867,
     radiusMeters: 250,
-    strictEnforce: false,
+    strictEnforce: true,
     shiftStartTime: '09:00',
     graceMinutes: 15,
   },
