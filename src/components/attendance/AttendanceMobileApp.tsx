@@ -11,6 +11,7 @@ import {
   CloudOff,
   Download,
   Fingerprint,
+  LogOut,
   MapPin,
   Moon,
   Sun,
@@ -106,6 +107,7 @@ export const AttendanceMobileApp: React.FC = () => {
     attendanceAppTab,
     setAttendanceAppTab,
     setAttendanceAppMode,
+    signOutWorkspace,
     liveAttendanceConnected,
     lastLivePunchAt,
     offlinePunchQueueCount,
@@ -126,6 +128,10 @@ export const AttendanceMobileApp: React.FC = () => {
 
   const tab: AppTab = attendanceAppTab;
   const setTab = setAttendanceAppTab;
+  const isStandaloneAttend =
+    typeof window !== 'undefined' &&
+    (new URLSearchParams(window.location.search).get('mode') === 'attend' ||
+      Boolean(window.matchMedia?.('(display-mode: standalone)').matches));
 
   const [nowClock, setNowClock] = useState<Date>(() => new Date());
   const [pairingOpen, setPairingOpen] = useState(false);
@@ -988,19 +994,28 @@ export const AttendanceMobileApp: React.FC = () => {
     <div className="min-h-screen bg-white text-[#1c1e21] pb-20 lg:pb-8">
       {/* Compact 52px Top App Bar */}
       <header className="sticky top-0 z-30 border-b border-[#dadde1] bg-white/95 backdrop-blur-md">
-        <div className="mx-auto flex h-13 max-w-7xl items-center justify-between gap-3 px-4 sm:px-6">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <button
-              type="button"
-              onClick={() => {
-                stopCamera();
-                setAttendanceAppMode(false);
-              }}
-              aria-label="Return to ERP Suite"
-              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-[#dadde1] bg-white text-slate-700 hover:border-[#167c73] hover:text-[#167c73]"
-            >
-              <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-            </button>
+        <div className="mx-auto flex h-13 max-w-7xl items-center justify-between gap-2 px-3 sm:px-6">
+          <div className="flex items-center gap-2 min-w-0">
+            {isStandaloneAttend ? (
+              <span
+                aria-hidden="true"
+                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#167c73] text-white shadow-xs"
+              >
+                <ScanFace className="h-4 w-4" aria-hidden="true" />
+              </span>
+            ) : (
+              <button
+                type="button"
+                onClick={() => {
+                  stopCamera();
+                  setAttendanceAppMode(false);
+                }}
+                aria-label="Return to ERP Suite"
+                className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-[#dadde1] bg-white text-slate-700 hover:border-[#167c73] hover:text-[#167c73]"
+              >
+                <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+              </button>
+            )}
             <div className="min-w-0">
               <div className="flex items-center gap-2">
                 <span className="font-display text-sm font-bold tracking-tight text-[#167c73] whitespace-nowrap">
@@ -1070,10 +1085,24 @@ export const AttendanceMobileApp: React.FC = () => {
               </button>
             )}
             <button type="button" onClick={toggleCtTheme} aria-label="Toggle ClassTurn Light or Dark Theme" className="inline-flex min-h-[36px] items-center gap-1 rounded-lg border border-[#ced0d4] bg-white px-2.5 py-1.5 text-xs font-medium text-[#1c1e21] hover:border-[#167c73] hover:text-[#167c73] whitespace-nowrap">{ctDarkTheme ? <Sun className="h-3.5 w-3.5" aria-hidden="true" /> : <Moon className="h-3.5 w-3.5" aria-hidden="true" />}</button>
+            {isStandaloneAttend && (
+              <button
+                type="button"
+                onClick={() => {
+                  stopCamera();
+                  void signOutWorkspace();
+                }}
+                aria-label="Sign Out"
+                title="Sign Out"
+                className="inline-flex min-h-[36px] items-center gap-1 rounded-lg border border-[#ced0d4] bg-white px-2.5 py-1.5 text-xs font-medium text-[#1c1e21] hover:border-[#167c73] hover:text-[#167c73] whitespace-nowrap"
+              >
+                <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
+              </button>
+            )}
             <button
               type="button"
               onClick={() => setPairingOpen(true)}
-              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg bg-[#167c73] px-3.5 py-1.5 text-xs font-medium text-white hover:bg-[#11635b] whitespace-nowrap"
+              className="inline-flex min-h-[36px] sm:min-h-[40px] items-center gap-1.5 rounded-lg bg-[#167c73] px-2.5 sm:px-3.5 py-1.5 text-xs font-medium text-white hover:bg-[#11635b] whitespace-nowrap"
             >
               <Smartphone className="h-3.5 w-3.5" aria-hidden="true" />
               <span className="hidden sm:inline">Android QR</span>

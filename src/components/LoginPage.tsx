@@ -12,8 +12,8 @@ import {
   LogIn,
   MailCheck,
   RefreshCw,
+  ScanFace,
   ShieldCheck,
-  Smartphone,
   UserCheck,
   UserPlus,
 } from 'lucide-react';
@@ -42,7 +42,6 @@ export const LoginPage: React.FC = () => {
     signOutGoogle,
     setPublicSiteMode,
     attendanceAppMode,
-    setAttendanceAppMode,
     bannerNotice,
     dismissBannerNotice,
   } = useErp();
@@ -224,23 +223,23 @@ export const LoginPage: React.FC = () => {
 
   return (
     <div className="min-h-screen bg-white text-[#1c1e21] flex flex-col">
-      {/* Clean 3-zone Commercial Top Bar */}
+      {/* Clean Top Bar (Minimal Attendance-Only header inside ClassTurn Attend app) */}
       <header className="sticky top-0 z-20 h-14 border-b border-[#dadde1] bg-white/95 backdrop-blur-xs">
-        <div className="mx-auto flex h-full max-w-[1280px] items-center justify-between gap-8 px-4 sm:px-8">
+        <div className="mx-auto flex h-full max-w-[1280px] items-center justify-between gap-4 px-4 sm:px-8">
           <div className="flex items-center gap-2.5 whitespace-nowrap shrink-0">
             <span
               aria-hidden="true"
               className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[#167c73] font-display text-sm font-bold text-white shadow-xs"
             >
-              C
+              {attendanceAppMode ? <ScanFace className="h-4 w-4" aria-hidden="true" /> : 'C'}
             </span>
             <span className="font-display text-base font-bold tracking-tight text-[#167c73]">
-              ClassTurn ERP
+              {attendanceAppMode ? 'ClassTurn Attend' : 'ClassTurn ERP'}
             </span>
           </div>
 
-          <div className="flex items-center gap-3 shrink-0">
-            {state.tenants.length > 1 && (
+          <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+            {!attendanceAppMode && state.tenants.length > 1 && (
               <>
                 <label htmlFor="login-tenant-select" className="sr-only">
                   Select Campus
@@ -260,40 +259,23 @@ export const LoginPage: React.FC = () => {
               </>
             )}
 
-            <a href="/" className="inline-flex items-center gap-1.5 rounded-lg border border-[#ced0d4] bg-white px-3 py-1.5 text-xs font-medium text-[#1c1e21] hover:border-[#167c73] hover:text-[#167c73] whitespace-nowrap shrink-0"><ArrowLeft className="h-3.5 w-3.5 shrink-0" aria-hidden="true" /><span>ClassTurn</span></a>
+            {!attendanceAppMode && (
+              <a href="/" className="inline-flex items-center gap-1.5 rounded-lg border border-[#ced0d4] bg-white px-3 py-1.5 text-xs font-medium text-[#1c1e21] hover:border-[#167c73] hover:text-[#167c73] whitespace-nowrap shrink-0"><ArrowLeft className="h-3.5 w-3.5 shrink-0" aria-hidden="true" /><span>ClassTurn</span></a>
+            )}
             <button type="button" onClick={toggleCtTheme} title={ctDarkTheme ? 'Switch to Light Theme' : 'Switch to Dark Theme'} aria-label="Toggle ClassTurn Light or Dark Theme" className="inline-flex items-center gap-1.5 rounded-lg border border-[#ced0d4] bg-white px-2.5 py-1.5 text-xs font-medium text-[#1c1e21] hover:border-[#167c73] hover:text-[#167c73] whitespace-nowrap shrink-0">{ctDarkTheme ? <Sun className="h-3.5 w-3.5 shrink-0" aria-hidden="true" /> : <Moon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />}<span className="hidden sm:inline">{ctDarkTheme ? 'Light' : 'Dark'}</span></button>
-            <button
-              type="button"
-              onClick={() => setPublicSiteMode(true)}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-[#ced0d4] bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:border-[#167c73] hover:text-[#167c73] whitespace-nowrap shrink-0"
-            >
-              <Globe className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-              <span>Public Portal</span>
-            </button>
+            {!attendanceAppMode && (
+              <button
+                type="button"
+                onClick={() => setPublicSiteMode(true)}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-[#ced0d4] bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:border-[#167c73] hover:text-[#167c73] whitespace-nowrap shrink-0"
+              >
+                <Globe className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                <span>Public Portal</span>
+              </button>
+            )}
           </div>
         </div>
       </header>
-
-      {/* Attendance App Launch Banner when opened via Android QR / Home-Screen Shortcut */}
-      {attendanceAppMode && (
-        <div className="border-b border-[#167c73]/30 bg-[#0d4f49] px-4 py-2.5 text-xs text-white">
-          <div className="mx-auto flex max-w-[1280px] flex-wrap items-center justify-between gap-2 sm:px-4">
-            <span className="inline-flex items-center gap-2 font-medium">
-              <Smartphone className="h-3.5 w-3.5 text-[#9ce0d8] shrink-0" aria-hidden="true" />
-              <span>
-                Signing in to ClassTurn Attend (Face, Biometric &amp; Live ERP Sync)
-              </span>
-            </span>
-            <button
-              type="button"
-              onClick={() => setAttendanceAppMode(false)}
-              className="font-semibold text-[#9ce0d8] hover:text-white hover:underline whitespace-nowrap"
-            >
-              Open Full ERP Instead
-            </button>
-          </div>
-        </div>
-      )}
 
       {/* Inline Status / Sign-Out Notice */}
       {bannerNotice && (
@@ -314,13 +296,13 @@ export const LoginPage: React.FC = () => {
         </div>
       )}
 
-      {/* Main Commercial 2-Column Split */}
-      <main className="mx-auto flex w-full max-w-[1280px] flex-1 items-center px-4 py-8 sm:px-8 lg:py-12">
-        <div className="grid w-full grid-cols-1 gap-8 lg:grid-cols-12 items-stretch">
+      {/* Main Content: Centered Attendance-Only Card OR Commercial 2-Column Split */}
+      <main className={`mx-auto flex w-full flex-1 items-center px-4 py-8 sm:px-8 lg:py-12 ${attendanceAppMode ? 'max-w-md justify-center' : 'max-w-[1280px]'}`}>
+        <div className={attendanceAppMode ? 'w-full' : 'grid w-full grid-cols-1 gap-8 lg:grid-cols-12 items-stretch'}>
           {/* Left Column: Cloud Authentication, Multi-Device Staff Join & New Institute Registration */}
           <section
             aria-labelledby="erp-login-heading"
-            className="rounded-xl border border-[#dadde1] bg-white p-6 shadow-2xs sm:p-8 lg:col-span-6 flex flex-col justify-between"
+            className={`rounded-xl border border-[#dadde1] bg-white p-6 shadow-2xs sm:p-8 flex flex-col justify-between ${attendanceAppMode ? 'w-full' : 'lg:col-span-6'}`}
           >
             {pendingEmailVerification && authUser ? (
               <div className="space-y-5">
@@ -366,7 +348,7 @@ export const LoginPage: React.FC = () => {
                     className="inline-flex flex-1 items-center justify-center gap-2 rounded-lg bg-[#167c73] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#11635b] disabled:opacity-60"
                   >
                     <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
-                    <span>{verifyBusy ? 'Checking...' : "I've Verified — Open ERP"}</span>
+                    <span>{verifyBusy ? 'Checking...' : attendanceAppMode ? "I've Verified — Open Attend" : "I've Verified — Open ERP"}</span>
                   </button>
                   <button
                     type="button"
@@ -463,11 +445,16 @@ export const LoginPage: React.FC = () => {
                         id="erp-login-heading"
                         className="font-display text-2xl font-bold tracking-tight text-[#1c1e21]"
                       >
-                        {hasProvisionedMembers ? activeTenant.name : 'Sign in to your campus ERP'}
+                        {attendanceAppMode
+                          ? 'Sign in to ClassTurn Attend'
+                          : hasProvisionedMembers
+                            ? activeTenant.name
+                            : 'Sign in to your campus ERP'}
                       </h1>
                       <p className="mt-1.5 text-sm text-slate-600">
-                        Sign in with your Google Workspace account or institutional email to open your
-                        assigned role desk across any device.
+                        {attendanceAppMode
+                          ? 'Face, Biometric, QR & GPS attendance synced live with your campus.'
+                          : 'Sign in with your Google Workspace account or institutional email to open your assigned role desk across any device.'}
                       </p>
                     </div>
 
@@ -962,7 +949,8 @@ export const LoginPage: React.FC = () => {
             </div>
           </section>
 
-          {/* Right Column: Commercial Institutional Architecture Panel */}
+          {/* Right Column: Commercial Institutional Architecture Panel (hidden in standalone Attendance app) */}
+          {!attendanceAppMode && (
           <aside className="overflow-hidden rounded-xl border border-[#dadde1] bg-[#0f2e2b] text-white lg:col-span-6 flex flex-col justify-between">
             <div className="relative min-h-[250px] flex-1 overflow-hidden">
               <img
@@ -1010,6 +998,7 @@ export const LoginPage: React.FC = () => {
               </div>
             </div>
           </aside>
+          )}
         </div>
       </main>
     </div>
