@@ -13,7 +13,10 @@ import {
   Fingerprint,
   LogOut,
   MapPin,
+  Maximize2,
+  Minimize2,
   Moon,
+  Sparkles,
   Sun,
   QrCode,
   RefreshCw,
@@ -27,6 +30,8 @@ import {
   UserCheck,
   UserPlus,
   Users,
+  Video,
+  X,
   XCircle,
 } from 'lucide-react';
 import { useErp } from '../../state/ErpContext';
@@ -45,18 +50,25 @@ import {
   computeLivenessMotionScore,
   DEFAULT_GEOFENCE_ZONES,
   detectDeviceLabel,
+  detectLiveFaceOverlay,
   ensureFaceApiModelsLoaded,
   evaluateGeofence,
   evaluateShiftPunchStatus,
   GeoCheckResult,
   isDeviceBiometricAvailable,
   matchFaceAgainstProfiles,
+  matchFaceBestCandidate,
   playPunchFeedback,
   registerDeviceBiometricPasskey,
   requestCurrentGpsPosition,
   runEyeBlinkLivenessChallenge,
   verifyDeviceBiometricPasskey,
 } from '../../utils/faceBiometricEngine';
+import {
+  OWNER_CELEBRITY_PROFILES,
+  OWNER_DEMO_EMAIL,
+  type OwnerCelebrityProfile,
+} from '../../data/ownerCelebrityFaceDemo';
 import { inferStaffGroup, STAFF_GROUP_CATALOG } from '../../utils/instituteTerminology';
 import { useOnlineStatus } from '../../hooks/useOnlineStatus';
 import { usePWAInstall } from '../../hooks/usePWAInstall';
@@ -295,10 +307,21 @@ export const AttendanceMobileApp: React.FC = () => {
   // REAL CAMERA STREAM + ACTIVE LIVENESS + FACE RECOGNITION ENGINE
   // ============================================================================
   const videoRef = useRef<HTMLVideoElement | null>(null);
+  const overlayCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const enrollVideoRef = useRef<HTMLVideoElement | null>(null);
+  const enrollCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
+  const enrollStreamRef = useRef<MediaStream | null>(null);
+  const ownerDemoCooldownRef = useRef<Map<string, number>>(new Map());
+  const ownerBlinkRef = useRef<{ minEar: number; maxEar: number }>({ minEar: 99, maxEar: 0 });
   const [cameraActive, setCameraActive] = useState(false);
   const [facingMode, setFacingMode] = useState<'user' | 'environment'>('user');
   const [cameraError, setCameraError] = useState<string | null>(null);
+  const [viewfinderFullscreen, setViewfinderFullscreen] = useState(false);
+  const [liveHint, setLiveHint] = useState<string>('Align face inside oval');
+  const [liveQualityState, setLiveQualityState] = useState<'IDLE' | 'ADJUST' | 'READY'>('IDLE');
+  const [liveEar, setLiveEar] = useState<number>(0);
+  const [flashMatchName, setFlashMatchName] = useState<string | null>(null);
   const [scanBusy, setScanBusy] = useState(false);
   const [livenessPrompt, setLivenessPrompt] = useState<string | null>(null);
   const [faceEngineMode, setFaceEngineMode] = useState<'idle' | 'neural-128d' | 'fallback-48d'>('idle');
@@ -310,6 +333,33 @@ export const AttendanceMobileApp: React.FC = () => {
     snapshot?: string;
   } | null>(null);
 
+  // OWNER-ONLY CELEBRITY VIDEO TEST DEMO (strictly visible ONLY to ktraghuram2@gmail.com)
+  const isOwnerDemoAccount =
+    (authUser?.email ?? '').trim().toLowerCase() === OWNER_DEMO_EMAIL;
+  const [ownerDemoActive, setOwnerDemoActive] = useState(false);
+  const [ownerDemoMode, setOwnerDemoMode] = useState<'VIDEO' | 'BLINK'>('VIDEO');
+  const [ownerDemoMatch, setOwnerDemoMatch] = useState<{
+    profile: OwnerCelebrityProfile | BiometricFaceProfile;
+    confidencePct: number;
+    at: string;
+    isCeleb: boolean;
+  } | null>(null);
+  const [ownerDemoLog, setOwnerDemoLog] = useState<
+    Array<{ id: string; name: string; roleLabel: string; confidencePct: number; time: string; blinkVerified: boolean }>
+  >([]);
+
+  // GUIDED 3-STEP FACE & BIOMETRIC REGISTRATION MODAL
+  const [enrollModalOpen, setEnrollModalOpen] = useState(false);
+  const [enrollModalStep, setEnrollModalStep] = useState<1 | 2 | 3>(1);
+  const [enrollModalTarget, setEnrollModalTarget] = useState<PersonOption | null>(null);
+  const [enrollCamFacing, setEnrollCamFacing] = useState<'user' | 'environment'>('user');
+  const [enrollAutoStatus, setEnrollAutoStatus] = useState<string>('Align face inside the oval');
+  const [enrollQuality, setEnrollQuality] = useState<'IDLE' | 'ADJUST' | 'READY'>('IDLE');
+  const [enrollProgressPct, setEnrollProgressPct] = useState<number>(0);
+  const [enrollSavedThumb, setEnrollSavedThumb] = useState<string>('');
+  const [enrollBioMsg, setEnrollBioMsg] = useState<string | null>(null);
+  const [enrollBusy, setEnrollBusy] = useState(false);
+
   const stopCamera = useCallback(() => {
     if (streamRef.current) {
       streamRef.current.getTracks().forEach((track) => track.stop());
@@ -320,6 +370,408 @@ export const AttendanceMobileApp: React.FC = () => {
     }
     setCameraActive(false);
   }, []);
+
+  const stopEnrollCamera = useCallback(() => {
+    if (enrollStreamRef.current) {
+      enrollStreamRef.current.getTracks().forEach((t) => t.stop());
+      enrollStreamRef.current = null;
+    }
+    if (enrollVideoRef.current) {
+      enrollVideoRef.current.srcObject = null;
+    }
+  }, []);
+
+  const closeEnrollModal = useCallback(() => {
+    stopEnrollCamera();
+    setEnrollModalOpen(false);
+    setEnrollModalStep(1);
+    setEnrollProgressPct(0);
+    setEnrollBioMsg(null);
+  }, [stopEnrollCamera]);
+
+  const openGuidedEnroll = useCallback(
+    (target: PersonOption | null, preferredCam: 'user' | 'environment' = 'user') => {
+      if (!target) return;
+      stopCamera();
+      setEnrollModalTarget(target);
+      setEnrollCamFacing(preferredCam);
+      setEnrollModalStep(1);
+      setEnrollProgressPct(0);
+      setEnrollSavedThumb('');
+      setEnrollBioMsg(null);
+      setEnrollAutoStatus('Preparing camera...');
+      setEnrollQuality('IDLE');
+      setEnrollModalOpen(true);
+    },
+    [stopCamera]
+  );
+
+  // Start guided enrollment camera on Step 2
+  useEffect(() => {
+    if (!enrollModalOpen || enrollModalStep !== 2) {
+      stopEnrollCamera();
+      return;
+    }
+    let cancelled = false;
+    let timer: number | undefined;
+    let stableHits = 0;
+
+    const run = async () => {
+      try {
+        if (!navigator.mediaDevices?.getUserMedia) {
+          setEnrollAutoStatus('Camera API unavailable in this browser.');
+          return;
+        }
+        let stream: MediaStream;
+        try {
+          stream = await navigator.mediaDevices.getUserMedia({
+            video: { facingMode: { ideal: enrollCamFacing }, width: { ideal: 640 }, height: { ideal: 480 } },
+            audio: false,
+          });
+        } catch {
+          stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
+        }
+        if (cancelled) {
+          stream.getTracks().forEach((t) => t.stop());
+          return;
+        }
+        enrollStreamRef.current = stream;
+        if (enrollVideoRef.current) {
+          enrollVideoRef.current.srcObject = stream;
+          await enrollVideoRef.current.play();
+        }
+        setEnrollAutoStatus('Loading 128-D face engine...');
+        await ensureFaceApiModelsLoaded();
+        if (cancelled) return;
+        setEnrollAutoStatus('Hold steady inside the oval...');
+
+        const tick = async () => {
+          if (cancelled || !enrollVideoRef.current || !enrollModalTarget) return;
+          const res = await detectLiveFaceOverlay(enrollVideoRef.current, true);
+          if (cancelled || !res) return;
+
+          // Draw live oval + 68 landmarks on enrollment canvas
+          const canvas = enrollCanvasRef.current;
+          if (canvas && res.videoWidth > 0 && res.videoHeight > 0) {
+            if (canvas.width !== res.videoWidth) canvas.width = res.videoWidth;
+            if (canvas.height !== res.videoHeight) canvas.height = res.videoHeight;
+            const ctx = canvas.getContext('2d');
+            if (ctx) {
+              ctx.clearRect(0, 0, canvas.width, canvas.height);
+              if (res.faceDetected && res.landmarks) {
+                const color = res.qualityState === 'READY' ? '#10b981' : '#f59e0b';
+                ctx.fillStyle = color;
+                for (const pt of res.landmarks) {
+                  ctx.beginPath();
+                  ctx.arc(pt.x, pt.y, 2.2, 0, Math.PI * 2);
+                  ctx.fill();
+                }
+              }
+            }
+          }
+
+          setEnrollQuality(res.qualityState);
+          setEnrollAutoStatus(res.guidanceHint);
+
+          if (res.faceDetected && res.qualityState === 'READY' && res.signature?.length === 128) {
+            stableHits += 1;
+            setEnrollProgressPct(Math.min(100, stableHits * 50));
+            if (stableHits >= 2) {
+              // Auto-capture complete!
+              const existing = biometricProfiles.find((bp) => bp.personId === enrollModalTarget.id);
+              const snap = await analyzeVideoFrameForFace(enrollVideoRef.current);
+              enrollBiometricFaceProfile({
+                personId: enrollModalTarget.id,
+                personKind: enrollModalTarget.kind,
+                personCode: enrollModalTarget.code,
+                personName: enrollModalTarget.name,
+                signature: res.signature,
+                passkeyCredentialId: existing?.passkeyCredentialId,
+                enrolledAt: new Date().toISOString(),
+                enrolledBy: activeDemoUser?.fullName ?? authUser?.displayName ?? state.activeRole,
+              });
+              setEnrollSavedThumb(snap?.snapshotDataUrl ?? '');
+              playPunchFeedback('SUCCESS');
+              navigator.vibrate?.(60);
+              stopEnrollCamera();
+              setEnrollModalStep(3);
+              return;
+            }
+          } else {
+            stableHits = Math.max(0, stableHits - 1);
+            setEnrollProgressPct(stableHits * 50);
+          }
+          if (!cancelled) timer = window.setTimeout(tick, 320);
+        };
+        timer = window.setTimeout(tick, 400);
+      } catch {
+        setEnrollAutoStatus('Camera permission denied. Allow camera access to register your face.');
+      }
+    };
+    void run();
+
+    return () => {
+      cancelled = true;
+      if (timer) window.clearTimeout(timer);
+      stopEnrollCamera();
+    };
+  }, [
+    enrollModalOpen,
+    enrollModalStep,
+    enrollCamFacing,
+    enrollModalTarget,
+    biometricProfiles,
+    enrollBiometricFaceProfile,
+    activeDemoUser,
+    authUser,
+    state.activeRole,
+    stopEnrollCamera,
+  ]);
+
+  const handleManualEnrollCapture = async () => {
+    if (!enrollVideoRef.current || !enrollModalTarget || enrollBusy) return;
+    setEnrollBusy(true);
+    try {
+      setEnrollAutoStatus('Capturing 128-D neural face vector...');
+      const frame = await analyzeVideoFrameForFace(enrollVideoRef.current);
+      if (!frame || !frame.faceDetected || frame.signature.length === 0) {
+        setEnrollAutoStatus('No face detected — face the camera in good light and try again.');
+        return;
+      }
+      const existing = biometricProfiles.find((bp) => bp.personId === enrollModalTarget.id);
+      enrollBiometricFaceProfile({
+        personId: enrollModalTarget.id,
+        personKind: enrollModalTarget.kind,
+        personCode: enrollModalTarget.code,
+        personName: enrollModalTarget.name,
+        signature: frame.signature,
+        passkeyCredentialId: existing?.passkeyCredentialId,
+        enrolledAt: new Date().toISOString(),
+        enrolledBy: activeDemoUser?.fullName ?? authUser?.displayName ?? state.activeRole,
+      });
+      setEnrollSavedThumb(frame.snapshotDataUrl);
+      playPunchFeedback('SUCCESS');
+      navigator.vibrate?.(60);
+      stopEnrollCamera();
+      setEnrollModalStep(3);
+    } finally {
+      setEnrollBusy(false);
+    }
+  };
+
+  const handleLinkPasskeyInOnboarding = async () => {
+    if (!enrollModalTarget) return;
+    const reg = await registerDeviceBiometricPasskey({
+      personId: enrollModalTarget.id,
+      personCode: enrollModalTarget.code,
+      personName: enrollModalTarget.name,
+    });
+    if (reg.ok && reg.credentialId) {
+      const existing = biometricProfiles.find((bp) => bp.personId === enrollModalTarget.id);
+      enrollBiometricFaceProfile({
+        personId: enrollModalTarget.id,
+        personKind: enrollModalTarget.kind,
+        personCode: enrollModalTarget.code,
+        personName: enrollModalTarget.name,
+        signature: existing?.signature ?? [],
+        passkeyCredentialId: reg.credentialId,
+        enrolledAt: existing?.enrolledAt ?? new Date().toISOString(),
+        enrolledBy: activeDemoUser?.fullName ?? authUser?.displayName ?? state.activeRole,
+      });
+      setEnrollBioMsg('Android Fingerprint / Passkey linked cleanly!');
+      playPunchFeedback('SUCCESS');
+    } else {
+      setEnrollBioMsg(reg.message);
+    }
+  };
+
+  // Live Real-Time 68-pt Face Tracking Canvas Loop (+ Owner Celebrity Video Demo 1:N matcher)
+  useEffect(() => {
+    if (!cameraActive || tab !== 'PUNCH' || !videoRef.current) {
+      const canvas = overlayCanvasRef.current;
+      if (canvas) {
+        const ctx = canvas.getContext('2d');
+        ctx?.clearRect(0, 0, canvas.width, canvas.height);
+      }
+      return;
+    }
+
+    let cancelled = false;
+    let timer: number | undefined;
+
+    const loop = async () => {
+      if (cancelled || !videoRef.current || scanBusy) {
+        if (!cancelled) timer = window.setTimeout(loop, 350);
+        return;
+      }
+      const needDesc = isOwnerDemoAccount && ownerDemoActive;
+      const res = await detectLiveFaceOverlay(videoRef.current, needDesc);
+      if (cancelled || !res) {
+        if (!cancelled) timer = window.setTimeout(loop, 300);
+        return;
+      }
+
+      setFaceEngineMode(res.engine);
+      setLiveQualityState(res.qualityState);
+      if (res.ear > 0) setLiveEar(res.ear);
+
+      let matchedLabel: string | null = null;
+      let boxColor = res.qualityState === 'READY' ? '#10b981' : '#f59e0b';
+
+      if (needDesc && res.faceDetected && res.signature?.length === 128) {
+        // Track EAR range for Strict Blink mode
+        if (res.ear > 0) {
+          ownerBlinkRef.current.minEar = Math.min(ownerBlinkRef.current.minEar, res.ear);
+          ownerBlinkRef.current.maxEar = Math.max(ownerBlinkRef.current.maxEar, res.ear);
+        }
+        const blinkDelta =
+          Number.isFinite(ownerBlinkRef.current.minEar) && ownerBlinkRef.current.minEar < 10
+            ? ownerBlinkRef.current.maxEar - ownerBlinkRef.current.minEar
+            : 0;
+        const blinkPassed =
+          ownerDemoMode === 'VIDEO' ||
+          (ownerBlinkRef.current.minEar < 0.22 && blinkDelta >= 0.05);
+
+        // Combine 12 famous demo profiles + any owner-enrolled 128-D profiles
+        const celebCandidates = OWNER_CELEBRITY_PROFILES.map((c) => ({
+          id: c.id,
+          name: c.name,
+          roleLabel: c.roleLabel,
+          signature: c.signature,
+          raw: c,
+          isCeleb: true,
+        }));
+        const realCandidates = biometricProfiles
+          .filter((bp) => bp.signature.length === 128)
+          .map((bp) => ({
+            id: bp.personId,
+            name: bp.personName,
+            roleLabel: bp.personKind === 'STAFF' ? 'Staff' : 'Student',
+            signature: bp.signature,
+            raw: bp,
+            isCeleb: false,
+          }));
+        const combined = [...celebCandidates, ...realCandidates];
+        const m = matchFaceBestCandidate(res.signature, combined, 66, 6);
+
+        if (m.matched && m.candidate) {
+          boxColor = blinkPassed ? '#10b981' : '#f59e0b';
+          matchedLabel = `${m.candidate.name} (${m.confidencePct}%)${
+            ownerDemoMode === 'BLINK' && !blinkPassed ? ' · Blink!' : ''
+          }`;
+          setLiveHint(matchedLabel);
+          if (blinkPassed) {
+            const nowMs = Date.now();
+            const lastMs = ownerDemoCooldownRef.current.get(m.candidate.id) ?? 0;
+            if (nowMs - lastMs > 6000) {
+              ownerDemoCooldownRef.current.set(m.candidate.id, nowMs);
+              ownerBlinkRef.current = { minEar: 99, maxEar: 0 };
+              const at = new Date().toISOString();
+              setOwnerDemoMatch({
+                profile: m.candidate.raw,
+                confidencePct: m.confidencePct,
+                at,
+                isCeleb: m.candidate.isCeleb,
+              });
+              setOwnerDemoLog((prev) =>
+                [
+                  {
+                    id: `${m.candidate!.id}_${nowMs}`,
+                    name: m.candidate!.name,
+                    roleLabel: m.candidate!.roleLabel,
+                    confidencePct: m.confidencePct,
+                    time: formatTime12(at),
+                    blinkVerified: ownerDemoMode === 'BLINK',
+                  },
+                  ...prev,
+                ].slice(0, 12)
+              );
+              setFlashMatchName(`${m.candidate.name} · ${m.confidencePct}%`);
+              window.setTimeout(() => setFlashMatchName(null), 2200);
+              playPunchFeedback('SUCCESS');
+              navigator.vibrate?.(50);
+            }
+          }
+        } else {
+          setLiveHint(
+            m.confidencePct > 40
+              ? `Scanning... closest ${m.confidencePct}%`
+              : res.guidanceHint
+          );
+        }
+      } else {
+        setLiveHint(res.guidanceHint);
+      }
+
+      // Draw crisp bounding box + 68-point facial landmark dots on overlay canvas
+      const canvas = overlayCanvasRef.current;
+      if (canvas && res.videoWidth > 0 && res.videoHeight > 0) {
+        if (canvas.width !== res.videoWidth) canvas.width = res.videoWidth;
+        if (canvas.height !== res.videoHeight) canvas.height = res.videoHeight;
+        const ctx = canvas.getContext('2d');
+        if (ctx) {
+          ctx.clearRect(0, 0, canvas.width, canvas.height);
+          if (res.faceDetected && res.box) {
+            const { x, y, width, height } = res.box;
+            ctx.strokeStyle = boxColor;
+            ctx.lineWidth = 3;
+            const c = Math.min(22, width * 0.2);
+            // Crisp corner brackets
+            ctx.beginPath();
+            ctx.moveTo(x, y + c); ctx.lineTo(x, y); ctx.lineTo(x + c, y);
+            ctx.moveTo(x + width - c, y); ctx.lineTo(x + width, y); ctx.lineTo(x + width, y + c);
+            ctx.moveTo(x, y + height - c); ctx.lineTo(x, y + height); ctx.lineTo(x + c, y + height);
+            ctx.moveTo(x + width - c, y + height); ctx.lineTo(x + width, y + height); ctx.lineTo(x + width, y + height - c);
+            ctx.stroke();
+
+            if (res.landmarks) {
+              ctx.fillStyle = boxColor;
+              for (const pt of res.landmarks) {
+                ctx.beginPath();
+                ctx.arc(pt.x, pt.y, 1.8, 0, Math.PI * 2);
+                ctx.fill();
+              }
+            }
+
+            if (matchedLabel) {
+              ctx.save();
+              // Un-mirror text label if video/canvas is mirrored for front cam
+              const lx = x + width / 2;
+              const ly = Math.max(24, y - 10);
+              if (facingMode === 'user') {
+                ctx.translate(lx, ly);
+                ctx.scale(-1, 1);
+                ctx.font = 'bold 16px sans-serif';
+                const tw = ctx.measureText(matchedLabel).width + 18;
+                ctx.fillStyle = 'rgba(2, 6, 23, 0.82)';
+                ctx.fillRect(-tw / 2, -20, tw, 26);
+                ctx.fillStyle = '#34d399';
+                ctx.textAlign = 'center';
+                ctx.fillText(matchedLabel, 0, -2);
+              } else {
+                ctx.font = 'bold 16px sans-serif';
+                const tw = ctx.measureText(matchedLabel).width + 18;
+                ctx.fillStyle = 'rgba(2, 6, 23, 0.82)';
+                ctx.fillRect(lx - tw / 2, ly - 20, tw, 26);
+                ctx.fillStyle = '#34d399';
+                ctx.textAlign = 'center';
+                ctx.fillText(matchedLabel, lx, ly - 2);
+              }
+              ctx.restore();
+            }
+          }
+        }
+      }
+
+      if (!cancelled) timer = window.setTimeout(loop, needDesc ? 260 : 320);
+    };
+
+    timer = window.setTimeout(loop, 350);
+    return () => {
+      cancelled = true;
+      if (timer) window.clearTimeout(timer);
+    };
+  }, [cameraActive, tab, scanBusy, isOwnerDemoAccount, ownerDemoActive, ownerDemoMode, biometricProfiles, facingMode]);
 
   const startCamera = useCallback(
     async (mode: 'user' | 'environment' = facingMode) => {
@@ -1248,7 +1700,8 @@ export const AttendanceMobileApp: React.FC = () => {
 
       {/* Main Content Canvas */}
       <main className="mx-auto max-w-7xl px-4 py-5 sm:px-6 space-y-5">
-        {/* Top Summary Bar: Live Clock + Role-Scoped Totals */}
+        {/* Top Summary Bar: Shown on non-PUNCH tabs so PUNCH stays camera-first like Truein/Jibble */}
+        {tab !== 'PUNCH' && (
         <section className={`grid grid-cols-2 gap-3 ${isSelfOnlyUser ? 'lg:grid-cols-3' : 'lg:grid-cols-4'}`}>
           <div className="rounded-2xl border border-[#dadde1] bg-white p-4">
             <div className="flex items-center justify-between text-xs text-slate-500">
@@ -1358,6 +1811,7 @@ export const AttendanceMobileApp: React.FC = () => {
             )}
           </div>
         </section>
+        )}
 
         {/* ================================================================= */}
         {/* TAB 1: SELF / SUPERVISOR FACE + LIVENESS & BIOMETRIC PUNCH        */}
@@ -1514,8 +1968,168 @@ export const AttendanceMobileApp: React.FC = () => {
                 </div>
               )}
 
-              {/* Camera Viewport with Guided Liveness Oval */}
-              <div className="relative aspect-[4/3] w-full overflow-hidden rounded-2xl bg-slate-950">
+              {/* Owner-Only Celebrity Video Test Demo Toggle (strictly ktraghuram2@gmail.com ONLY) */}
+              {isOwnerDemoAccount && (
+                <div className="rounded-xl border border-[#167c73]/40 bg-[#edf7f6]/70 p-3 space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <Sparkles className="h-4 w-4 text-[#167c73] shrink-0" aria-hidden="true" />
+                      <div className="min-w-0">
+                        <p className="text-xs font-semibold text-[#0d4f49]">
+                          Owner Live Video Demo · 12 Famous Faces
+                        </p>
+                        <p className="text-[11px] text-slate-600">
+                          Visible only to ktraghuram2@gmail.com · Point camera at any YouTube clip of these 12 faces
+                        </p>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        const next = !ownerDemoActive;
+                        setOwnerDemoActive(next);
+                        ownerBlinkRef.current = { minEar: 99, maxEar: 0 };
+                        if (next) {
+                          const ok = await startCamera('environment');
+                          if (!ok) await startCamera('user');
+                        }
+                      }}
+                      className={`inline-flex min-h-[36px] items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold whitespace-nowrap ${
+                        ownerDemoActive
+                          ? 'bg-[#0d4f49] text-white'
+                          : 'bg-[#167c73] text-white hover:bg-[#11635b]'
+                      }`}
+                    >
+                      <Video className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>{ownerDemoActive ? 'Stop Demo Scan' : 'Start Video Demo'}</span>
+                    </button>
+                  </div>
+
+                  {ownerDemoActive && (
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setOwnerDemoMode('VIDEO');
+                          ownerBlinkRef.current = { minEar: 99, maxEar: 0 };
+                        }}
+                        className={`rounded-lg px-2.5 py-1 text-[11px] font-semibold ${
+                          ownerDemoMode === 'VIDEO'
+                            ? 'bg-[#167c73] text-white'
+                            : 'border border-[#ced0d4] bg-white text-slate-700'
+                        }`}
+                      >
+                        Video Test (Instant 128-D)
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setOwnerDemoMode('BLINK');
+                          ownerBlinkRef.current = { minEar: 99, maxEar: 0 };
+                        }}
+                        className={`rounded-lg px-2.5 py-1 text-[11px] font-semibold ${
+                          ownerDemoMode === 'BLINK'
+                            ? 'bg-[#167c73] text-white'
+                            : 'border border-[#ced0d4] bg-white text-slate-700'
+                        }`}
+                      >
+                        Strict Blink Liveness
+                      </button>
+                      {liveEar > 0 && (
+                        <span className="font-mono text-[11px] text-[#0d4f49]">
+                          EAR {liveEar.toFixed(2)}
+                        </span>
+                      )}
+                    </div>
+                  )}
+
+                  {/* Horizontal Scroll Strip of 12 Famous Faces */}
+                  <div className="flex gap-2 overflow-x-auto pb-1">
+                    {OWNER_CELEBRITY_PROFILES.map((celeb) => {
+                      const isMatched = ownerDemoMatch?.profile &&
+                        'id' in ownerDemoMatch.profile &&
+                        ownerDemoMatch.profile.id === celeb.id;
+                      return (
+                        <div
+                          key={celeb.id}
+                          className={`flex w-[74px] shrink-0 flex-col items-center rounded-xl border p-1.5 text-center transition-colors ${
+                            isMatched
+                              ? 'border-emerald-500 bg-emerald-50 ring-2 ring-emerald-400/50'
+                              : 'border-[#dadde1] bg-white'
+                          }`}
+                        >
+                          <img
+                            src={celeb.thumbnailDataUrl}
+                            alt={celeb.name}
+                            className="h-12 w-12 rounded-full object-cover border border-slate-200"
+                          />
+                          <p className="mt-1 line-clamp-2 text-[10px] font-semibold leading-tight text-[#1c1e21]">
+                            {celeb.name.replace('Dr. ', '')}
+                          </p>
+                          {isMatched && ownerDemoMatch && (
+                            <span className="mt-0.5 rounded bg-emerald-600 px-1 py-0.5 text-[9px] font-bold text-white">
+                              {ownerDemoMatch.confidencePct}%
+                            </span>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  {ownerDemoLog.length > 0 && (
+                    <div className="rounded-lg border border-emerald-200 bg-white px-3 py-2 text-[11px] space-y-1">
+                      <p className="font-semibold text-emerald-800">
+                        Live Video Recognition Log ({ownerDemoLog.length})
+                      </p>
+                      {ownerDemoLog.slice(0, 4).map((entry) => (
+                        <div key={entry.id} className="flex items-center justify-between gap-2 text-slate-700">
+                          <span className="truncate font-medium">
+                            {entry.name} <span className="text-slate-400">· {entry.confidencePct}%</span>
+                          </span>
+                          <span className="font-mono text-[10px] text-slate-500 whitespace-nowrap">
+                            {entry.time}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* Guided Onboarding Banner if signed-in person has no 128-D face profile yet */}
+              {selectedPerson &&
+                !ownerDemoActive &&
+                selectedProfile?.signature.length !== 128 && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#167c73]/30 bg-[#f7f8fa] px-3.5 py-2.5">
+                    <div className="min-w-0">
+                      <p className="text-xs font-semibold text-[#1c1e21]">
+                        {selectedProfile?.signature.length
+                          ? `Upgrade ${selectedPerson.name} to 128-D Face`
+                          : `Register face for ${selectedPerson.name} (10 sec)`}
+                      </p>
+                      <p className="text-[11px] text-slate-500">
+                        Guided 3-step auto-capture + optional Android Fingerprint link.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => openGuidedEnroll(selectedPerson, facingMode)}
+                      className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg bg-[#167c73] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#11635b] whitespace-nowrap"
+                    >
+                      <UserPlus className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>Register Face</span>
+                    </button>
+                  </div>
+                )}
+
+              {/* HUGE Commercial Camera-First Viewfinder (Truein / Jibble / Zoho People standard) */}
+              <div
+                className={
+                  viewfinderFullscreen
+                    ? 'fixed inset-0 z-50 h-[100dvh] w-screen bg-slate-950 overflow-hidden'
+                    : 'relative h-[62dvh] min-h-[430px] max-h-[680px] w-full overflow-hidden rounded-2xl bg-slate-950 shadow-sm'
+                }
+              >
                 <video
                   ref={videoRef}
                   playsInline
@@ -1525,29 +2139,38 @@ export const AttendanceMobileApp: React.FC = () => {
                   } ${cameraActive ? 'opacity-100' : 'opacity-0'}`}
                 />
 
+                {/* Real-Time 68-pt Landmarks & Tracking Bracket Canvas */}
+                <canvas
+                  ref={overlayCanvasRef}
+                  aria-hidden="true"
+                  className={`pointer-events-none absolute inset-0 h-full w-full object-cover ${
+                    facingMode === 'user' ? 'scale-x-[-1]' : ''
+                  } ${cameraActive ? 'opacity-100' : 'opacity-0'}`}
+                />
+
                 {!cameraActive && (
-                  <div className="absolute inset-0 flex flex-col items-center justify-center p-6 text-center text-white">
-                    <div className="flex h-16 w-16 items-center justify-center rounded-full bg-white/10">
-                      <Camera className="h-8 w-8 text-[#5eead4]" aria-hidden="true" />
+                  <div className="absolute inset-0 flex flex-col items-center justify-center p-6 text-center text-white bg-gradient-to-b from-slate-900 via-slate-950 to-slate-950">
+                    <div className="flex h-20 w-20 items-center justify-center rounded-full border-2 border-[#5eead4]/60 bg-[#167c73]/20">
+                      <Camera className="h-9 w-9 text-[#5eead4]" aria-hidden="true" />
                     </div>
-                    <p className="mt-3 text-sm font-semibold">Live Face & Liveness Scanner</p>
-                    <p className="mt-1 max-w-sm text-xs text-slate-300">
+                    <p className="mt-4 text-base font-semibold">Live Face &amp; Liveness Camera</p>
+                    <p className="mt-1.5 max-w-sm text-xs text-slate-300 leading-relaxed">
                       {cameraError ??
-                        'Start the camera to verify identity with active blink/motion anti-spoofing.'}
+                        'Full-size viewfinder with live glowing face oval, 68-point tracking, and blink anti-spoofing.'}
                     </p>
-                    <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
+                    <div className="mt-5 flex flex-wrap items-center justify-center gap-2.5">
                       <button
                         type="button"
                         onClick={() => void startCamera(facingMode)}
-                        className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-[#167c73] px-5 py-2.5 text-xs font-semibold text-white hover:bg-[#11635b]"
+                        className="inline-flex min-h-[48px] items-center gap-2 rounded-full bg-[#167c73] px-6 py-3 text-sm font-semibold text-white shadow-md hover:bg-[#11635b]"
                       >
                         <Camera className="h-4 w-4" aria-hidden="true" />
-                        <span>Start Camera</span>
+                        <span>Open Camera</span>
                       </button>
                       <button
                         type="button"
                         onClick={toggleCameraFacing}
-                        className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-white/15 px-4 py-2.5 text-xs font-semibold text-white hover:bg-white/25 whitespace-nowrap"
+                        className="inline-flex min-h-[48px] items-center gap-1.5 rounded-full border border-white/25 bg-white/10 px-4 py-3 text-xs font-semibold text-white backdrop-blur-sm hover:bg-white/20 whitespace-nowrap"
                       >
                         <SwitchCamera className="h-4 w-4" aria-hidden="true" />
                         <span>{facingMode === 'user' ? 'Front Cam' : 'Back Cam'}</span>
@@ -1558,53 +2181,133 @@ export const AttendanceMobileApp: React.FC = () => {
 
                 {cameraActive && (
                   <>
-                    {/* Guided Face Oval Overlay */}
-                    <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
-                      <div
-                        className={`h-[72%] w-[46%] rounded-[50%] border-2 transition-colors ${
-                          scanBusy
-                            ? 'border-[#5eead4] shadow-[0_0_0_9999px_rgba(2,6,23,0.45)]'
-                            : 'border-white/80 shadow-[0_0_0_9999px_rgba(2,6,23,0.35)]'
-                        }`}
-                      />
-                    </div>
+                    {/* Color-Coded Glowing Face Alignment Oval (White -> Amber -> Emerald Green) */}
+                    {!ownerDemoActive && (
+                      <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
+                        <div
+                          className={`h-[68%] w-[62%] max-w-[300px] rounded-[50%] border-[3px] transition-all duration-200 ${
+                            flashMatchName
+                              ? 'border-emerald-400 shadow-[0_0_28px_rgba(52,211,153,0.7),0_0_0_9999px_rgba(2,6,23,0.42)]'
+                              : scanBusy || liveQualityState === 'READY'
+                                ? 'border-[#5eead4] shadow-[0_0_22px_rgba(94,234,212,0.45),0_0_0_9999px_rgba(2,6,23,0.42)]'
+                                : liveQualityState === 'ADJUST'
+                                  ? 'border-amber-400 shadow-[0_0_16px_rgba(251,191,36,0.35),0_0_0_9999px_rgba(2,6,23,0.38)]'
+                                  : 'border-white/80 shadow-[0_0_0_9999px_rgba(2,6,23,0.38)]'
+                          }`}
+                        />
+                      </div>
+                    )}
 
-                    {/* Top Camera Controls */}
-                    <div className="absolute top-3 left-3 right-3 flex items-center justify-between gap-2">
-                      <span className="rounded-lg bg-slate-950/75 px-2.5 py-1 text-[11px] font-medium text-white backdrop-blur-xs">
-                        {selectedProfile?.signature.length === 128
-                          ? '128-D Neural Enrolled'
-                          : selectedProfile && selectedProfile.signature.length > 0
-                            ? 'Legacy 48-D (Re-enroll)'
-                            : 'First punch auto-enrolls 128-D'}
-                        {faceEngineMode === 'fallback-48d' ? ' · Fallback' : ''}
-                      </span>
+                    {/* Floating Glassmorphic Top HUD */}
+                    <div className="absolute top-3 left-3 right-3 flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-1.5">
+                        <span
+                          className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-semibold backdrop-blur-md ${
+                            ownerDemoActive
+                              ? 'bg-emerald-600/85 text-white'
+                              : geoResult.status === 'INSIDE'
+                                ? 'bg-emerald-600/85 text-white'
+                                : geoResult.status === 'OUTSIDE'
+                                  ? 'bg-rose-600/85 text-white'
+                                  : 'bg-slate-950/70 text-white'
+                          }`}
+                        >
+                          <MapPin className="h-3 w-3" aria-hidden="true" />
+                          <span>
+                            {ownerDemoActive
+                              ? 'Video Demo Mode'
+                              : geoResult.status === 'INSIDE'
+                                ? `GPS · ${geoResult.distanceMeters ?? 0}m`
+                                : geoResult.status === 'OUTSIDE'
+                                  ? `Outside · ${geoResult.distanceMeters ?? 0}m`
+                                  : 'GPS Required'}
+                          </span>
+                        </span>
+                      </div>
                       <div className="flex items-center gap-1.5">
                         <button
                           type="button"
                           onClick={toggleCameraFacing}
-                          className="inline-flex items-center gap-1.5 rounded-lg bg-slate-950/75 px-2.5 py-1.5 text-[11px] font-medium text-white hover:bg-slate-900 whitespace-nowrap"
+                          className="inline-flex items-center gap-1 rounded-full bg-slate-950/70 px-2.5 py-1.5 text-[11px] font-semibold text-white backdrop-blur-md hover:bg-slate-900 whitespace-nowrap"
                         >
                           <SwitchCamera className="h-3.5 w-3.5" aria-hidden="true" />
-                          <span>{facingMode === 'user' ? 'Front Cam' : 'Back Cam'}</span>
+                          <span>{facingMode === 'user' ? 'Front' : 'Back'}</span>
                         </button>
                         <button
                           type="button"
-                          onClick={stopCamera}
+                          onClick={() => setViewfinderFullscreen((v) => !v)}
+                          aria-label={viewfinderFullscreen ? 'Exit fullscreen' : 'Expand fullscreen'}
+                          className="rounded-full bg-slate-950/70 p-1.5 text-white backdrop-blur-md hover:bg-slate-900"
+                        >
+                          {viewfinderFullscreen ? (
+                            <Minimize2 className="h-4 w-4" aria-hidden="true" />
+                          ) : (
+                            <Maximize2 className="h-4 w-4" aria-hidden="true" />
+                          )}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setViewfinderFullscreen(false);
+                            setOwnerDemoActive(false);
+                            stopCamera();
+                          }}
                           aria-label="Stop camera"
-                          className="rounded-lg bg-slate-950/75 p-1.5 text-white hover:bg-rose-600"
+                          className="rounded-full bg-slate-950/70 p-1.5 text-white backdrop-blur-md hover:bg-rose-600"
                         >
                           <CameraOff className="h-4 w-4" aria-hidden="true" />
                         </button>
                       </div>
                     </div>
 
-                    {/* Liveness Instruction Scrim */}
-                    {livenessPrompt && (
-                      <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/85 via-black/50 to-transparent px-4 py-4 text-center">
-                        <p className="text-sm font-semibold text-white">{livenessPrompt}</p>
-                      </div>
-                    )}
+                    {/* Floating Glassmorphic Bottom HUD: Guidance Pill + Circular Shutter + Fingerprint */}
+                    <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 via-black/35 to-transparent px-4 pt-8 pb-4 flex flex-col items-center gap-3">
+                      <span
+                        className={`rounded-full px-3.5 py-1 text-xs font-semibold backdrop-blur-md ${
+                          flashMatchName
+                            ? 'bg-emerald-500 text-white'
+                            : scanBusy
+                              ? 'bg-[#167c73]/90 text-white'
+                              : liveQualityState === 'READY'
+                                ? 'bg-emerald-600/80 text-white'
+                                : 'bg-slate-950/75 text-white'
+                        }`}
+                      >
+                        {flashMatchName ?? livenessPrompt ?? liveHint}
+                      </span>
+
+                      {!ownerDemoActive && (
+                        <div className="flex items-center justify-center gap-5">
+                          <button
+                            type="button"
+                            disabled={scanBusy || !selectedPerson}
+                            onClick={() => void handleAndroidBiometricPunch()}
+                            aria-label="Android Fingerprint Punch"
+                            className="flex h-12 w-12 items-center justify-center rounded-full border border-white/30 bg-white/15 text-white backdrop-blur-md hover:bg-white/25 disabled:opacity-40"
+                          >
+                            <Fingerprint className="h-5 w-5" aria-hidden="true" />
+                          </button>
+                          <button
+                            type="button"
+                            disabled={scanBusy || !selectedPerson}
+                            onClick={() => void handleFaceLivenessPunch()}
+                            aria-label={`Face Punch ${punchDirection}`}
+                            className="flex h-16 w-16 items-center justify-center rounded-full border-4 border-white bg-[#167c73] text-white shadow-lg active:scale-95 hover:bg-[#11635b] disabled:opacity-50"
+                          >
+                            <ScanFace className="h-7 w-7" aria-hidden="true" />
+                          </button>
+                          <button
+                            type="button"
+                            disabled={geoBusy}
+                            onClick={() => void refreshGpsLocation()}
+                            aria-label="Verify GPS"
+                            className="flex h-12 w-12 items-center justify-center rounded-full border border-white/30 bg-white/15 text-white backdrop-blur-md hover:bg-white/25 disabled:opacity-40"
+                          >
+                            <MapPin className={`h-5 w-5 ${geoBusy ? 'animate-pulse' : ''}`} aria-hidden="true" />
+                          </button>
+                        </div>
+                      )}
+                    </div>
                   </>
                 )}
               </div>
@@ -2705,6 +3408,210 @@ export const AttendanceMobileApp: React.FC = () => {
           })}
         </div>
       </nav>
+
+      {/* Guided 3-Step Face & Biometric Registration Modal */}
+      {enrollModalOpen && enrollModalTarget && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Guided Face Registration"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-4 backdrop-blur-xs"
+        >
+          <div className="w-full max-w-md overflow-hidden rounded-2xl border border-[#dadde1] bg-white text-[#1c1e21] shadow-xl">
+            <div className="flex items-center justify-between border-b border-[#dadde1] px-5 py-3.5">
+              <div>
+                <p className="text-[11px] font-semibold uppercase tracking-wide text-[#167c73]">
+                  Step {enrollModalStep} of 3 · Face Registration
+                </p>
+                <h2 className="font-display text-base font-bold text-[#1c1e21]">
+                  {enrollModalTarget.name} ({enrollModalTarget.code})
+                </h2>
+              </div>
+              <button
+                type="button"
+                onClick={closeEnrollModal}
+                aria-label="Close registration modal"
+                className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100"
+              >
+                <X className="h-4 w-4" aria-hidden="true" />
+              </button>
+            </div>
+
+            {enrollModalStep === 1 && (
+              <div className="space-y-4 p-5">
+                <div className="rounded-xl border border-[#dadde1] bg-[#f7f8fa] p-3.5 text-xs text-slate-700 leading-relaxed">
+                  <p className="font-semibold text-[#1c1e21]">Biometric Privacy Notice</p>
+                  <p className="mt-1">
+                    Only a secure mathematical <strong>128-D face vector</strong> is saved to verify
+                    attendance — no raw photos are uploaded or shared.
+                  </p>
+                </div>
+                <ul className="space-y-2 text-xs text-slate-700">
+                  <li className="flex items-center gap-2.5">
+                    <CheckCircle2 className="h-4 w-4 shrink-0 text-[#167c73]" aria-hidden="true" />
+                    <span>Stand in a well-lit area facing the light source.</span>
+                  </li>
+                  <li className="flex items-center gap-2.5">
+                    <CheckCircle2 className="h-4 w-4 shrink-0 text-[#167c73]" aria-hidden="true" />
+                    <span>Look straight into the camera inside the oval.</span>
+                  </li>
+                  <li className="flex items-center gap-2.5">
+                    <CheckCircle2 className="h-4 w-4 shrink-0 text-[#167c73]" aria-hidden="true" />
+                    <span>Remove dark sunglasses, caps, or heavy face masks.</span>
+                  </li>
+                </ul>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setEnrollCamFacing('user')}
+                    className={`min-h-[42px] rounded-xl border px-3 text-xs font-semibold ${
+                      enrollCamFacing === 'user'
+                        ? 'border-[#167c73] bg-[#edf7f6] text-[#0d4f49]'
+                        : 'border-[#ced0d4] bg-white text-slate-700'
+                    }`}
+                  >
+                    Front Camera (Self)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setEnrollCamFacing('environment')}
+                    className={`min-h-[42px] rounded-xl border px-3 text-xs font-semibold ${
+                      enrollCamFacing === 'environment'
+                        ? 'border-[#167c73] bg-[#edf7f6] text-[#0d4f49]'
+                        : 'border-[#ced0d4] bg-white text-slate-700'
+                    }`}
+                  >
+                    Back Camera (Staff)
+                  </button>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setEnrollModalStep(2)}
+                  className="flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl bg-[#167c73] px-4 text-sm font-semibold text-white hover:bg-[#11635b]"
+                >
+                  <Camera className="h-4 w-4" aria-hidden="true" />
+                  <span>Agree &amp; Start Face Scan</span>
+                </button>
+              </div>
+            )}
+
+            {enrollModalStep === 2 && (
+              <div className="space-y-3 p-4">
+                <div className="relative h-[52dvh] min-h-[340px] max-h-[460px] w-full overflow-hidden rounded-2xl bg-slate-950">
+                  <video
+                    ref={enrollVideoRef}
+                    playsInline
+                    muted
+                    className={`h-full w-full object-cover ${
+                      enrollCamFacing === 'user' ? 'scale-x-[-1]' : ''
+                    }`}
+                  />
+                  <canvas
+                    ref={enrollCanvasRef}
+                    aria-hidden="true"
+                    className={`pointer-events-none absolute inset-0 h-full w-full object-cover ${
+                      enrollCamFacing === 'user' ? 'scale-x-[-1]' : ''
+                    }`}
+                  />
+                  <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
+                    <div
+                      className={`h-[70%] w-[62%] rounded-[50%] border-[3px] transition-colors ${
+                        enrollQuality === 'READY'
+                          ? 'border-emerald-400 shadow-[0_0_24px_rgba(52,211,153,0.6),0_0_0_9999px_rgba(2,6,23,0.45)]'
+                          : enrollQuality === 'ADJUST'
+                            ? 'border-amber-400 shadow-[0_0_0_9999px_rgba(2,6,23,0.4)]'
+                            : 'border-white/80 shadow-[0_0_0_9999px_rgba(2,6,23,0.4)]'
+                      }`}
+                    />
+                  </div>
+                  <div className="absolute top-3 right-3">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setEnrollCamFacing((m) => (m === 'user' ? 'environment' : 'user'))
+                      }
+                      className="inline-flex items-center gap-1 rounded-full bg-slate-950/75 px-3 py-1.5 text-[11px] font-semibold text-white"
+                    >
+                      <SwitchCamera className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>{enrollCamFacing === 'user' ? 'Front' : 'Back'}</span>
+                    </button>
+                  </div>
+                  <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 to-transparent px-4 py-3 text-center">
+                    <p className="text-xs font-semibold text-white">{enrollAutoStatus}</p>
+                    <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-white/25">
+                      <div
+                        className="h-full bg-emerald-400 transition-all duration-200"
+                        style={{ width: `${enrollProgressPct}%` }}
+                      />
+                    </div>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={enrollBusy}
+                    onClick={() => void handleManualEnrollCapture()}
+                    className="flex min-h-[44px] flex-1 items-center justify-center gap-2 rounded-xl bg-[#167c73] px-4 text-xs font-semibold text-white hover:bg-[#11635b] disabled:opacity-50"
+                  >
+                    <Camera className="h-4 w-4" aria-hidden="true" />
+                    <span>{enrollBusy ? 'Saving...' : 'Capture Now'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setEnrollModalStep(1)}
+                    className="min-h-[44px] rounded-xl border border-[#ced0d4] px-4 text-xs font-medium text-slate-700"
+                  >
+                    Back
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {enrollModalStep === 3 && (
+              <div className="space-y-4 p-6 text-center">
+                {enrollSavedThumb ? (
+                  <img
+                    src={enrollSavedThumb}
+                    alt="Registered face preview"
+                    className="mx-auto h-20 w-20 rounded-full border-4 border-emerald-400 object-cover shadow-sm"
+                  />
+                ) : (
+                  <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-emerald-50 text-emerald-600">
+                    <CheckCircle2 className="h-9 w-9" aria-hidden="true" />
+                  </div>
+                )}
+                <div>
+                  <h3 className="font-display text-lg font-bold text-[#1c1e21]">
+                    Face Profile Registered!
+                  </h3>
+                  <p className="mt-1 text-xs text-slate-600">
+                    <strong>{enrollModalTarget.name}</strong> is ready for 128-D neural attendance
+                    check-in on both front and back cameras.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => void handleLinkPasskeyInOnboarding()}
+                  className="flex min-h-[46px] w-full items-center justify-center gap-2 rounded-xl border border-[#167c73] bg-[#edf7f6] px-4 text-xs font-semibold text-[#0d4f49] hover:bg-[#dcefeb]"
+                >
+                  <Fingerprint className="h-4 w-4" aria-hidden="true" />
+                  <span>Optional: Link Android Fingerprint / Passkey</span>
+                </button>
+                {enrollBioMsg && (
+                  <p className="text-xs font-medium text-[#0d4f49]">{enrollBioMsg}</p>
+                )}
+                <button
+                  type="button"
+                  onClick={closeEnrollModal}
+                  className="min-h-[46px] w-full rounded-xl bg-[#167c73] px-4 text-sm font-semibold text-white hover:bg-[#11635b]"
+                >
+                  Done
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
 
       <AndroidPairingModal
         open={pairingOpen}

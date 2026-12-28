@@ -26,6 +26,25 @@ export interface FaceCaptureAnalysis {
   rightEar?: number;
   noseOffset?: { x: number; y: number };
   detectionScore?: number;
+  box?: { x: number; y: number; width: number; height: number };
+  landmarks?: Array<{ x: number; y: number }>;
+  videoWidth?: number;
+  videoHeight?: number;
+  engine: 'neural-128d' | 'fallback-48d';
+}
+
+export interface LiveFaceOverlayResult {
+  faceDetected: boolean;
+  box?: { x: number; y: number; width: number; height: number };
+  landmarks?: Array<{ x: number; y: number }>;
+  videoWidth: number;
+  videoHeight: number;
+  ear: number;
+  brightnessScore: number;
+  detectionScore: number;
+  qualityState: 'IDLE' | 'ADJUST' | 'READY';
+  guidanceHint: string;
+  signature?: number[];
   engine: 'neural-128d' | 'fallback-48d';
 }
 
@@ -340,6 +359,15 @@ export async function analyzeVideoFrameForFace(
         rightEar,
         noseOffset,
         detectionScore: Math.round(detection.detection.score * 1000) / 1000,
+        box: {
+          x: Math.round(box.x),
+          y: Math.round(box.y),
+          width: Math.round(box.width),
+          height: Math.round(box.height),
+        },
+        landmarks: positions.map((pt) => ({ x: pt.x, y: pt.y })),
+        videoWidth: vw,
+        videoHeight: vh,
         engine: 'neural-128d',
       };
     } catch (err) {
@@ -723,6 +751,153 @@ export function compareFaceSignatures(a: number[], b: number[]): number {
   // Calibrate legacy cosine [-0.1..1] to 0..100% intuitive confidence
   const pct = Math.round(Math.max(0, Math.min(100, ((cosine + 0.1) / 1.1) * 100)));
   return pct;
+}
+
+export async function detectLiveFaceOverlay(
+  video: HTMLVideoElement,
+  withDescriptor = false
+): Promise<LiveFaceOverlayResult | null> {
+  if (!video || video.readyState < 2 || video.videoWidth === 0 || video.videoHeight === 0) {
+    return null;
+  }
+  const vw = video.videoWidth;
+  const vh = video.videoHeight;
+
+  const neuralReady = await ensureFaceApiModelsLoaded();
+  if (!neuralReady || !cachedFaceApi) {
+    return {
+      faceDetected: false,
+      videoWidth: vw,
+      videoHeight: vh,
+      ear: 0,
+      brightnessScore: 50,
+      detectionScore: 0,
+      qualityState: 'IDLE',
+      guidanceHint: 'Position face inside the oval',
+      engine: 'fallback-48d',
+    };
+  }
+
+  try {
+    const faceapi = cachedFaceApi;
+    const opts = new faceapi.TinyFaceDetectorOptions({ inputSize: 320, scoreThreshold: 0.42 });
+    const rawDet = withDescriptor
+      ? await faceapi.detectSingleFace(video, opts).withFaceLandmarks(true).withFaceDescriptor()
+      : await faceapi.detectSingleFace(video, opts).withFaceLandmarks(true);
+
+    if (!rawDet) {
+      return {
+        faceDetected: false,
+        videoWidth: vw,
+        videoHeight: vh,
+        ear: 0,
+        brightnessScore: 50,
+        detectionScore: 0,
+        qualityState: 'IDLE',
+        guidanceHint: 'Align face inside oval',
+        engine: 'neural-128d',
+      };
+    }
+
+    const box = rawDet.detection.box;
+    const positions = rawDet.landmarks.positions;
+    const leftEar = computeEyeAspectRatio(positions.slice(36, 42));
+    const rightEar = computeEyeAspectRatio(positions.slice(42, 48));
+    const ear =
+      leftEar > 0 && rightEar > 0
+        ? Math.round(((leftEar + rightEar) / 2) * 10000) / 10000
+        : Math.max(leftEar, rightEar);
+
+    // Quick brightness estimate at center of detected box
+    let brightnessScore = 60;
+    try {
+      const sample = document.createElement('canvas');
+      sample.width = 24;
+      sample.height = 24;
+      const sctx = sample.getContext('2d', { willReadFrequently: true });
+      if (sctx) {
+        sctx.drawImage(video, box.x, box.y, Math.max(1, box.width), Math.max(1, box.height), 0, 0, 24, 24);
+        const data = sctx.getImageData(0, 0, 24, 24).data;
+        let sum = 0;
+        for (let i = 0; i < data.length; i += 4) {
+          sum += 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
+        }
+        brightnessScore = Math.min(100, Math.round((sum / (24 * 24) / 220) * 100));
+      }
+    } catch {
+      // ignore canvas sample errors
+    }
+
+    const faceRatio = box.height / Math.max(1, vh);
+    let qualityState: 'IDLE' | 'ADJUST' | 'READY' = 'READY';
+    let guidanceHint = 'Hold steady · Ready';
+    if (brightnessScore < 22) {
+      qualityState = 'ADJUST';
+      guidanceHint = 'Too dark — face a light';
+    } else if (faceRatio < 0.24) {
+      qualityState = 'ADJUST';
+      guidanceHint = 'Move closer';
+    } else if (faceRatio > 0.86) {
+      qualityState = 'ADJUST';
+      guidanceHint = 'Move slightly back';
+    }
+
+    const signature =
+      withDescriptor && 'descriptor' in rawDet
+        ? Array.from((rawDet as { descriptor: Float32Array }).descriptor)
+        : undefined;
+
+    return {
+      faceDetected: true,
+      box: {
+        x: Math.round(box.x),
+        y: Math.round(box.y),
+        width: Math.round(box.width),
+        height: Math.round(box.height),
+      },
+      landmarks: positions.map((pt) => ({ x: pt.x, y: pt.y })),
+      videoWidth: vw,
+      videoHeight: vh,
+      ear,
+      brightnessScore,
+      detectionScore: Math.round(rawDet.detection.score * 1000) / 1000,
+      qualityState,
+      guidanceHint,
+      signature,
+      engine: 'neural-128d',
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function matchFaceBestCandidate<T extends { signature: number[] }>(
+  signature: number[],
+  profiles: T[],
+  minConfidencePct = 66,
+  minMarginPct = 6
+): { candidate: T | null; confidencePct: number; runnerUpPct: number; matched: boolean } {
+  let best: T | null = null;
+  let bestPct = 0;
+  let secondPct = 0;
+  for (const p of profiles) {
+    const score = compareFaceSignatures(signature, p.signature);
+    if (score > bestPct) {
+      secondPct = bestPct;
+      bestPct = score;
+      best = p;
+    } else if (score > secondPct) {
+      secondPct = score;
+    }
+  }
+  const marginOk = profiles.length <= 1 || bestPct - secondPct >= minMarginPct || bestPct >= 82;
+  const matched = Boolean(best && bestPct >= minConfidencePct && marginOk);
+  return {
+    candidate: matched ? best : null,
+    confidencePct: bestPct,
+    runnerUpPct: secondPct,
+    matched,
+  };
 }
 
 export function matchFaceAgainstProfiles(
