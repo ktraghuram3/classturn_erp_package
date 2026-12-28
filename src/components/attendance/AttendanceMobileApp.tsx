@@ -345,8 +345,27 @@ export const AttendanceMobileApp: React.FC = () => {
     isCeleb: boolean;
   } | null>(null);
   const [ownerDemoLog, setOwnerDemoLog] = useState<
-    Array<{ id: string; name: string; roleLabel: string; confidencePct: number; time: string; blinkVerified: boolean }>
+    Array<{
+      id: string;
+      name: string;
+      roleLabel: string;
+      direction: AttendancePunchDirection;
+      confidencePct: number;
+      time: string;
+      blinkVerified: boolean;
+    }>
   >([]);
+  const demoPunchContextRef = useRef<{
+    punchDirection: AttendancePunchDirection;
+    todayIso: string;
+    geoResult: GeoCheckResult;
+    recordLiveAttendancePunch: typeof recordLiveAttendancePunch;
+  }>({
+    punchDirection,
+    todayIso,
+    geoResult: evaluateGeofence(null, geofenceZones),
+    recordLiveAttendancePunch,
+  });
 
   // GUIDED 3-STEP FACE & BIOMETRIC REGISTRATION MODAL
   const [enrollModalOpen, setEnrollModalOpen] = useState(false);
@@ -667,11 +686,49 @@ export const AttendanceMobileApp: React.FC = () => {
               ownerDemoCooldownRef.current.set(m.candidate.id, nowMs);
               ownerBlinkRef.current = { minEar: 99, maxEar: 0 };
               const at = new Date().toISOString();
+              const {
+                punchDirection: activeDir,
+                todayIso: activeDate,
+                geoResult: activeGeo,
+                recordLiveAttendancePunch: recordPunch,
+              } = demoPunchContextRef.current;
+              const isCeleb = m.candidate.isCeleb;
+              const rawProfile = m.candidate.raw;
+              const personKind: 'STAFF' | 'STUDENT' = isCeleb
+                ? 'STAFF'
+                : (rawProfile as BiometricFaceProfile).personKind;
+              const personCode = isCeleb
+                ? (rawProfile as OwnerCelebrityProfile).code
+                : (rawProfile as BiometricFaceProfile).personCode;
+              const snapThumb = isCeleb
+                ? (rawProfile as OwnerCelebrityProfile).thumbnailDataUrl
+                : undefined;
+
+              recordPunch({
+                personId: m.candidate.id,
+                personKind,
+                personCode,
+                personName: m.candidate.name,
+                departmentOrUnit: m.candidate.roleLabel,
+                date: activeDate,
+                punchedAt: at,
+                direction: activeDir,
+                status: 'PRESENT',
+                method: 'FACE_LIVENESS',
+                matchConfidencePct: m.confidencePct,
+                livenessPassed: ownerDemoMode === 'BLINK',
+                geofenceStatus: activeGeo.status,
+                distanceMeters: activeGeo.distanceMeters,
+                zoneName: activeGeo.zoneName,
+                deviceLabel: detectDeviceLabel(),
+                sourceApp: 'ANDROID_APP',
+              });
+
               setOwnerDemoMatch({
-                profile: m.candidate.raw,
+                profile: rawProfile,
                 confidencePct: m.confidencePct,
                 at,
-                isCeleb: m.candidate.isCeleb,
+                isCeleb,
               });
               setOwnerDemoLog((prev) =>
                 [
@@ -679,6 +736,7 @@ export const AttendanceMobileApp: React.FC = () => {
                     id: `${m.candidate!.id}_${nowMs}`,
                     name: m.candidate!.name,
                     roleLabel: m.candidate!.roleLabel,
+                    direction: activeDir,
                     confidencePct: m.confidencePct,
                     time: formatTime12(at),
                     blinkVerified: ownerDemoMode === 'BLINK',
@@ -686,10 +744,17 @@ export const AttendanceMobileApp: React.FC = () => {
                   ...prev,
                 ].slice(0, 12)
               );
-              setFlashMatchName(`${m.candidate.name} · ${m.confidencePct}%`);
-              window.setTimeout(() => setFlashMatchName(null), 2200);
+              setLastPunchFeedback({
+                ok: true,
+                title: `${m.candidate.name} · Punched ${activeDir}`,
+                detail: `128-D neural face match (${m.confidencePct}%) · Recorded in Live Log at ${formatTime12(at)}.`,
+                confidence: m.confidencePct,
+                snapshot: snapThumb,
+              });
+              setFlashMatchName(`${m.candidate.name} · Punched ${activeDir} (${m.confidencePct}%)`);
+              window.setTimeout(() => setFlashMatchName(null), 2400);
               playPunchFeedback('SUCCESS');
-              navigator.vibrate?.(50);
+              navigator.vibrate?.(60);
             }
           }
         } else {
@@ -849,6 +914,15 @@ export const AttendanceMobileApp: React.FC = () => {
     evaluateGeofence(null, geofenceZones)
   );
   const [geoBusy, setGeoBusy] = useState(false);
+
+  useEffect(() => {
+    demoPunchContextRef.current = {
+      punchDirection,
+      todayIso,
+      geoResult,
+      recordLiveAttendancePunch,
+    };
+  }, [punchDirection, todayIso, geoResult, recordLiveAttendancePunch]);
 
   useEffect(() => {
     void isDeviceBiometricAvailable().then(setBiometricSupported);
@@ -2086,8 +2160,19 @@ export const AttendanceMobileApp: React.FC = () => {
                           <span className="truncate font-medium">
                             {entry.name} <span className="text-slate-400">· {entry.confidencePct}%</span>
                           </span>
-                          <span className="font-mono text-[10px] text-slate-500 whitespace-nowrap">
-                            {entry.time}
+                          <span className="flex items-center gap-1.5 whitespace-nowrap">
+                            <span
+                              className={`rounded px-1.5 py-0.5 text-[9px] font-bold ${
+                                entry.direction === 'IN'
+                                  ? 'bg-emerald-100 text-emerald-800'
+                                  : 'bg-slate-200 text-slate-800'
+                              }`}
+                            >
+                              {entry.direction}
+                            </span>
+                            <span className="font-mono text-[10px] text-slate-500">
+                              {entry.time}
+                            </span>
                           </span>
                         </div>
                       ))}
